@@ -1,0 +1,18 @@
+{
+  "name": "lenog-project-hub-v2",
+  "version": "2.0.0",
+  "private": true,
+  "description": "LENOG Project Hub v2 — EPCC project and contract portfolio management",
+  "main": "server.js",
+  "type": "commonjs",
+  "scripts": {
+    "start": "node server.js",
+    "seed": "node seed.js",
+    "reset": "node seed.js --force"
+  },
+  "engines": { "node": ">=18" },
+  "dependencies": {
+    "express": "^4.19.2",
+    "pg": "^8.12.0"
+  }
+}
