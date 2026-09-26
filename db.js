@@ -23,8 +23,11 @@ const STORES = [
   'projects', 'hist', 'ms', 'wbs', 'claims', 'act', 'load', 'inv', 'metc', 'crew', 'mdrl',
   'risk2', 'cost', 'actions', 'prog', 'rec', 'upl', 'meet', 'issues', 'inc', 'ncr', 'vo',
   'lap', 'ulog', 'tbm', 'alloc', 'mhr', 'ucua', 'mh', 'sor', 'cb', 'ord', 'ccost', 'pos',
-  'drepo', 'users', 'tools', 'nxlog', 'cfgSet', 'cfgLog', 'seq', 'lists', 'punch', 'lessons',
+  'drepo', 'tools', 'nxlog', 'cfgSet', 'cfgLog', 'seq', 'lists', 'punch', 'lessons',
 ];
+/* 'users' is deliberately not here. The user directory is derived from hub_auth
+   by the server on every page load, so it is never written through /api/state —
+   otherwise anyone signed in could edit the account list from the browser. */
 
 async function init() {
   await pool.query(`
