@@ -421,7 +421,7 @@ const CFG = {
      overdue alerts, update cadence, the S-curve as-of point, document ageing,
      the LAP week and every watch list — so it must be the real date, in Labuan
      time, not the machine's UTC date and not a frozen prototype constant. */
-  BUILD: '2026-09-27c',      /* shown in Setup and on the as-of badge — check this after a republish */
+  BUILD: '2026-09-27d',      /* shown in Setup and on the as-of badge — check this after a republish */
   TODAY: (() => {
     try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur' }).format(new Date()); }
     catch (e) { return new Date(Date.now() + 288e5).toISOString().slice(0, 10); }   /* UTC+8, no DST in Malaysia */
@@ -1121,7 +1121,6 @@ ROUTES.register = (id) => {
     return '<span class="muted small">Closed</span>';
   };
   return `<div class="ph"><div><div class="crumb">Initiate · Gate 0 / 1</div><h1>Project &amp; Contract Register</h1><div class="sub">Every project and contract starts here. HOD reviews, CPO approves, and only then does the code go live across the Hub — budget, WBS, costs and reports all hang off this record.</div></div><div class="sp"></div>
-      <button class="btn sm" onclick="resetDemo()" title="Clear changes you made in this browser">Reset demo</button>
       ${canReg ? `<button class="btn pri" onclick="openReg()">+ Register project / contract</button>` : ''}</div>
     <div class="kpis">
       ${kpi('Awaiting HOD', all.filter(p => p.register === 'Submitted').length, 'target ' + CFG.hodReviewDays + ' days', all.some(p => p.register === 'Submitted') ? 'warn' : '', '')}
@@ -8415,6 +8414,50 @@ function syncLeads(keep) {
   };
 })();
 
+/* ---------------- add a discipline from the register form ----------------
+   A discipline not on the list used to go in as "Other" with free text, which
+   never becomes a real discipline and never reaches the annual report. It can
+   now be added to the master list from the form, so the next project picks it
+   from the chips like any other. */
+function rfDiscAdd() {
+  if (typeof RF === 'undefined' || !RF) return;
+  rfRead();
+  const el = $('#rfNewDisc'), v = (el ? el.value : '').trim();
+  if (!v) return toast('Type the discipline first');
+  if (v.length < 3) return toast('Blocked: too short to be a discipline');
+  const hit = DISCIPLINES.find(d => d.toLowerCase() === v.toLowerCase());
+  if (hit) { if (!RF.disc.includes(hit)) RF.disc.push(hit); renderReg(true); return toast(`"${hit}" is already on the list — selected it`); }
+  if (!SETUP_EDIT.includes(role()) && !CAN_REGISTER.includes(role()))
+    return toast('Blocked: ' + role() + ' cannot add a discipline');
+  /* keep "Other" last, since it is the catch-all */
+  const at = DISCIPLINES.indexOf('Other');
+  at >= 0 ? DISCIPLINES.splice(at, 0, v) : DISCIPLINES.push(v);
+  if (DB.lists) DB.lists.disc = DISCIPLINES;
+  RF.disc = RF.disc.filter(x => x !== 'Other').concat(v);
+  hist(0, `Disciplines: "${v}" added from the register form by ${actor()}`);
+  persist(); renderReg(true);
+  toast(`"${v}" added — it is now in every discipline dropdown`);
+}
+
+(function () {
+  const __rr = renderReg;
+  renderReg = function (...a) {
+    const r = __rr.apply(this, a);
+    try {
+      const box = document.querySelector('#modalRoot .chips[aria-label="Disciplines"]');
+      if (!box || box.parentElement.querySelector('.discAdd')) return r;
+      const row = document.createElement('div');
+      row.className = 'addrow discAdd';
+      row.style.cssText = 'margin-top:8px';
+      row.innerHTML = `<input id="rfNewDisc" type="text" placeholder="Not listed? Type a new discipline…" aria-label="New discipline">
+        <button type="button" class="btn" onclick="rfDiscAdd()">+ Add to list</button>`;
+      row.querySelector('input').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); rfDiscAdd(); } });
+      box.parentElement.insertBefore(row, box.nextSibling);
+    } catch (e) { }
+    return r;
+  };
+})();
+
 /* ---------------- 1 · revise an approved record ---------------- */
 const REV_COMMON = [
   ['name', 'Title'], ['client', 'Client'], ['site', 'Location'], ['type', 'Type'],
@@ -8851,12 +8894,10 @@ MOD.store = { g: 'Setup', ic: '▦', t: 'Company Store', m: 7, built: true };
    way to tell whether the new file is actually being served. */
 (function () {
   const __m = ROUTES.master; if (!__m) return;
-  ROUTES.master = (...a) => {
-    let h = __m(...a);
-    const at = h.indexOf('<div class="grid');
-    const line = `<div class="info-box">Hub build <b>${CFG.BUILD}</b> — quote this if a change does not appear after a republish.</div>`;
-    return at > 0 ? h.slice(0, at) + line + h.slice(at) : h + line;
-  };
+  ROUTES.master = (...a) =>
+    /* appended, never injected: this page lays its two panels out in a grid and
+       anything slipped between them takes the detail panel's column */
+    __m(...a) + `<div class="small muted" style="margin-top:14px">Hub build <b>${CFG.BUILD}</b> — quote this if a change does not appear after a republish.</div>`;
 })();
 
 /* ---------------- 2 · a PO line keyed in by hand ---------------- */
