@@ -476,7 +476,7 @@ const days = (a, b) => Math.round((D(b) - D(a)) / 864e5);
 const addDays = (s, n) => { const d = D(s); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const ym = s => s.slice(0, 7);
+const ym = s => String(s == null ? '' : s).slice(0, 7);   /* a row with no date must not take a chart down */
 const ymLabel = k => MON[+k.slice(5, 7) - 1] + ' ' + k.slice(2, 4);
 const fmtD = s => s ? `${+s.slice(8, 10)} ${MON[+s.slice(5, 7) - 1]} ${s.slice(0, 4)}` : '—';
 const RM = v => v == null ? '—' : 'RM ' + Math.round(v).toLocaleString('en-MY');
@@ -2796,18 +2796,37 @@ const msActual = m => sum(DB.cost.filter(c => c.msId === m.id && COST_OK(c)), c 
 const CU_ENTRY = ['Project Control', 'Project Engineer'];          /* CPO decision: PC and PE only */
 const CU_HDR = {
   ERP: { cols: [['supplier', /supplier|vendor/i, 'Supplier/Vendor'], ['prNo', /^\s*pr\b|pr\s*no|pr\s*number|purchase\s*req/i, 'PR No.'], ['poNo', /^\s*po\b|po\.?\s*no|po\s*number|purchase\s*order/i, 'PO No.'], ['date', /delivery\s*date|^\s*date/i, 'Delivery Date'], ['amt', /amount|value/i, 'Amount'], ['term', /term/i, 'Delivery Term'], ['status', /status/i, 'Status'], ['cat', /categ/i, 'Category'], ['wbs', /phase|wbs|milestone/i, 'Phase / WBS']], need: ['amt', 'status'], any: ['poNo', 'prNo'] },
-  Manpower: { cols: [['month', /month|period/i, 'Payment Month'], ['name', /^\s*name|employee|staff/i, 'Name'], ['pos', /position|designation|trade|role/i, 'Position'], ['rate', /rate/i, 'Rate'], ['days', /days|hours|qty/i, 'Days'], ['sub', /sub\s*-?\s*total/i, 'Sub Total'], ['adj', /deduct|addition|adjust/i, 'Deduction/Addition'], ['amt', /grand|net\s*pay|^\s*total|amount/i, 'Grand Total'], ['wbs', /phase|wbs|milestone/i, 'Phase / WBS'], ['rm', /remark/i, 'Remark']], need: ['month', 'name', 'pos'], any: ['amt', 'sub'] }
+  /* The LENOG payroll sheet: hours are booked in three rate bands, there are two
+     adjustment columns, and the file carries NRIC and bank details that must not
+     come in — see MP_NEVER below. */
+  Manpower: { cols: [['month', /payment\s*month|^\s*month|period/i, 'Payment Month'], ['pdate', /payment\s*date/i, 'Payment Date'],
+    ['name', /^\s*name|employee|staff/i, 'Name'], ['pos', /position|designation|trade|role/i, 'Position'], ['rate', /^\s*rate/i, 'Rate'],
+    ['h10', /^\s*1(\.0)?\s*\(?\s*hour/i, '1.0 (Hour)'], ['h15', /^\s*1\.5\s*\(?\s*hour/i, '1.5 (Hour)'], ['h20', /^\s*2(\.0)?\s*\(?\s*hour/i, '2.0 (Hour)'],
+    ['days', /days|^\s*hours\s*$|qty/i, 'Days / Hours'],
+    ['sub', /sub\s*-?\s*total/i, 'Sub Total'], ['adj', /^\s*deduction\s*\/?\s*addition\s*$/i, 'Deduction/Addition'], ['adj2', /deduction\s*\/?\s*addition\s*2/i, 'Deduction/Addition2'],
+    ['amt', /grand\s*total|net\s*pay/i, 'Grand Total'],
+    ['rec', /contract\s*\/?\s*project|^\s*project\s*$/i, 'Contract/Project'], ['ref', /srf|project\s*code|ref\s*no/i, 'SRF / Project Code'],
+    ['pic', /^\s*pic\s*$|person\s*in\s*charge/i, 'PIC'], ['pstat', /payment\s*status/i, 'Payment status'],
+    ['wbs', /phase|wbs|milestone/i, 'Phase / WBS'], ['rm', /remark/i, 'Remark']],
+    need: ['month', 'name', 'pos'], any: ['amt', 'sub'] }
 };
 const cuNum = v => { if (v == null || v === '') return null; if (typeof v === 'number') return v; const s = String(v).replace(/["']/g, '').replace(/myr|rm/ig, '').replace(/[,\s]/g, ''); const neg = /^\(.*\)$/.test(s); const n = parseFloat(s.replace(/[()]/g, '')); return isNaN(n) ? NaN : neg ? -n : n; };   // keeps credit notes (negative) — PH v1 stripped the minus sign
 function cuMonth(v) { const d = xDate(v); if (d && !String(d).startsWith('?')) return d.slice(0, 7); const s = String(v || '').trim(); let m = s.match(/^(\d{4})-(\d{2})/); if (m) return m[1] + '-' + m[2]; m = s.match(/([A-Za-z]{3})[A-Za-z]*[\s\-\/']*(\d{2,4})/); if (m) { const i = MON.findIndex(x => x.toLowerCase() === m[1].toLowerCase()); if (i >= 0) return (m[2].length === 2 ? '20' + m[2] : m[2]) + '-' + String(i + 1).padStart(2, '0'); } return null; }
 function cuMs(pid, v) { if (v == null || String(v).trim() === '') return { id: null }; const s = String(v).trim().toLowerCase(), ms = blMs(pid); const byCode = ms.find(m => s === m.wbs || s.startsWith(m.wbs + ' ') || s.startsWith(m.wbs + ' -')); if (byCode) return { id: byCode.id }; const byName = ms.filter(m => m.name.toLowerCase().includes(s) || s.includes(m.name.toLowerCase())); return byName.length === 1 ? { id: byName[0].id } : { id: null, miss: String(v) }; }
+/* Personal data the payroll sheet carries and the Hub must never hold. These
+   columns are recognised only so the import can say it ignored them; their
+   values are never read into a row. NRIC and bank details stay in HR. */
+const MP_NEVER = [[/nric|^\s*ic\s*(no)?\s*$|passport|mykad/i, 'NRIC'],
+                  [/bank\s*name/i, 'Bank Name'],
+                  [/bank\s*account|account\s*no/i, 'Bank Account No.']];
+
 function cuParse(src, rows, pid) {
   const H = CU_HDR[src]; let h = -1, map = {};
   for (let i = 0; i < Math.min(rows.length, 12); i++) { const r = (rows[i] || []).map(x => String(x ?? '')), mp = {}; H.cols.forEach(([k, rx]) => { const j = r.findIndex((x, jj) => x && rx.test(x) && !Object.values(mp).includes(jj)); if (j >= 0) mp[k] = j; }); if (Object.keys(mp).length >= 3) { h = i; map = mp; break; } }
   if (h < 0) return { err: `Header row not found. Expected columns: ${H.cols.map(c => c[2]).join(' | ')}` };
   const miss = H.need.filter(k => !(k in map)).concat(H.any.some(k => k in map) ? [] : [H.any.join(' or ')]);
   if (miss.length) return { err: `Missing column(s): ${miss.map(k => (H.cols.find(c => c[0] === k) || [0, 0, k])[2]).join(', ')}` };
-  const out = [], rej = [], warn = [], unCat = new Set(), unMs = new Set();
+  const out = [], rej = [], warn = [], unCat = new Set(), unMs = new Set(), offRec = new Set();
   for (let i = h + 1; i < rows.length; i++) {
     const r = rows[i] || [], g = k => k in map ? r[map[k]] : null; if (r.every(x => x == null || String(x).trim() === '')) continue;
     if (src === 'ERP') {
@@ -2820,22 +2839,48 @@ function cuParse(src, rows, pid) {
       const o = { src, supplier: String(g('supplier') || '').trim(), prNo: String(g('prNo') || '').trim(), poNo: String(g('poNo') || '').trim(), date: d && !String(d).startsWith('?') ? d : '', term: String(g('term') || '').trim(), status: st, cat, amt: Math.round(amt * 100) / 100, msId: msm.id, row: i + 1 };
       o.key = cuKey(o); out.push(o);
     } else {
-      const mo = cuMonth(g('month')), name = String(g('name') || '').trim(), pos = String(g('pos') || '').trim();
+      const mo = cuMonth(g('month')) || cuMonth(g('pdate')), name = String(g('name') || '').trim(), pos = String(g('pos') || '').trim();
       if (!mo) { rej.push({ row: i + 1, why: `payment month "${g('month') ?? ''}" not recognised` }); continue; }
       if (!name || !pos) { rej.push({ row: i + 1, why: 'name or position missing' }); continue; }
-      const sub = cuNum(g('sub')), adj = cuNum(g('adj')) || 0; let amt = cuNum(g('amt'));
+      /* Hours arrive in three rate bands. Keep them separately for the record and
+         total them for the loading chart, which counts hours worked, not paid. */
+      const pdRaw = xDate(g('pdate')), pd = pdRaw && !String(pdRaw).startsWith('?') ? pdRaw : '';
+      const h10 = cuNum(g('h10')) || 0, h15 = cuNum(g('h15')) || 0, h20 = cuNum(g('h20')) || 0;
+      const banded = h10 + h15 + h20;
+      const hrs = banded || cuNum(g('days')) || null;
+      const sub = cuNum(g('sub'));
+      const adj = (cuNum(g('adj')) || 0) + (cuNum(g('adj2')) || 0);      /* the sheet has two adjustment columns */
+      let amt = cuNum(g('amt'));
       if ((amt == null || isNaN(amt)) && sub != null && !isNaN(sub)) amt = sub + adj;
       if (amt == null || isNaN(amt)) { rej.push({ row: i + 1, why: 'no grand total / sub total' }); continue; }
-      if (sub != null && !isNaN(sub) && Math.abs(sub + adj - amt) > 1) warn.push(`Row ${i + 1}: grand total ${RM(amt)} ≠ sub total + deduction/addition (${RM(sub + adj)})`);
+      if (sub != null && !isNaN(sub) && Math.abs(sub + adj - amt) > 1) warn.push(`Row ${i + 1}: grand total ${RM(amt)} \u2260 sub total + adjustment (${RM(sub + adj)})`);
+      /* A row booked to another contract is a paste mistake, not a cost of this record. */
+      const recTxt = String(g('rec') || '') + ' ' + String(g('ref') || '');
+      const pr = pById(pid);
+      if (pr && recTxt.trim() && !new RegExp(pr.code.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i').test(recTxt)) offRec.add(recTxt.trim().slice(0, 40));
       if (!PRJ_ROLES.includes(pos)) unCat.add(pos);
       const msm = cuMs(pid, g('wbs')); if (msm.miss) unMs.add(msm.miss);
-      const o = { src, month: mo, name, pos, rate: cuNum(g('rate')) || null, days: cuNum(g('days')) || null, sub: sub == null || isNaN(sub) ? null : sub, adj, amt: Math.round(amt * 100) / 100, msId: msm.id, rm: String(g('rm') || '').trim(), status: 'Paid', date: mo + '-28', row: i + 1 };
+      const o = { src, month: mo, name, pos, rate: cuNum(g('rate')) || null, days: hrs,
+        h10: h10 || null, h15: h15 || null, h20: h20 || null,
+        sub: sub == null || isNaN(sub) ? null : sub, adj, amt: Math.round(amt * 100) / 100, msId: msm.id,
+        rm: String(g('rm') || '').trim(), pic: String(g('pic') || '').trim(),
+        pstat: String(g('pstat') || '').trim(), pdate: pd, row: i + 1,
+        /* Every cost line must carry a date: the month charts and the financial
+           timeline read c.date, and a payroll row without one broke them. Use the
+           payment date the sheet gives, else the payroll run at month end. */
+        date: pd || (mo + '-28') };
       o.key = cuKey(o); out.push(o);
     }
   }
   const dup = {}; out.forEach(o => { if (dup[o.key]) warn.push(`Row ${o.row} duplicates row ${dup[o.key]} (same ${src === 'ERP' ? 'PO + PR + supplier + category' : 'month + name + position'}) — last one wins`); dup[o.key] = o.row; });
   if (unCat.size) warn.push(src === 'ERP' ? `Categories not in Setup, booked as "Others": ${[...unCat].join(', ')}` : `Positions not in Setup → Manpower roles (add them for the loading chart): ${[...unCat].join(', ')}`);
   if (unMs.size) warn.push(`Phase / WBS not matched to a milestone — rows left untagged: ${[...unMs].slice(0, 6).join(', ')}`);
+  if (offRec.size) warn.push(`Rows naming another contract / project — check they belong here: ${[...offRec].slice(0, 4).join(' · ')}`);
+  if (src === 'Manpower') {
+    const hdr = (rows[h] || []).map(x => String(x ?? ''));
+    const dropped = MP_NEVER.filter(([rx]) => hdr.some(c => rx.test(c))).map(([, n]) => n);
+    if (dropped.length) warn.push(`Personal data left in HR, not imported: ${dropped.join(', ')}`);
+  }
   return { rows: out, rej, warn, map, hdr: rows[h] };
 }
 let CU = null;
@@ -2847,7 +2892,7 @@ function cuOpen(pid, src) {
     <div class="mb" id="cuBody"><div class="small muted" style="margin-bottom:6px">Expected header row (order does not matter; extra columns are ignored):</div><div class="hdrs">${CU_HDR[src].cols.map(c => c[2]).join(' | ')}</div>
       <div class="grid g2" style="margin-top:12px"><div class="imp" id="cuDrop"><div style="font-weight:650;margin-bottom:6px">Choose file (.xlsx / .csv)</div><input type="file" id="cuFile" accept=".xlsx,.xls,.xlsm,.csv" onchange="cuRead(this.files[0])"><div class="small muted" style="margin-top:6px">first sheet is read</div></div>
       <div><div style="font-weight:650;margin-bottom:6px;font-size:13px">…or paste from Excel</div><textarea class="paste" id="cuPaste" placeholder="Copy the rows including the header row in Excel, paste here"></textarea><button class="btn sm" style="margin-top:6px" onclick="cuPasteRead()">Read pasted rows</button></div></div>
-      <div class="info-box" style="margin-top:12px">${src === 'ERP' ? 'Rows are matched on <b>PO No. + PR No. + Supplier + Category</b>. Matching rows are updated (amount, status, date, term); new rows are added; rows missing from this extract are kept and listed. Only ERP status <b>Approved</b> counts as spent; <b>Pending</b> shows as committed.' : 'Rows are matched on <b>Payment Month + Name + Position</b>. HR payroll is already paid, so every row counts as spent. NRIC and bank details are <b>not</b> imported — personal data stays in the HR system.'}</div></div>
+      <div class="info-box" style="margin-top:12px">${src === 'ERP' ? 'Rows are matched on <b>PO No. + PR No. + Supplier + Category</b>. Matching rows are updated (amount, status, date, term); new rows are added; rows missing from this extract are kept and listed. Only ERP status <b>Approved</b> counts as spent; <b>Pending</b> shows as committed.' : 'Rows are matched on <b>Payment Month + Name + Position</b>. HR payroll is already paid, so every row counts as spent. Hours are read from the <b>1.0 / 1.5 / 2.0</b> bands and totalled; both <b>Deduction/Addition</b> columns are applied. <b>NRIC, bank name and account number are never imported</b> — personal data stays in the HR system.'}</div></div>
     <div class="mf"><span class="sp"></span><button class="btn" onclick="closeModal()">Cancel</button><button class="btn pri" id="cuGo" disabled onclick="cuApply()">Apply</button></div></div></div>`;
   const dz = $('#cuDrop'); ['dragover', 'dragenter'].forEach(e => dz.addEventListener(e, ev => { ev.preventDefault(); dz.classList.add('drag'); })); ['dragleave', 'drop'].forEach(e => dz.addEventListener(e, ev => { ev.preventDefault(); dz.classList.remove('drag'); })); dz.addEventListener('drop', ev => ev.dataTransfer.files[0] && cuRead(ev.dataTransfer.files[0]));
 }
@@ -2939,7 +2984,7 @@ ROUTES.cost = (id, tab) => {
       <label class="small" style="display:flex;gap:4px;align-items:center"><input type="checkbox" ${F.untag ? 'checked' : ''} onchange="cuFilt('untag',this.checked)"> untagged only</label></div>`;
     const tag = x => pc ? selTd('tg_' + x.id, msOpt, x.msId || '', `cuTag('${x.id}',this.value)`) : `<td>${x.msId ? `<span class="mono">${(ms.find(q => q.id === x.msId) || {}).wbs}</span>` : '<span class="tag x">not tagged</span>'}</td>`;
     const tbl = src === 'ERP' ? `<div class="tw"><table class="t cuT"><thead><tr><th>Supplier / vendor</th><th>PR no.</th><th>PO no.</th><th>Delivery date</th><th>Category</th><th>Term</th><th>Milestone</th><th class="n">Amount</th><th>ERP status</th><th>Counts?</th></tr></thead><tbody>${xs.map(x => `<tr><td>${esc(x.supplier)}</td><td class="mono small">${esc(x.prNo)}</td><td class="mono small">${esc(x.poNo)}</td><td>${fmtD(x.date)}</td><td>${esc(x.cat)}</td><td class="small">${esc(x.term)}</td>${tag(x)}<td class="n">${RM(x.amt)}</td><td><span class="b ${x.status === 'Approved' ? 'good' : x.status === 'Pending' ? 'warn' : 'mute'}">${x.status}</span></td><td class="small">${COST_OK(x) ? 'spent' : x.status === 'Pending' ? 'committed' : '—'}</td></tr>`).join('') || '<tr><td colspan="10" class="empty">No rows</td></tr>'}</tbody><tfoot><tr><td colspan="7">${xs.length} rows · approved ${RM(sum(xs.filter(COST_OK), x => x.amt))} · pending ${RM(sum(xs.filter(x => x.status === 'Pending'), x => x.amt))}</td><td class="n">${RM(sum(xs, x => x.amt))}</td><td colspan="2"></td></tr></tfoot></table></div>`
-      : `<div class="tw"><table class="t cuT"><thead><tr><th>Month</th><th>Name</th><th>Position</th><th class="n">Rate</th><th class="n">Days</th><th class="n">Sub total</th><th class="n">Ded./add.</th><th class="n">Grand total</th><th>Milestone</th><th>Remark</th></tr></thead><tbody>${xs.map(x => `<tr><td>${ymLabel(x.month)}</td><td>${esc(x.name)}</td><td>${esc(x.pos)}</td><td class="n">${x.rate ?? '—'}</td><td class="n">${x.days ?? '—'}</td><td class="n">${x.sub == null ? '—' : RM(x.sub)}</td><td class="n">${x.adj ? RM(x.adj) : ''}</td><td class="n"><b>${RM(x.amt)}</b></td>${tag(x)}<td class="small">${esc(x.rm || '')}</td></tr>`).join('') || '<tr><td colspan="10" class="empty">No rows</td></tr>'}</tbody><tfoot><tr><td colspan="7">${xs.length} rows · ${new Set(xs.map(x => x.month + x.name)).size} person-months</td><td class="n">${RM(sum(xs, x => x.amt))}</td><td colspan="2"></td></tr></tfoot></table></div>`;
+      : `<div class="tw"><table class="t cuT"><thead><tr><th>Month</th><th>Name</th><th>Position</th><th class="n">Rate</th><th class="n" data-tip="Total of the 1.0, 1.5 and 2.0 hour bands">Hours</th><th class="n">Sub total</th><th class="n">Ded./add.</th><th class="n">Grand total</th><th>Milestone</th><th>Remark</th></tr></thead><tbody>${xs.map(x => `<tr><td>${ymLabel(x.month)}</td><td>${esc(x.name)}</td><td>${esc(x.pos)}</td><td class="n">${x.rate ?? '—'}</td><td class="n">${x.days ?? '—'}${x.h15 || x.h20 ? `<div class="small muted">${[x.h10 ? x.h10 + ' @1.0' : '', x.h15 ? x.h15 + ' @1.5' : '', x.h20 ? x.h20 + ' @2.0' : ''].filter(Boolean).join(' · ')}</div>` : ''}</td><td class="n">${x.sub == null ? '—' : RM(x.sub)}</td><td class="n">${x.adj ? RM(x.adj) : ''}</td><td class="n"><b>${RM(x.amt)}</b></td>${tag(x)}<td class="small">${esc(x.rm || '')}</td></tr>`).join('') || '<tr><td colspan="10" class="empty">No rows</td></tr>'}</tbody><tfoot><tr><td colspan="7">${xs.length} rows · ${new Set(xs.map(x => x.month + x.name)).size} person-months</td><td class="n">${RM(sum(xs, x => x.amt))}</td><td colspan="2"></td></tr></tfoot></table></div>`;
     body = card(src === 'ERP' ? 'ERP cost lines' : 'Manpower cost (HR list)', filt + tbl, { src: src === 'ERP' ? 'ERP extract upload · key PO + PR + supplier + category · only "Approved" counts in spent' : 'HR manpower list upload · key month + name + position · counts in full (payroll already paid)' });
   }
   if (tb === 'misc') {
@@ -8165,7 +8210,9 @@ const FIN_FIELDS = ['budget', 'approved', 'spent', 'pending', 'committed', 'erp'
   const ARRAYS = ['projects', 'hist', 'ms', 'wbs', 'claims', 'act', 'load', 'inv', 'metc', 'crew',
     'mdrl', 'risk2', 'risks', 'cost', 'actions', 'prog', 'rec', 'upl', 'meet', 'issues', 'inc',
     'ncr', 'vo', 'lap', 'ulog', 'tbm', 'alloc', 'mhr', 'ucua', 'mh', 'sor', 'ord', 'ccost', 'pos',
-    'drepo', 'users', 'tools', 'nxlog', 'cfgLog', 'punch', 'lessons', 'docs', 'logs'];
+    'drepo', 'users', 'nxlog', 'cfgLog', 'punch', 'lessons', 'docs', 'logs'];
+  /* 'tools' is not in that list: the links to LGIS and POS are configuration,
+     like the master data lists, not demo records. */
   const OBJECTS = ['cb', 'seq', 'cfgSet', 'lists'];
 
   function blank() {
@@ -8173,8 +8220,19 @@ const FIN_FIELDS = ['budget', 'approved', 'spent', 'pending', 'committed', 'erp'
     OBJECTS.forEach(k => { DB[k] = {}; });
   }
 
-  seed = function () { blank(); };
-  seedExec = function () { blank(); };
+  /* the sister-system links are defaults, so they come back if a blank wiped them */
+  function tools() {
+    if (typeof TOOL_DEF === 'undefined') return;
+    if (!Array.isArray(DB.tools)) DB.tools = [];
+    TOOL_DEF.forEach(d => {
+      const t = DB.tools.find(x => x.k === d.k);
+      if (!t) DB.tools.push(Object.assign({}, d));
+      else if (!t.url && d.url) t.url = d.url;
+    });
+  }
+
+  seed = function () { blank(); tools(); };
+  seedExec = function () { blank(); tools(); };
 })();
 </script>
 <script>
@@ -8269,6 +8327,567 @@ const FIN_FIELDS = ['budget', 'approved', 'spent', 'pending', 'committed', 'erp'
 
   /* a temporary password must be changed, so say so once, on arrival */
   if (ME.mustPw) setTimeout(() => toast('You are on a temporary password — change it in account settings'), 1200);
+})();
+</script>
+<style>
+.revbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:9px 13px;border-radius:9px;
+  background:var(--warn-bg);color:var(--warn-ink);font-size:13px;margin-bottom:10px}
+.revbar b{font-weight:700}
+.revdiff{margin:8px 0 0;padding:0;list-style:none;font-size:13px}
+.revdiff li{padding:3px 0;border-bottom:1px solid var(--line)}
+.revdiff li:last-child{border-bottom:0}
+.revdiff .was{color:var(--ink-2);text-decoration:line-through}
+.revdiff .now{font-weight:650}
+</style>
+<script>
+/* ================================================================
+   REGISTER REVISION · PROJECT LEAD · MY ACTIONS FOCUS
+   ----------------------------------------------------------------
+   1 · A CPO-approved record can be revised. The revision goes through
+       the same chain — Submitted → HOD Reviewed → CPO Approved — and
+       the approved version stays in force the whole time, exactly as a
+       re-baseline leaves the locked baseline running. A live project is
+       not frozen because someone corrected a client name.
+
+   2 · The project lead is chosen from the people who actually hold an
+       account as Project Engineer, Project Manager, HOD or CPO, rather
+       than typed into a free-text master list where a leaver or a
+       misspelling can linger.
+
+   3 · My Actions opens on the projects you lead. Nothing is hidden —
+       the filter is a switch, and it only appears if you lead something.
+   ================================================================ */
+
+/* ---------------- 2 · project lead comes from the account directory ---------------- */
+const LEAD_ROLES = ['Project Engineer', 'Project Manager', 'HOD', 'CPO'];
+
+/** Active accounts that may lead a project, newest directory state each time. */
+function leadNames() {
+  const us = (typeof DB !== 'undefined' && Array.isArray(DB.users)) ? DB.users : [];
+  const names = us.filter(u => u.st === 'Active' && LEAD_ROLES.includes(u.role)).map(u => u.name);
+  return [...new Set(names)].sort((a, b) => a.localeCompare(b));
+}
+
+/* The register form reads the PEOPLE master list. Rather than fork the form,
+   the list is refreshed from the directory each time the form opens, so it can
+   never drift from who actually has an account. A lead already on a record is
+   kept in the list so an old record still shows its own value. */
+function syncLeads(keep) {
+  if (typeof PEOPLE === 'undefined') return;
+  const names = leadNames();
+  (DB.projects || []).forEach(p => { if (p.pm && !names.includes(p.pm)) names.push(p.pm); });
+  if (keep && !names.includes(keep)) names.push(keep);
+  PEOPLE.splice(0, PEOPLE.length, ...names);
+  if (DB.lists) DB.lists.people = PEOPLE;
+}
+
+(function () {
+  const __openReg = openReg;
+  openReg = function (id) {
+    const p = id ? pById(id) : null;
+    syncLeads(p ? p.pm : null);
+    if (!PEOPLE.length) return toast('No Project Engineer, Project Manager, HOD or CPO account is active yet — register one first');
+    return __openReg.apply(this, arguments);
+  };
+})();
+
+/* ---------------- 1 · revise an approved record ---------------- */
+const REV_COMMON = [
+  ['name', 'Title'], ['client', 'Client'], ['site', 'Location'], ['type', 'Type'],
+  ['poLoa', 'Client PO / LOA'], ['awarded', 'Award date'], ['start', 'Start'], ['end', 'End'],
+  ['pm', 'Project lead'], ['desc', 'Scope note'],
+];
+/* A project has a value; a contract has an annual value and a pricing basis.
+   Comparing all of them on both would report the form's own defaults as
+   changes the moment a revision opens. */
+const revFields = p => REV_COMMON.concat(p && p.kind === 'Contract'
+  ? [['acv', 'Annual value'], ['pricing', 'Pricing basis']]
+  : [['baseValue', 'Value']]);
+const REV_FIELDS = REV_COMMON.concat([['baseValue', 'Value'], ['acv', 'Annual value'], ['pricing', 'Pricing basis']]);
+
+/* blank, null and zero all mean "not set" — only a real difference is a change */
+const revSame = (a, b) => {
+  const n = x => x === '' || x == null ? '' : String(x);
+  if (n(a) === n(b)) return true;
+  const fa = parseFloat(a), fb = parseFloat(b);
+  if (!isNaN(fa) || !isNaN(fb)) return (isNaN(fa) ? 0 : fa) === (isNaN(fb) ? 0 : fb);
+  return false;
+};
+const regRev = p => p && p.rev && p.rev.st ? p.rev : null;
+const regRevOpen = p => { const v = regRev(p); return v && v.st !== 'Applied' && v.st !== 'Withdrawn' ? v : null; };
+
+/** What the pending revision would change, field by field. */
+function revDiff(p) {
+  const v = regRevOpen(p); if (!v) return [];
+  return revFields(p)
+    .filter(([k]) => !revSame(v.data[k], p[k]))
+    .map(([k, label]) => ({ k, label, was: p[k], now: v.data[k] }));
+}
+
+const revFmt = (k, x) => x === '' || x == null ? '—'
+  : ['baseValue', 'acv'].includes(k) ? RM(+x || 0)
+    : ['awarded', 'start', 'end'].includes(k) ? fmtD(x) : String(x);
+
+/** Open a revision: copies the approved values into a draft the submitter edits. */
+function regReviseStart(id) {
+  const p = pById(id), r = role();
+  if (!p || p.register !== 'CPO Approved') return toast('Blocked: only an approved record can be revised');
+  if (!CAN_REGISTER.includes(r)) return toast('Blocked: ' + r + ' cannot revise a registration');
+  if (regRevOpen(p)) return toast('A revision is already in progress');
+  const data = {}; revFields(p).forEach(([k]) => data[k] = p[k]);
+  data.disc = [...(p.disc || [])];
+  p.rev = { no: (p.revNo || 0) + 1, st: 'Draft', by: actor(), on: CFG.TODAY, data, log: [] };
+  hist(id, `Registration Rev ${p.rev.no} opened for revision`);
+  persist();
+  S.revEdit = id; renderRevForm();
+}
+
+/* The revision is edited in the registration form itself, so there is one form
+   to maintain and the same validation applies. RF is pointed at the revision. */
+function renderRevForm() {
+  const p = pById(S.revEdit); if (!p) return;
+  const v = p.rev;
+  syncLeads(v.data.pm);
+  RF = {
+    id: p.id, kind: p.kind, code: p.code, locked: true, revising: true,
+    type: v.data.type || '', title: v.data.name || '', client: v.data.client || '',
+    loc: v.data.site || '', award: v.data.awarded || '', start: v.data.start || '', end: v.data.end || '',
+    lead: v.data.pm || '', poLoa: v.data.poLoa || '', value: v.data.baseValue || '',
+    acv: v.data.acv || '', pricing: v.data.pricing || 'Schedule of Rates',
+    disc: [...(v.data.disc || [])], discOther: p.discOther || '', desc: v.data.desc || '',
+  };
+  renderReg();
+}
+
+/** Save the edited revision and send it for HOD review. */
+function regRevSave(submit) {
+  const p = pById(S.revEdit); if (!p || !p.rev) return;
+  rfRead();
+  const miss = [];
+  const req = (k, l) => { if (!String(RF[k] || '').trim()) miss.push(l); };
+  req('type', 'type'); req('title', 'title'); req('client', 'client'); req('loc', 'location');
+  req('award', 'award date'); req('start', 'start'); req('end', 'end'); req('lead', 'project lead');
+  if (!RF.disc.length) miss.push('at least one discipline');
+  if (miss.length) return toast('Blocked: enter ' + miss.join(', '));
+  if (RF.start && RF.end && RF.end < RF.start) return toast('Blocked: end date is before the start date');
+
+  Object.assign(p.rev.data, {
+    name: RF.title, client: RF.client, site: RF.loc, type: RF.type, poLoa: RF.poLoa,
+    awarded: RF.award || null, start: RF.start, end: RF.end, pm: RF.lead,
+    baseValue: +String(RF.value).replace(/[^0-9.]/g, '') || 0,
+    acv: +String(RF.acv).replace(/[^0-9.]/g, '') || 0,
+    pricing: RF.pricing, desc: RF.desc, disc: [...RF.disc],
+  });
+  const n = revDiff(p).length;
+  if (submit && !n) return toast('Blocked: nothing has changed in this revision');
+  p.rev.st = submit ? 'Submitted' : 'Draft';
+  p.rev.by = actor();
+  p.rev.log.push({ d: CFG.TODAY, by: actor(), a: submit ? `Rev ${p.rev.no} submitted — ${n} field(s) changed` : `Rev ${p.rev.no} saved as draft` });
+  hist(p.id, submit ? `Registration Rev ${p.rev.no} submitted for HOD review — ${n} field(s) changed` : `Registration Rev ${p.rev.no} draft saved`);
+  S.revEdit = null; closeModal(); persist(); route();
+  toast(submit ? `Rev ${p.rev.no} sent for HOD review — the approved record stays in force` : 'Revision saved as draft');
+}
+
+/** Move a revision along the same chain the original went through. */
+function regRevAct(id, a) {
+  const p = pById(id), v = p && p.rev, r = role();
+  const note = (($('#revNote') || {}).value || '').trim();
+  const block = m => toast('Blocked: ' + m);
+  if (!v) return;
+
+  if (a === 'edit') { if (!CAN_REGISTER.includes(r)) return block('not your step'); if (!['Draft', 'Returned'].includes(v.st)) return block('the revision is under review'); S.revEdit = id; return renderRevForm(); }
+  if (a === 'submit') { if (!['Draft', 'Returned'].includes(v.st)) return block('already submitted'); if (!revDiff(p).length) return block('nothing has changed'); v.st = 'Submitted'; v.log.push({ d: CFG.TODAY, by: actor(), a: `Rev ${v.no} submitted` }); hist(id, `Registration Rev ${v.no} submitted for HOD review`); }
+  else if (a === 'hodOk') { if (r !== 'HOD' || v.st !== 'Submitted') return block('only HOD reviews a submitted revision'); v.st = 'HOD Reviewed'; v.log.push({ d: CFG.TODAY, by: actor(), a: `Rev ${v.no} recommended to CPO` }); hist(id, `Registration Rev ${v.no}: HOD Reviewed → recommended to CPO`); }
+  else if (a === 'return') {
+    if (!note) return block('write the reason for returning');
+    if (!((r === 'HOD' && v.st === 'Submitted') || (r === 'CPO' && v.st === 'HOD Reviewed'))) return block('not your step');
+    v.st = 'Returned'; v.note = note; v.log.push({ d: CFG.TODAY, by: actor(), a: `Rev ${v.no} returned — ${note}` });
+    hist(id, `Registration Rev ${v.no} returned by ${r} — ${note}`);
+  }
+  else if (a === 'approve') {
+    if (r !== 'CPO' || v.st !== 'HOD Reviewed') return block('only CPO approves a revision after HOD review');
+    const changed = revDiff(p);
+    /* the approved values become the record; the code and the approval state never move */
+    revFields(p).forEach(([k]) => { if (k in v.data) p[k] = v.data[k]; });
+    if (v.data.disc) p.disc = [...v.data.disc];
+    p.revNo = v.no;
+    p.revs = [...(p.revs || []), { no: v.no, on: CFG.TODAY, by: actor(), changed: changed.map(c => `${c.label}: ${revFmt(c.k, c.was)} → ${revFmt(c.k, c.now)}`) }];
+    v.st = 'Applied';
+    hist(id, `Registration Rev ${v.no} approved by CPO — ${changed.length} field(s) changed: ${changed.map(c => c.label).join(', ')}`);
+    toast(`Rev ${v.no} approved — the register now shows the revised details`);
+  }
+  else if (a === 'withdraw') {
+    if (!['Draft', 'Returned'].includes(v.st)) return block('a submitted revision must be returned first');
+    v.st = 'Withdrawn'; hist(id, `Registration Rev ${v.no} withdrawn`);
+  }
+  persist(); refreshProjSel(); route();
+}
+
+/** The revision panel, shown under the flow on an approved record. */
+function revPanel(p) {
+  if (p.register !== 'CPO Approved') return '';
+  const r = role(), v = regRevOpen(p), can = CAN_REGISTER.includes(r);
+  const hist_ = (p.revs || []).length
+    ? `<div class="small muted" style="margin-top:9px">Revisions applied: ${(p.revs || []).map(x => `<b>Rev ${x.no}</b> ${fmtD(x.on)}`).join(' · ')}</div>` : '';
+
+  if (!v) {
+    return card('Registration details — revision', `
+      <div class="small muted">The registered details are approved and in force. A correction or a change of scope opens
+      <b>Rev ${(p.revNo || 0) + 1}</b> and goes through the same chain — <b>HOD review</b>, then <b>CPO approval</b>.
+      The approved details stay in force while the revision is reviewed, so nothing downstream stops.</div>
+      ${can ? `<div class="btnrow"><button class="btn" onclick="regReviseStart(${p.id})">✎ Revise registration</button></div>`
+        : `<div class="small muted" style="margin-top:8px">${esc(r)} cannot revise a registration — PSC, PC, PE, PM, HOD or CPO.</div>`}
+      ${hist_}`, { note: p.revNo ? `Rev ${p.revNo} in force` : 'Rev 0 — as first approved' });
+  }
+
+  const d = revDiff(p);
+  const steps = ['Draft', 'Submitted', 'HOD Reviewed', 'Applied'];
+  const cur = v.st === 'Returned' ? 'Draft' : v.st;
+  const mine = (['Draft', 'Returned'].includes(v.st) && can) || (v.st === 'Submitted' && r === 'HOD') || (v.st === 'HOD Reviewed' && r === 'CPO');
+  const ctl = !mine ? `<div class="small muted">Waiting for <b>${v.st === 'Submitted' ? 'HOD' : v.st === 'HOD Reviewed' ? 'CPO' : 'the submitter'}</b>.</div>`
+    : ['Draft', 'Returned'].includes(v.st)
+      ? `<div class="btnrow"><button class="btn" onclick="regRevAct(${p.id},'edit')">Continue editing</button>
+         <button class="btn pri" onclick="regRevAct(${p.id},'submit')">Submit for HOD review</button>
+         <button class="btn warnb" onclick="regRevAct(${p.id},'withdraw')">Withdraw revision</button></div>`
+      : `<div class="actbox"><textarea id="revNote" placeholder="Reason — required to return"></textarea>
+         <div class="btnrow">${v.st === 'Submitted'
+        ? `<button class="btn pri" onclick="regRevAct(${p.id},'hodOk')">Recommend to CPO</button>`
+        : `<button class="btn pri" onclick="regRevAct(${p.id},'approve')">Approve revision</button>`}
+         <button class="btn warnb" onclick="regRevAct(${p.id},'return')">Return to submitter</button></div></div>`;
+
+  return card(`Registration revision — Rev ${v.no}`, `
+    <div class="revbar">⚠ <b>Rev ${v.no} is under review.</b> The approved details below stay in force until the CPO approves it.</div>
+    ${stepper(steps, cur, {})}
+    ${v.st === 'Returned' ? `<div class="note-box" style="margin-top:8px"><b>Returned:</b> ${esc(v.note || '')}</div>` : ''}
+    <div style="margin-top:10px"><b>${d.length} proposed change${d.length === 1 ? '' : 's'}</b>
+      ${d.length ? `<ul class="revdiff">${d.map(c => `<li>${esc(c.label)} — <span class="was">${esc(revFmt(c.k, c.was))}</span> → <span class="now">${esc(revFmt(c.k, c.now))}</span></li>`).join('')}</ul>`
+      : '<div class="small muted">Nothing changed yet.</div>'}</div>
+    <div class="mt">${ctl}</div>${hist_}`, { note: `opened by ${esc(v.by || '')} · ${fmtD(v.on)}` });
+}
+
+/* slot the panel into the register detail, under the approval flow */
+(function () {
+  const __rd = regDetail;
+  regDetail = function (id) {
+    let h = __rd.apply(this, arguments);
+    try {
+      const p = pById(id);
+      if (p && p.register === 'CPO Approved') {
+        const panel = revPanel(p);
+        const at = h.indexOf('<div class="grid g-32 mt">');
+        if (panel && at > 0) h = h.slice(0, at) + '<div class="mt">' + panel + '</div>' + h.slice(at);
+      }
+    } catch (e) { }
+    return h;
+  };
+})();
+
+/* the registration form saves to the revision while one is being edited */
+(function () {
+  const __save = regSave;
+  regSave = function (submit) { return S.revEdit ? regRevSave(submit) : __save.apply(this, arguments); };
+  const __close = closeModal;
+  closeModal = function () { S.revEdit = null; return __close.apply(this, arguments); };
+})();
+
+/* a revision waiting on someone is work, so it belongs in their queue */
+(function () {
+  const __alerts = alerts;
+  alerts = function () {
+    const out = __alerts.apply(this, arguments) || [];
+    try {
+      DB.projects.filter(p => regRevOpen(p)).forEach(p => {
+        const v = p.rev;
+        const who = v.st === 'Submitted' ? ['HOD'] : v.st === 'HOD Reviewed' ? ['CPO'] : CAN_REGISTER.slice();
+        out.push({
+          sev: v.st === 'Returned' ? 'warn' : 'info', mod: 'register', pid: p.id,
+          href: `#/register/${p.id}`, roles: who,
+          t: `Registration Rev ${v.no} — ${v.st === 'Submitted' ? 'awaiting HOD review'
+            : v.st === 'HOD Reviewed' ? 'awaiting CPO approval'
+              : v.st === 'Returned' ? 'returned, revise and resubmit' : 'draft revision not submitted'}`,
+          d: `${p.code} · ${revDiff(p).length} field(s) changed`, act: 'Open revision',
+        });
+      });
+    } catch (e) { }
+    return out;
+  };
+})();
+
+/* ---------------- 3 · My Actions opens on the projects you lead ----------------
+   Routing stays by role, because that is what the RASCI matrix says. What
+   changes is the default view: if you lead projects, yours come up first. It is
+   a switch, not a restriction — nothing is taken away, and someone who leads
+   nothing (Project Control, HSE, QAQC) sees exactly what they saw before. */
+function myLedIds() {
+  const u = (typeof me === 'function' ? me() : null);
+  const nm = u && u.name; if (!nm) return [];
+  return DB.projects.filter(p => p.pm === nm).map(p => p.id);
+}
+
+(function () {
+  const __my = myAlerts;
+  myAlerts = function (all) {
+    const list = __my.apply(this, arguments);
+    const led = myLedIds();
+    if (!led.length) return list;                         /* you lead nothing — unchanged */
+    if (S.leadFocus === false) return list;               /* you switched it off */
+    if (S.pid !== 'all') return list;                     /* a record is already selected */
+    const mine = list.filter(a => led.includes(a.pid));
+    return mine.length ? mine : list;                     /* never leave the queue empty */
+  };
+
+  /* the switch, shown only to someone who leads a project */
+  const __act = ROUTES.actions;
+  ROUTES.actions = function () {
+    let h = __act.apply(this, arguments);
+    try {
+      const led = myLedIds(); if (!led.length) return h;
+      const on = S.leadFocus !== false, u = me();
+      const hidden = on ? (myAlerts.__all || []) : [];
+      const bar = `<div class="btnrow" style="margin:0 0 10px;align-items:center">
+        <button class="btn sm ${on ? 'pri' : ''}" onclick="S.leadFocus=${on ? 'false' : 'true'};route()">
+          ${on ? '● ' : ''}My projects only</button>
+        <span class="small muted">${esc(u.name)} leads ${led.length} project${led.length === 1 ? '' : 's'}${on ? ' — showing those' : ' — showing everything for your role'}</span></div>`;
+      const at = h.indexOf('<div class="actctl">');
+      if (at > 0) h = h.slice(0, at) + bar + h.slice(at);
+    } catch (e) { }
+    return h;
+  };
+})();
+</script>
+<style>
+.stT td input,.stT td select{width:100%}
+.stT .n input{text-align:right}
+.poForm .full{grid-column:1/-1}
+</style>
+<script>
+/* ================================================================
+   COMPANY STORE REGISTER · MANUAL PO LINE
+   ----------------------------------------------------------------
+   1 · The store was read-only and the METC tab pointed at a screen
+       that did not exist. It is now a register in its own right —
+       add, edit, retire, import, export — and the METC tab links to
+       it instead of describing it.
+
+   2 · Order Tracking took PO lines only from the CFS workbook. A line
+       can now be keyed in directly, for the call-off that arrives by
+       email before Finance has put it in the file. A later CFS import
+       updates a matching line rather than duplicating it.
+   ================================================================ */
+
+/* ---------------- 1 · Company Store ---------------- */
+const STORE_EDIT = ['Procurement', 'Project Control', 'HOD', 'CPO'];
+DB.inv = DB.inv || [];
+
+function invNextCode() {
+  const n = DB.inv.reduce((m, i) => Math.max(m, +String(i.code).replace(/\D/g, '') || 0), 0);
+  return 'ST-' + String(n + 1).padStart(3, '0');
+}
+/** how much of an item is committed to projects right now */
+const invAlloc = code => sum(DB.metc.filter(x => x.inv === code), x => +x.alloc || 0);
+
+function invOp(op, code, k, v) {
+  if (!canEdit(STORE_EDIT)) return toast('Blocked: the store is maintained by Procurement, Project Control, HOD or CPO');
+  if (op === 'add') {
+    const c = invNextCode();
+    DB.inv.push({ code: c, item: '', cat: METC_CAT[0], uom: 'pcs', onHand: 0, min: 0, loc: '', note: '' });
+    hist(0, `Company store: item ${c} added`);
+  }
+  if (op === 'set') {
+    const i = DB.inv.find(x => x.code === code); if (!i) return;
+    const was = i[k];
+    i[k] = ['onHand', 'min'].includes(k) ? Math.max(0, +v || 0) : String(v);
+    if (String(was) !== String(i[k])) hist(0, `Company store ${code} · ${k}: ${was ?? '—'} → ${i[k]}`);
+  }
+  if (op === 'del') {
+    const i = DB.inv.find(x => x.code === code); if (!i) return;
+    const used = invAlloc(code);
+    if (used) return toast(`Blocked: ${used} allocated to projects — free it before removing ${code}`);
+    DB.inv.splice(DB.inv.indexOf(i), 1);
+    hist(0, `Company store: item ${code} removed`);
+  }
+  persist(); route();
+}
+
+/** Export the store in the same shape the importer reads — an empty store
+    exports its headings, so the file doubles as the blank template. */
+function exStore() {
+  xCsv(`CompanyStore_${xTag('LENOG')}.csv`,
+    [['Code', 'code'], ['Item', 'item'], ['Category', 'cat'], ['UOM', 'uom'],
+     ['On hand', 'onHand'], ['Minimum', i => i.min || 0], ['Location', i => i.loc || ''], ['Note', i => i.note || '']],
+    DB.inv);
+}
+
+let SI = null;
+function siOpen() {
+  if (!canEdit(STORE_EDIT)) return toast('Blocked: the store is maintained by Procurement, Project Control, HOD or CPO');
+  SI = { res: null, file: '' }; siRender();
+}
+function siRender() {
+  const r = SI.res;
+  $('#modalRoot').innerHTML = `<div class="modal"><div class="sheet"><div class="hd"><h3>Import store items</h3>
+    <button class="xbtn" onclick="closeModal()">×</button></div><div class="bd">
+    <div class="small muted">Columns: <b>Code · Item · Category · UOM · On hand · Minimum · Location · Note</b>.
+      Matched on <b>Code</b> — an existing code is updated, a new one is added, and items missing from the file are left alone.
+      Export first if you want the current list as a starting point.</div>
+    <div class="btnrow" style="margin-top:10px"><button class="btn" onclick="exStore()">⇩ Export current list</button></div>
+    <label style="margin-top:10px;display:block"><span class="small muted">Paste rows from Excel</span>
+      <textarea id="siPaste" rows="7" placeholder="Code&#9;Item&#9;Category&#9;UOM&#9;On hand"></textarea></label>
+    <div class="btnrow"><button class="btn" onclick="siRead()">Read rows</button></div>
+    ${r ? (r.err ? `<div class="note-box mt">${esc(r.err)}</div>`
+      : `<div class="info-box mt"><b>${r.add.length}</b> new · <b>${r.chg.length}</b> updated · <b>${r.rej.length}</b> rejected</div>
+         ${r.rej.length ? `<ul class="small muted">${r.rej.slice(0, 6).map(x => `<li>Row ${x.row}: ${esc(x.why)}</li>`).join('')}</ul>` : ''}
+         <div class="btnrow"><button class="btn pri" onclick="siApply()">Apply ${r.add.length + r.chg.length} row(s)</button></div>`) : ''}
+    </div></div></div>`;
+}
+function siRead() {
+  const t = ($('#siPaste') || {}).value || '';
+  if (!t.trim()) return toast('Paste the rows first');
+  const rows = t.replace(/\r/g, '').split('\n').filter(l => l.trim()).map(l => l.split('\t'));
+  let h = 0;
+  if (/code/i.test(rows[0][0] || '') || /item/i.test(rows[0][1] || '')) h = 1;
+  const add = [], chg = [], rej = [];
+  for (let i = h; i < rows.length; i++) {
+    const c = rows[i].map(x => String(x ?? '').trim());
+    const code = c[0], item = c[1];
+    if (!code && !item) continue;
+    if (!item) { rej.push({ row: i + 1, why: 'no item name' }); continue; }
+    const o = {
+      code: code || invNextCode(), item, cat: normIn(c[2], METC_CAT).replace(/^\?/, '') || METC_CAT[0],
+      uom: c[3] || 'pcs', onHand: Math.max(0, +c[4] || 0), min: Math.max(0, +c[5] || 0),
+      loc: c[6] || '', note: c[7] || '', row: i + 1,
+    };
+    (DB.inv.some(x => x.code === o.code) ? chg : add).push(o);
+  }
+  SI.res = { add, chg, rej }; siRender();
+}
+function siApply() {
+  if (!canEdit(STORE_EDIT)) return toast('Blocked: not your step');
+  const r = SI.res; if (!r) return;
+  r.add.forEach(o => { const c = Object.assign({}, o); delete c.row; DB.inv.push(c); });
+  r.chg.forEach(o => { const i = DB.inv.find(x => x.code === o.code); ['item', 'cat', 'uom', 'onHand', 'min', 'loc', 'note'].forEach(k => i[k] = o[k]); });
+  hist(0, `Company store import: ${r.add.length} new, ${r.chg.length} updated`);
+  persist(); closeModal(); toast(`Store updated — ${r.add.length} new, ${r.chg.length} updated`); route();
+}
+
+ROUTES.store = () => {
+  const ed = canEdit(STORE_EDIT), r = role();
+  const low = DB.inv.filter(i => (i.min || 0) > 0 && invAvail(i.code, -1) < i.min);
+  const f = (i, k, type, extra) => `<td class="${type === 'number' ? 'n' : ''}"><input class="ti" type="${type}" value="${esc(i[k] ?? '')}" ${extra || ''} onchange="invOp('set','${i.code}','${k}',this.value)"></td>`;
+  const sl = (i, k, arr) => `<td><select class="ti" onchange="invOp('set','${i.code}','${k}',this.value)">${arr.map(o => `<option ${o === i[k] ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select></td>`;
+
+  const rows = DB.inv.length ? DB.inv.map(i => {
+    const al = invAlloc(i.code), av = invAvail(i.code, -1);
+    return `<tr><td class="mono">${i.code}</td>
+      ${ed ? f(i, 'item', 'text') : `<td>${esc(i.item)}</td>`}
+      ${ed ? sl(i, 'cat', METC_CAT) : `<td>${esc(i.cat)}</td>`}
+      ${ed ? f(i, 'uom', 'text', 'style="width:70px"') : `<td>${esc(i.uom)}</td>`}
+      ${ed ? f(i, 'onHand', 'number', 'min="0"') : `<td class="n">${i.onHand}</td>`}
+      <td class="n">${al || '—'}</td>
+      <td class="n"><b class="${av < 0 ? 'bad' : ''}">${av}</b></td>
+      ${ed ? f(i, 'min', 'number', 'min="0"') : `<td class="n">${i.min || '—'}</td>`}
+      ${ed ? f(i, 'loc', 'text') : `<td>${esc(i.loc || '')}</td>`}
+      ${ed ? `<td><button class="xbtn" title="Remove" onclick="invOp('del','${i.code}')">×</button></td>` : ''}</tr>`;
+  }).join('') : `<tr><td colspan="${ed ? 10 : 9}"><div class="empty">No store items yet. ${ed ? 'Add one, or import your stock list.' : ''}</div></td></tr>`;
+
+  return `<div class="ph"><div><div class="crumb">Setup</div><h1>Company Store</h1>
+      <div class="sub">Stock held by LENOG and shared by every project. METC readiness checks against this list, and what a project allocates is reserved here.</div></div>
+      <div class="sp"></div>
+      <button class="btn sm" onclick="exStore()">⇩ Export</button>
+      ${ed ? `<button class="btn sm" onclick="siOpen()">⇧ Import</button><button class="btn pri" onclick="invOp('add')">+ Add item</button>` : ''}</div>
+    ${low.length ? `<div class="note-box"><b>${low.length} item(s) below minimum:</b> ${low.map(i => `${esc(i.item)} (${invAvail(i.code, -1)} of ${i.min})`).slice(0, 6).join(' · ')}</div>` : ''}
+    ${ed ? '' : `<div class="info-box">${esc(r)} views the store. Procurement, Project Control, HOD or CPO maintain it.</div>`}
+    ${card('Store items', `<div class="tw"><table class="t stT"><thead><tr>
+      <th>Code</th><th style="min-width:220px">Item</th><th style="min-width:130px">Category</th><th>UOM</th>
+      <th class="n">On hand</th><th class="n" data-tip="Reserved by projects through METC">Allocated</th>
+      <th class="n">Available</th><th class="n" data-tip="Raise a re-order alert below this">Min.</th>
+      <th style="min-width:110px">Location</th>${ed ? '<th></th>' : ''}</tr></thead>
+      <tbody>${rows}</tbody></table></div>`,
+    { note: `${DB.inv.length} item(s) · available = on hand − allocated to projects` })}`;
+};
+MOD.store = { g: 'Setup', ic: '▦', t: 'Company Store', m: 7, built: true };
+
+/* the METC tab pointed at a screen that did not exist — now it links here */
+(function () {
+  const __metc = ROUTES.metc; if (!__metc) return;
+  ROUTES.metc = (...a) => {
+    let h = __metc(...a);
+    return h.replace('Store items are maintained by the storekeeper in Master Data.',
+      'Store items are maintained in <a href="#/store">Setup → Company Store</a>.');
+  };
+})();
+
+/* Procurement runs the store, so it must be reachable from their sidebar */
+(function () { if (typeof PROC_MODS !== 'undefined' && !PROC_MODS.includes('store')) PROC_MODS.push('store'); })();
+
+/* ---------------- 2 · a PO line keyed in by hand ---------------- */
+const PO_FIELDS = [
+  ['po', 'PO number', 'text', 1], ['seq', 'Line no.', 'text', 0], ['poDate', 'PO date', 'date', 0],
+  ['poInit', 'PO value (RM)', 'number', 1], ['ctr', 'CTR number', 'text', 0], ['jobType', 'Job type', 'text', 0],
+  ['desc', 'Description', 'text', 2], ['dStart', 'Date start', 'date', 0], ['dEnd', 'Date end', 'date', 0],
+  ['quo', 'Quotation ref.', 'text', 0], ['quoVal', 'Quotation value (RM)', 'number', 0],
+  ['srfRef', 'SRF reference', 'text', 0], ['remark', 'Remark', 'text', 2],
+];
+let PON = null;
+function poAdd(cid) {
+  if (!canEdit(ORD_REG)) return toast('Blocked: ' + role() + ' cannot add a PO line');
+  PON = { cid, v: { seq: '1', poDate: CFG.TODAY } }; poRender();
+}
+function poRender() {
+  const c = pById(PON.cid), v = PON.v;
+  const fld = ([k, l, t, span]) => `<label class="${span === 2 ? 'full' : ''}"><span>${l}${[1].includes(span) ? ' <i>*</i>' : ''}</span>
+    <input type="${t}" value="${esc(v[k] ?? '')}" onchange="PON.v['${k}']=this.value" ${t === 'number' ? 'min="0" step="0.01"' : ''}></label>`;
+  $('#modalRoot').innerHTML = `<div class="modal"><div class="sheet"><div class="hd"><h3>Add PO line — ${c.code}</h3>
+    <button class="xbtn" onclick="closeModal()">×</button></div><div class="bd">
+    <div class="small muted">For a call-off received before Finance has it in the CFS workbook. When the CFS is next imported,
+      a row with the same <b>PO number + line no.</b> updates this one instead of duplicating it.</div>
+    <div class="form poForm" style="margin-top:12px">${PO_FIELDS.map(fld).join('')}</div>
+    <div class="btnrow"><button class="btn" onclick="closeModal()">Cancel</button>
+      <button class="btn pri" onclick="poSave()">Add PO line</button></div></div></div></div>`;
+}
+function poSave() {
+  const c = pById(PON.cid), v = PON.v;
+  const po = String(v.po || '').trim(), seq = String(v.seq || '1').trim();
+  if (!po) return toast('Blocked: enter the PO number');
+  const val = +String(v.poInit || '').replace(/[^0-9.]/g, '');
+  if (!val) return toast('Blocked: enter the PO value');
+  if (v.dStart && v.dEnd && v.dEnd < v.dStart) return toast('Blocked: date end is before date start');
+  if (ordOf(c.id).some(o => String(o.po) === po && String(o.seq) === seq))
+    return toast(`Blocked: ${po} line ${seq} already exists on this contract`);
+  const o = {
+    id: 'OT-' + c.code + '-' + (po + seq).replace(/[^a-z0-9.]/gi, ''), cid: c.id,
+    po, seq, poInit: val, poFinal: val,
+    poDate: v.poDate || CFG.TODAY, ctr: v.ctr || '', jobType: v.jobType || '', desc: v.desc || '',
+    dStart: v.dStart || '', dEnd: v.dEnd || '', quo: v.quo || '', quoVal: +v.quoVal || 0,
+    srfRef: v.srfRef || '', remark: v.remark || '',
+    jobDone: '', ts: '', mcs: '', jctApp: '', jctSub: '', doNo: '', doDate: '',
+    invNo: '', invDate: '', invAmt: 0, scDate: '', erpDate: '', payStatus: '', expPay: '',
+    cost: 0, miscCost: 0, totalCost: 0, variance: 0,
+    lines: [], prog: [], log: [{ d: CFG.TODAY, by: actor(), a: 'added by hand' }], src: 'manual',
+  };
+  DB.ord.push(o);
+  hist(c.id, `Order tracking: PO ${po} line ${seq} added by hand — ${RM(val)}`);
+  PON = null; persist(); closeModal(); route();
+  toast(`${po} line ${seq} added — it will be updated, not duplicated, by the next CFS import`);
+}
+
+/* the button, beside the CFS import on the order register */
+(function () {
+  const __ord = ROUTES.orders; if (!__ord) return;
+  ROUTES.orders = (...a) => {
+    let h = __ord(...a);
+    try {
+      const id = +a[0] || (S.pid !== 'all' ? +S.pid : 0);
+      const c = id ? pById(id) : null;
+      if (!c || c.kind !== 'Contract' || !canEdit(ORD_REG)) return h;
+      const btn = `<button class="btn sm" onclick="poAdd(${c.id})">+ Add PO line</button>`;
+      const at = h.indexOf('<button class="btn sm" onclick="exCfs(');
+      if (at > 0) return h.slice(0, at) + btn + h.slice(at);
+      const at2 = h.indexOf('onclick="cfsOpen(');
+      if (at2 > 0) { const s = h.lastIndexOf('<button', at2); if (s > 0) return h.slice(0, s) + btn + h.slice(s); }
+    } catch (e) { }
+    return h;
+  };
 })();
 </script>
 <style>
