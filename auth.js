@@ -26,7 +26,7 @@ const MIN_PW = 8;
 /* Roles a person may register under. CPO is deliberately absent: the
    first account is the CPO, and further CPOs are promoted by a CPO. */
 const ROLES = [
-  'Project Manager', 'Project Engineer', 'Project Control',
+  'Project Manager', 'Project Engineer', 'Project Supervisor', 'Project Control',
   'Project Services Coordinator', 'HSE Officer', 'QAQC Engineer',
   'Procurement', 'HOD',
 ];

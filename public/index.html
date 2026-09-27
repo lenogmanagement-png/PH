@@ -421,6 +421,7 @@ const CFG = {
      overdue alerts, update cadence, the S-curve as-of point, document ageing,
      the LAP week and every watch list — so it must be the real date, in Labuan
      time, not the machine's UTC date and not a frozen prototype constant. */
+  BUILD: '2026-09-27b',      /* shown in Setup and on the as-of badge — check this after a republish */
   TODAY: (() => {
     try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur' }).format(new Date()); }
     catch (e) { return new Date(Date.now() + 288e5).toISOString().slice(0, 10); }   /* UTC+8, no DST in Malaysia */
@@ -442,8 +443,8 @@ const CFG = {
 };
 
 /* ---------- 2. ROLES & RASCI ---------- */
-const ROLES = ['Project Manager', 'Project Engineer', 'Project Control', 'Project Services Coordinator', 'HOD', 'CPO', 'HSE Officer', 'QAQC Engineer'];
-const RK = { 'Project Manager': 'PM', 'Project Engineer': 'PE', 'Project Control': 'PC', 'Project Services Coordinator': 'PSC', 'HOD': 'HOD', 'CPO': 'CPO', 'HSE Officer': 'HSE', 'QAQC Engineer': 'QA' };
+const ROLES = ['Project Manager', 'Project Engineer', 'Project Supervisor', 'Project Control', 'Project Services Coordinator', 'HOD', 'CPO', 'HSE Officer', 'QAQC Engineer'];
+const RK = { 'Project Manager': 'PM', 'Project Engineer': 'PE', 'Project Control': 'PC', 'Project Supervisor': 'PS', 'Project Services Coordinator': 'PSC', 'HOD': 'HOD', 'CPO': 'CPO', 'HSE Officer': 'HSE', 'QAQC Engineer': 'QA' };
 const SECTION = { 'Project Control': 'Project Control Section', 'Project Engineer': 'Project Delivery Section', 'Project Services Coordinator': 'Project Services Section' };
 const RASCI = [
   // [stage, flow, PM, PE, PC, PSC, HOD, CPO, HSE, QA, Client]
@@ -2820,13 +2821,30 @@ const MP_NEVER = [[/nric|^\s*ic\s*(no)?\s*$|passport|mykad/i, 'NRIC'],
                   [/bank\s*name/i, 'Bank Name'],
                   [/bank\s*account|account\s*no/i, 'Bank Account No.']];
 
+/** A month name with no year — "May", "June" — resolved against this row's
+    payment date if there is one, else the record's own period, else this year.
+    Returns YYYY-MM or null. */
+function mpMonth(v, pdate, pid, guessed) {
+  const s = String(v == null ? '' : v).trim();
+  const i = MON.findIndex(x => new RegExp('^' + x, 'i').test(s));
+  if (i < 0) return null;
+  const mm = String(i + 1).padStart(2, '0');
+  const d = xDate(pdate);
+  if (d && !String(d).startsWith('?')) return d.slice(0, 4) + '-' + mm;
+  /* no date to read the year from — assume the record's own year and say so,
+     because this decides which month the money lands in */
+  const p = pById(pid), yr = (p && p.start || CFG.TODAY).slice(0, 4);
+  if (guessed) guessed.add(s + ' → ' + yr + '-' + mm);
+  return yr + '-' + mm;
+}
+
 function cuParse(src, rows, pid) {
   const H = CU_HDR[src]; let h = -1, map = {};
   for (let i = 0; i < Math.min(rows.length, 12); i++) { const r = (rows[i] || []).map(x => String(x ?? '')), mp = {}; H.cols.forEach(([k, rx]) => { const j = r.findIndex((x, jj) => x && rx.test(x) && !Object.values(mp).includes(jj)); if (j >= 0) mp[k] = j; }); if (Object.keys(mp).length >= 3) { h = i; map = mp; break; } }
   if (h < 0) return { err: `Header row not found. Expected columns: ${H.cols.map(c => c[2]).join(' | ')}` };
   const miss = H.need.filter(k => !(k in map)).concat(H.any.some(k => k in map) ? [] : [H.any.join(' or ')]);
   if (miss.length) return { err: `Missing column(s): ${miss.map(k => (H.cols.find(c => c[0] === k) || [0, 0, k])[2]).join(', ')}` };
-  const out = [], rej = [], warn = [], unCat = new Set(), unMs = new Set(), offRec = new Set();
+  const out = [], rej = [], warn = [], unCat = new Set(), unMs = new Set(), offRec = new Set(), guessedYr = new Set();
   for (let i = h + 1; i < rows.length; i++) {
     const r = rows[i] || [], g = k => k in map ? r[map[k]] : null; if (r.every(x => x == null || String(x).trim() === '')) continue;
     if (src === 'ERP') {
@@ -2839,8 +2857,13 @@ function cuParse(src, rows, pid) {
       const o = { src, supplier: String(g('supplier') || '').trim(), prNo: String(g('prNo') || '').trim(), poNo: String(g('poNo') || '').trim(), date: d && !String(d).startsWith('?') ? d : '', term: String(g('term') || '').trim(), status: st, cat, amt: Math.round(amt * 100) / 100, msId: msm.id, row: i + 1 };
       o.key = cuKey(o); out.push(o);
     } else {
-      const mo = cuMonth(g('month')) || cuMonth(g('pdate')), name = String(g('name') || '').trim(), pos = String(g('pos') || '').trim();
-      if (!mo) { rej.push({ row: i + 1, why: `payment month "${g('month') ?? ''}" not recognised` }); continue; }
+      /* The payroll sheet writes the month as a bare name — "May" — with the year
+         only in Payment Date. Take the date first, then a month that carries its
+         own year, and only then a bare name, giving it the year from this row's
+         date or from the record's own period. */
+      const mo = cuMonth(g('pdate')) || cuMonth(g('month')) || mpMonth(g('month'), g('pdate'), pid, guessedYr);
+      const name = String(g('name') || '').trim(), pos = String(g('pos') || '').trim();
+      if (!mo) { rej.push({ row: i + 1, why: `payment month "${g('month') ?? ''}" not recognised — add the year, or fill in Payment Date` }); continue; }
       if (!name || !pos) { rej.push({ row: i + 1, why: 'name or position missing' }); continue; }
       /* Hours arrive in three rate bands. Keep them separately for the record and
          total them for the loading chart, which counts hours worked, not paid. */
@@ -2875,6 +2898,7 @@ function cuParse(src, rows, pid) {
   const dup = {}; out.forEach(o => { if (dup[o.key]) warn.push(`Row ${o.row} duplicates row ${dup[o.key]} (same ${src === 'ERP' ? 'PO + PR + supplier + category' : 'month + name + position'}) — last one wins`); dup[o.key] = o.row; });
   if (unCat.size) warn.push(src === 'ERP' ? `Categories not in Setup, booked as "Others": ${[...unCat].join(', ')}` : `Positions not in Setup → Manpower roles (add them for the loading chart): ${[...unCat].join(', ')}`);
   if (unMs.size) warn.push(`Phase / WBS not matched to a milestone — rows left untagged: ${[...unMs].slice(0, 6).join(', ')}`);
+  if (guessedYr.size) warn.push(`Month had no year and no payment date — year taken from the record: ${[...guessedYr].slice(0, 4).join(' · ')}`);
   if (offRec.size) warn.push(`Rows naming another contract / project — check they belong here: ${[...offRec].slice(0, 4).join(' · ')}`);
   if (src === 'Manpower') {
     const hdr = (rows[h] || []).map(x => String(x ?? ''));
@@ -4387,7 +4411,7 @@ const ACC_AREAS = [
   { k: 'schedule', t: 'Schedule & progress', d: 'Progress updates, S-curve, LAP, recovery plans, milestones', mods: [] },
   { k: 'delivery', t: 'Project delivery', d: 'Update log, toolbox, manpower allocation, action tracker, issues', mods: [] }];
 DB.acc = DB.acc || {};
-const ACC_DEF = { 'HSE Officer': { commercial: 'H' }, 'QAQC Engineer': { commercial: 'H' } };
+const ACC_DEF = { 'HSE Officer': { commercial: 'H' }, 'QAQC Engineer': { commercial: 'H' }, 'Project Supervisor': { commercial: 'H' } };
 const accOf = (r, a) => ((DB.acc[r] || {})[a]) || ((ACC_DEF[r] || {})[a]) || 'V';
 const canSee = (a, r = role()) => accOf(r, a) !== 'H';
 PERSIST.push('acc');
@@ -8676,7 +8700,9 @@ function myLedIds() {
    ================================================================ */
 
 /* ---------------- 1 · Company Store ---------------- */
-const STORE_EDIT = ['Procurement', 'Project Control', 'HOD', 'CPO'];
+/* CPO's decision: the people who actually handle stock keep it current. The CPO
+   keeps full control; everyone else, Procurement included, reads it. */
+const STORE_EDIT = ['Project Engineer', 'Project Supervisor', 'Project Services Coordinator', 'CPO'];
 DB.inv = DB.inv || [];
 
 function invNextCode() {
@@ -8687,7 +8713,7 @@ function invNextCode() {
 const invAlloc = code => sum(DB.metc.filter(x => x.inv === code), x => +x.alloc || 0);
 
 function invOp(op, code, k, v) {
-  if (!canEdit(STORE_EDIT)) return toast('Blocked: the store is maintained by Procurement, Project Control, HOD or CPO');
+  if (!canEdit(STORE_EDIT)) return toast('Blocked: the store is maintained by the Project Engineer, Project Supervisor or PSC');
   if (op === 'add') {
     const c = invNextCode();
     DB.inv.push({ code: c, item: '', cat: METC_CAT[0], uom: 'pcs', onHand: 0, min: 0, loc: '', note: '' });
@@ -8720,7 +8746,7 @@ function exStore() {
 
 let SI = null;
 function siOpen() {
-  if (!canEdit(STORE_EDIT)) return toast('Blocked: the store is maintained by Procurement, Project Control, HOD or CPO');
+  if (!canEdit(STORE_EDIT)) return toast('Blocked: the store is maintained by the Project Engineer, Project Supervisor or PSC');
   SI = { res: null, file: '' }; siRender();
 }
 function siRender() {
@@ -8796,14 +8822,15 @@ ROUTES.store = () => {
       <button class="btn sm" onclick="exStore()">⇩ Export</button>
       ${ed ? `<button class="btn sm" onclick="siOpen()">⇧ Import</button><button class="btn pri" onclick="invOp('add')">+ Add item</button>` : ''}</div>
     ${low.length ? `<div class="note-box"><b>${low.length} item(s) below minimum:</b> ${low.map(i => `${esc(i.item)} (${invAvail(i.code, -1)} of ${i.min})`).slice(0, 6).join(' · ')}</div>` : ''}
-    ${ed ? '' : `<div class="info-box">${esc(r)} views the store. Procurement, Project Control, HOD or CPO maintain it.</div>`}
+    ${ed ? '' : `<div class="info-box">${esc(r)} views the store. Project Engineer, Project Supervisor or PSC maintain it.</div>`}
     ${card('Store items', `<div class="tw"><table class="t stT"><thead><tr>
       <th>Code</th><th style="min-width:220px">Item</th><th style="min-width:130px">Category</th><th>UOM</th>
       <th class="n">On hand</th><th class="n" data-tip="Reserved by projects through METC">Allocated</th>
       <th class="n">Available</th><th class="n" data-tip="Raise a re-order alert below this">Min.</th>
       <th style="min-width:110px">Location</th>${ed ? '<th></th>' : ''}</tr></thead>
       <tbody>${rows}</tbody></table></div>`,
-    { note: `${DB.inv.length} item(s) · available = on hand − allocated to projects` })}`;
+    { note: `${DB.inv.length} item(s) · available = on hand − allocated to projects` })}
+    <div class="small muted" style="margin-top:10px">Hub build <b>${CFG.BUILD}</b></div>`;
 };
 MOD.store = { g: 'Setup', ic: '▦', t: 'Company Store', m: 7, built: true };
 
@@ -8819,6 +8846,18 @@ MOD.store = { g: 'Setup', ic: '▦', t: 'Company Store', m: 7, built: true };
 
 /* Procurement runs the store, so it must be reachable from their sidebar */
 (function () { if (typeof PROC_MODS !== 'undefined' && !PROC_MODS.includes('store')) PROC_MODS.push('store'); })();
+
+/* Which build is live, in plain sight. After a republish this is the fastest
+   way to tell whether the new file is actually being served. */
+(function () {
+  const __m = ROUTES.master; if (!__m) return;
+  ROUTES.master = (...a) => {
+    let h = __m(...a);
+    const at = h.indexOf('<div class="grid');
+    const line = `<div class="info-box">Hub build <b>${CFG.BUILD}</b> — quote this if a change does not appear after a republish.</div>`;
+    return at > 0 ? h.slice(0, at) + line + h.slice(at) : h + line;
+  };
+})();
 
 /* ---------------- 2 · a PO line keyed in by hand ---------------- */
 const PO_FIELDS = [
@@ -9015,6 +9054,8 @@ $('#asof').textContent = fmtD(CFG.TODAY);
   $('#dataKind').textContent = onServer ? '' : (live ? 'LIVE DATA · ' : 'DEMO DATA · ');
   $('#dataBadge').classList.toggle('live', !onServer && !!live);
   $('#dataBadge').classList.toggle('plain', onServer);
+  /* which build is live — hover the badge, so a stale republish is obvious */
+  $('#dataBadge').title = 'Build ' + CFG.BUILD + (onServer ? ' · served' : ' · offline file');
 })();
 $('#roleSel').innerHTML = ROLES.map(r => `<option ${r === 'CPO' ? 'selected' : ''}>${r}</option>`).join('');
 refreshProjSel();
