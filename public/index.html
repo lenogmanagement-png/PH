@@ -421,7 +421,7 @@ const CFG = {
      overdue alerts, update cadence, the S-curve as-of point, document ageing,
      the LAP week and every watch list — so it must be the real date, in Labuan
      time, not the machine's UTC date and not a frozen prototype constant. */
-  BUILD: '2026-09-27b',      /* shown in Setup and on the as-of badge — check this after a republish */
+  BUILD: '2026-09-27c',      /* shown in Setup and on the as-of badge — check this after a republish */
   TODAY: (() => {
     try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur' }).format(new Date()); }
     catch (e) { return new Date(Date.now() + 288e5).toISOString().slice(0, 10); }   /* UTC+8, no DST in Malaysia */
@@ -8927,6 +8927,305 @@ function poSave() {
     } catch (e) { }
     return h;
   };
+})();
+</script>
+<style>
+.payTpl{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;line-height:1.7}
+.payTpl b{color:var(--brand-ink);background:var(--brand-50);border-radius:4px;padding:0 5px}
+.payTpl s{color:var(--ink-2);text-decoration:none;opacity:.6}
+.payForm .full{grid-column:1/-1}
+</style>
+<script>
+/* ================================================================
+   LENOG PAYROLL TEMPLATE
+   ----------------------------------------------------------------
+   The HR sheet is a fixed layout, so it is read by column position
+   rather than by matching header wording. That is what makes it work
+   without anyone editing the file: "Grand Total" is column Q whatever
+   it is called, and "May" in column T gets its year from the date in
+   column S.
+
+   A sheet that is not this template falls through to the older
+   header-matching import, so nothing that worked before stops.
+
+   Three columns are deliberately never read — NRIC, bank name and
+   bank account number. The Hub's data is one API call away for
+   everyone who can sign in, and none of it is needed to total the
+   manpower cost. It stays in HR.
+   ================================================================ */
+
+/* index → what it holds. A = 0. */
+const PAY_TPL = {
+  rec: 0, ref: 1, pic: 2, no: 3,
+  name: 4,                       /* E */
+  /* F, G, H — NRIC, bank name, bank account: never read */
+  pos: 8,                        /* I */
+  rate: 9,                       /* J */
+  h10: 10, h15: 11, h20: 12,     /* K L M — hour bands, feed the loading chart */
+  sub: 13, adj: 14, adj2: 15,    /* N O P */
+  amt: 16,                       /* Q  Grand Total — the cost */
+  rm: 17,                        /* R */
+  pdate: 18, month: 19, pstat: 20, po: 21,   /* S T U V */
+};
+const PAY_SKIP = { 5: 'NRIC', 6: 'Bank Name', 7: 'Bank Account No.' };
+
+/** Is this the LENOG payroll sheet? Checked on the anchors that matter. */
+function payHeader(rows) {
+  for (let i = 0; i < Math.min(rows.length, 8); i++) {
+    const r = (rows[i] || []).map(x => String(x ?? '').replace(/\s+/g, ' ').trim());
+    if (r.length < 17) continue;
+    const at = (j, rx) => rx.test(r[j] || '');
+    if (at(PAY_TPL.name, /^name$/i) && at(PAY_TPL.pos, /^position$/i) && at(PAY_TPL.amt, /grand\s*total/i)) return i;
+  }
+  return -1;
+}
+
+/** Month for a row: the payment date first, then the month cell, then its year. */
+function payMonth(r, ownerStart) {
+  const d = xDate(r[PAY_TPL.pdate]);
+  if (d && !String(d).startsWith('?')) return { mo: d.slice(0, 7), date: d, guessed: false };
+  const cell = r[PAY_TPL.month];
+  const withYear = cuMonth(cell);
+  if (withYear) return { mo: withYear, date: withYear + '-28', guessed: false };
+  const s = String(cell == null ? '' : cell).trim();
+  const i = MON.findIndex(x => new RegExp('^' + x, 'i').test(s));
+  if (i < 0) return { mo: null };
+  const yr = String(ownerStart || CFG.TODAY).slice(0, 4);
+  const mo = yr + '-' + String(i + 1).padStart(2, '0');
+  return { mo, date: mo + '-28', guessed: true };
+}
+
+/**
+ * Read the template into plain rows. Shared by the project and the contract
+ * importer so both behave identically and there is one place to maintain.
+ */
+function payParse(rows, ownerStart) {
+  const h = payHeader(rows);
+  if (h < 0) return null;                       /* not this template — caller falls back */
+  const out = [], rej = [], warn = [], guessed = new Set(), posOut = new Set();
+  for (let i = h + 1; i < rows.length; i++) {
+    const r = rows[i] || [];
+    if (r.every(x => x == null || String(x).trim() === '')) continue;
+    const name = String(r[PAY_TPL.name] ?? '').trim();
+    const pos = String(r[PAY_TPL.pos] ?? '').trim();
+    if (!name && !pos) continue;                /* a spacer or a totals line */
+    if (!name || !pos) { rej.push({ row: i + 1, why: 'name or position missing' }); continue; }
+
+    const m = payMonth(r, ownerStart);
+    if (!m.mo) { rej.push({ row: i + 1, why: `payment month "${r[PAY_TPL.month] ?? ''}" not recognised — put a date in Payment Date (column S)` }); continue; }
+    if (m.guessed) guessed.add(String(r[PAY_TPL.month]).trim() + ' → ' + m.mo);
+
+    const h10 = cuNum(r[PAY_TPL.h10]) || 0, h15 = cuNum(r[PAY_TPL.h15]) || 0, h20 = cuNum(r[PAY_TPL.h20]) || 0;
+    const sub = cuNum(r[PAY_TPL.sub]);
+    const adj = (cuNum(r[PAY_TPL.adj]) || 0) + (cuNum(r[PAY_TPL.adj2]) || 0);
+    let amt = cuNum(r[PAY_TPL.amt]);
+    if ((amt == null || isNaN(amt)) && sub != null && !isNaN(sub)) amt = sub + adj;
+    if (amt == null || isNaN(amt)) { rej.push({ row: i + 1, why: 'no Grand Total (column Q) and no Sub Total' }); continue; }
+    if (sub != null && !isNaN(sub) && Math.abs(sub + adj - amt) > 1)
+      warn.push(`Row ${i + 1}: Grand Total ${RM(amt)} ≠ Sub Total + adjustment (${RM(sub + adj)})`);
+    if (typeof PRJ_ROLES !== 'undefined' && !PRJ_ROLES.includes(pos)) posOut.add(pos);
+
+    out.push({
+      row: i + 1, name, pos, month: m.mo, date: m.date,
+      rate: cuNum(r[PAY_TPL.rate]) || null,
+      h10: h10 || null, h15: h15 || null, h20: h20 || null,
+      days: (h10 + h15 + h20) || null,
+      sub: sub == null || isNaN(sub) ? null : sub, adj,
+      amt: Math.round(amt * 100) / 100,
+      rm: String(r[PAY_TPL.rm] ?? '').trim(),
+      pic: String(r[PAY_TPL.pic] ?? '').trim(),
+      pstat: String(r[PAY_TPL.pstat] ?? '').trim(),
+      pdate: xDate(r[PAY_TPL.pdate]) || '',
+      po: String(r[PAY_TPL.po] ?? '').trim(),
+      rec: String(r[PAY_TPL.rec] ?? '').trim() + ' ' + String(r[PAY_TPL.ref] ?? '').trim(),
+    });
+  }
+  const hdr = (rows[h] || []).map(x => String(x ?? ''));
+  const skipped = Object.entries(PAY_SKIP).filter(([j, n]) => hdr[j] && new RegExp(n.split(' ')[0], 'i').test(hdr[j])).map(([, n]) => n);
+  if (skipped.length) warn.push(`Not imported, left in HR: ${skipped.join(', ')}`);
+  if (guessed.size) warn.push(`Month had no payment date — year taken from the record: ${[...guessed].slice(0, 4).join(' · ')}`);
+  if (posOut.size) warn.push(`Positions not in Setup → Manpower roles (add them for the loading chart): ${[...posOut].join(', ')}`);
+  return { rows: out, rej, warn };
+}
+
+/** The template, drawn so a user can see which columns are read. */
+function payLegend() {
+  const cols = [['A', 'Contract/Project', 0], ['B', 'SRF / Ref', 0], ['C', 'PIC', 1], ['D', 'No.', 0],
+  ['E', 'Name', 2], ['F', 'NRIC', -1], ['G', 'Bank Name', -1], ['H', 'Bank Acct', -1],
+  ['I', 'Position', 2], ['J', 'Rate', 1], ['K', '1.0 Hr', 1], ['L', '1.5 Hr', 1], ['M', '2.0 Hr', 1],
+  ['N', 'Sub Total', 1], ['O', 'Ded/Add', 1], ['P', 'Ded/Add 2', 1], ['Q', 'Grand Total', 2],
+  ['R', 'Remark', 1], ['S', 'Payment Date', 2], ['T', 'Payment Month', 2], ['U', 'Payment status', 1], ['V', 'Client PO', 1]];
+  return `<div class="payTpl">${cols.map(([L, n, use]) =>
+    use < 0 ? `<s>${L} ${n} · not read</s>` : use === 2 ? `<b>${L} ${n}</b>` : `${L} ${n}`).join(' &nbsp;|&nbsp; ')}</div>`;
+}
+
+/** A blank copy of the template, so nobody has to guess the layout. */
+function exPayTpl() {
+  const head = ['Contract/Project', 'SRF/Project Code/Ref No.', 'PIC', 'No.', 'Name', 'NRIC', 'Bank Name',
+    'Bank Account No.', 'Position', 'Rate', '1.0 (Hour)', '1.5 (Hour)', '2.0 (Hour)', 'Sub Total',
+    'Deduction/Addition', 'Deduction/Addition2', 'Grand Total', 'Remark', 'Payment Date', 'Payment Month',
+    'Payment status', 'Client PO'];
+  xCsv(`Manpower_Template_${xTag('LENOG')}.csv`, head.map((h, i) => [h, r => r[i] ?? '']), []);
+}
+
+/* ---------------- project cost control reads the template ---------------- */
+(function () {
+  if (typeof cuParse !== 'function') return;
+  const __cu = cuParse;
+  cuParse = function (src, rows, pid) {
+    if (src !== 'Manpower') return __cu.apply(this, arguments);
+    const p = pById(pid);
+    const t = payParse(rows, p && p.start);
+    if (!t) return __cu.apply(this, arguments);
+    const out = t.rows.map(o => {
+      const c = { src: 'Manpower', month: o.month, name: o.name, pos: o.pos, rate: o.rate, days: o.days,
+        h10: o.h10, h15: o.h15, h20: o.h20, sub: o.sub, adj: o.adj, amt: o.amt,
+        msId: null, rm: o.rm, pic: o.pic, pstat: o.pstat, pdate: o.pdate, date: o.date, row: o.row };
+      c.key = cuKey(c); return c;
+    });
+    const warn = t.warn.slice();
+    const off = [...new Set(t.rows.map(o => o.rec.trim()).filter(x => x && p && !new RegExp(p.code.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i').test(x)))];
+    if (off.length) warn.push(`Rows naming another contract / project — check they belong here: ${off.slice(0, 3).join(' · ')}`);
+    return { rows: out, rej: t.rej, warn, map: PAY_TPL, hdr: rows[payHeader(rows)], tpl: true };
+  };
+})();
+
+/* ---------------- contract cost tracking reads the template ---------------- */
+(function () {
+  if (typeof ccParse !== 'function') return;
+  const __cc = ccParse;
+  ccParse = function (src, rows, cid) {
+    if (src !== 'Manpower') return __cc.apply(this, arguments);
+    const c = pById(cid);
+    const t = payParse(rows, c && c.start);
+    if (!t) return __cc.apply(this, arguments);
+    const POs = new Set(ordOf(cid).map(o => String(o.po).toLowerCase()));
+    const unPO = new Set();
+    const out = t.rows.map(o => {
+      let po = o.po;
+      if (po && !POs.has(po.toLowerCase())) { unPO.add(po); po = ''; }
+      return { cid, src: 'Manpower', month: o.month, date: o.date, name: o.name, pos: o.pos,
+        rate: o.rate, days: o.days, h10: o.h10, h15: o.h15, h20: o.h20,
+        amt: o.amt, status: 'Paid', po, row: o.row, desc: `${o.name} · ${o.pos}` };
+    });
+    const warn = t.warn.slice();
+    if (unPO.size) warn.push(`Client PO not found on this contract — those lines go in as contract-level (pool) cost: ${[...unPO].slice(0, 6).join(', ')}`);
+    const noPO = out.filter(o => !o.po).length;
+    if (noPO) warn.push(`${noPO} line(s) carry no client PO — they go to the contract pool and are apportioned pro-rata by PO value in their month.`);
+    return { rows: out, rej: t.rej, warn, nWarn: warn.length, tpl: true };
+  };
+})();
+
+/* ---------------- a row keyed in by hand, same columns ----------------
+   Same fields as the template, in the same order, so someone who fills in the
+   sheet and someone who types a row are doing the same thing. */
+let PAYN = null;
+const PAY_ENTRY = ['Project Control', 'Project Engineer'];
+
+function payAdd(id, kind) {
+  if (!canEdit(PAY_ENTRY)) return toast('Blocked: Project Control or the Project Engineer enters cost');
+  PAYN = { id, kind, v: { pdate: CFG.TODAY, pstat: 'DONE' } };
+  payForm();
+}
+function payForm() {
+  const rec = pById(PAYN.id), v = PAYN.v, isC = PAYN.kind === 'contract';
+  const POs = isC && typeof ordOf === 'function' ? [...new Set(ordOf(PAYN.id).map(o => o.po).filter(Boolean))] : [];
+  const f = (k, l, t, span) => `<label class="${span ? 'full' : ''}"><span>${l}</span>
+    <input type="${t}" value="${esc(v[k] ?? '')}" onchange="PAYN.v['${k}']=this.value" ${t === 'number' ? 'step="0.01" min="0"' : ''}></label>`;
+  $('#modalRoot').innerHTML = `<div class="modal"><div class="sheet"><div class="hd">
+      <h3>Add manpower row — ${rec.code}</h3><button class="xbtn" onclick="closeModal()">×</button></div><div class="bd">
+    <div class="small muted">The same columns as the payroll sheet. Grand Total is what gets booked;
+      the hour bands are optional and feed the loading chart.</div>
+    <div class="form payForm" style="margin-top:12px">
+      ${f('name', 'E · Name', 'text')}${f('pos', 'I · Position', 'text')}
+      ${f('rate', 'J · Rate', 'number')}${f('h10', 'K · 1.0 (Hour)', 'number')}
+      ${f('h15', 'L · 1.5 (Hour)', 'number')}${f('h20', 'M · 2.0 (Hour)', 'number')}
+      ${f('amt', 'Q · Grand Total (RM)', 'number')}${f('pdate', 'S · Payment Date', 'date')}
+      ${f('pstat', 'U · Payment status', 'text')}
+      ${isC ? `<label><span>V · Client PO</span><select onchange="PAYN.v.po=this.value">
+          <option value="">— contract pool —</option>${POs.map(x => `<option ${v.po === x ? 'selected' : ''}>${esc(x)}</option>`).join('')}
+        </select></label>` : ''}
+      ${f('rm', 'R · Remark', 'text', 1)}
+    </div>
+    <div class="btnrow"><button class="btn" onclick="closeModal()">Cancel</button>
+      <button class="btn pri" onclick="paySave()">Add row</button></div></div></div></div>`;
+}
+function paySave() {
+  const v = PAYN.v, isC = PAYN.kind === 'contract', rec = pById(PAYN.id);
+  const name = String(v.name || '').trim(), pos = String(v.pos || '').trim();
+  if (!name || !pos) return toast('Blocked: enter the name and position');
+  const amt = +String(v.amt || '').replace(/[^0-9.]/g, '');
+  if (!amt) return toast('Blocked: enter the Grand Total');
+  const d = xDate(v.pdate);
+  if (!d || String(d).startsWith('?')) return toast('Blocked: enter the payment date');
+  const mo = d.slice(0, 7);
+  const h10 = +v.h10 || 0, h15 = +v.h15 || 0, h20 = +v.h20 || 0;
+  const base = { src: 'Manpower', month: mo, date: d, name, pos, rate: +v.rate || null,
+    h10: h10 || null, h15: h15 || null, h20: h20 || null, days: (h10 + h15 + h20) || null,
+    amt: Math.round(amt * 100) / 100, rm: String(v.rm || '').trim(),
+    pstat: String(v.pstat || '').trim(), pdate: d, by: actor(), hand: true,
+    log: [{ d: CFG.TODAY, by: actor(), a: 'keyed in by hand' }] };
+
+  if (isC) {
+    const dup = DB.ccost.some(x => x.cid === PAYN.id && x.src === 'Manpower' && x.month === mo && x.name === name && x.pos === pos);
+    if (dup) return toast(`Blocked: ${name} already has a ${ymLabel(mo)} row on this contract`);
+    DB.ccost.push(Object.assign({ id: recId('ccost'), cid: PAYN.id, status: 'Paid',
+      po: v.po || '', desc: `${name} · ${pos}` }, base));
+  } else {
+    const dup = DB.cost.some(x => x.pid === PAYN.id && x.src === 'Manpower' && x.month === mo && x.name === name && x.pos === pos);
+    if (dup) return toast(`Blocked: ${name} already has a ${ymLabel(mo)} row on this project`);
+    const nid = Math.max(0, ...DB.cost.map(c => +String(c.id).slice(3) || 0)) + 1;
+    DB.cost.push(Object.assign({ id: 'CL-' + String(nid).padStart(4, '0'), pid: PAYN.id,
+      status: 'Approved', msId: null, ref: 'HR payroll ' + ymLabel(mo) }, base));
+  }
+  hist(PAYN.id, `Manpower row keyed in: ${name} · ${pos} · ${ymLabel(mo)} · ${RM(amt)}`);
+  PAYN = null; persist(); closeModal(); route();
+  toast(`${name} added — ${RM(amt)} booked to ${ymLabel(mo)}`);
+}
+
+/* the button, beside the bulk upload on both manpower tabs */
+(function () {
+  const add = (routeName, kind) => {
+    const __r = ROUTES[routeName]; if (!__r) return;
+    ROUTES[routeName] = (...a) => {
+      let h = __r(...a);
+      try {
+        const tab = (kind === 'contract' ? S.ccTab : S.cuTab);
+        if (tab !== 'mp') return h;
+        const id = +a[0] || (S.pid !== 'all' ? +S.pid : 0);
+        if (!id || !canEdit(PAY_ENTRY)) return h;
+        const btn = `<button class="btn sm" onclick="payAdd(${id},'${kind}')">+ Add row by hand</button>`;
+        const at = h.indexOf('Upload HR manpower list');
+        if (at < 0) return h;
+        const close = h.indexOf('</button>', at);
+        return close > 0 ? h.slice(0, close + 9) + ' ' + btn + h.slice(close + 9) : h;
+      } catch (e) { }
+      return h;
+    };
+  };
+  add('cost', 'project');
+  add('ctcost', 'contract');
+})();
+
+/* the upload dialogs show the real template, and offer a blank copy */
+(function () {
+  const swap = (h) => h.replace(
+    /<div class="hdrs">[^<]*<\/div>/,
+    `${payLegend()}<div class="small muted" style="margin-top:6px">The LENOG payroll sheet is read by column position, so the headings can say anything.
+      <b>Bold</b> columns are required. A sheet in any other shape is read by matching its headings, as before.
+      <button class="btn sm" style="margin-left:6px" onclick="exPayTpl()">⇩ Blank template</button></div>`);
+  ['cuOpen', 'ccOpen'].forEach(fn => {
+    if (typeof window[fn] !== 'function') return;
+    const __o = window[fn];
+    window[fn] = function (...a) {
+      const r = __o.apply(this, a);
+      try {
+        const src = a[1] || (typeof CC !== 'undefined' && CC ? CC.src : null) || (typeof CU !== 'undefined' && CU ? CU.src : null);
+        if (src === 'Manpower') { const m = $('#modalRoot'); if (m) m.innerHTML = swap(m.innerHTML); }
+      } catch (e) { }
+      return r;
+    };
+  });
 })();
 </script>
 <style>
