@@ -421,7 +421,7 @@ const CFG = {
      overdue alerts, update cadence, the S-curve as-of point, document ageing,
      the LAP week and every watch list — so it must be the real date, in Labuan
      time, not the machine's UTC date and not a frozen prototype constant. */
-  BUILD: '2026-09-27d',      /* shown in Setup and on the as-of badge — check this after a republish */
+  BUILD: '2026-09-28a',      /* shown in Setup and on the as-of badge — check this after a republish */
   TODAY: (() => {
     try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur' }).format(new Date()); }
     catch (e) { return new Date(Date.now() + 288e5).toISOString().slice(0, 10); }   /* UTC+8, no DST in Malaysia */
@@ -2794,6 +2794,25 @@ const costOf = (pid, src) => DB.cost.filter(c => c.pid === pid && (!src || c.src
 const msPlanned = (m, p) => msTotal(m) || (computeMetrics(p).budget || 0) * m.w / 100;
 const msActual = m => sum(DB.cost.filter(c => c.msId === m.id && COST_OK(c)), c => c.amt);
 const CU_ENTRY = ['Project Control', 'Project Engineer'];          /* CPO decision: PC and PE only */
+/* The ERP "Category" column carries spelling drift — the same category typed two
+   ways over time ("Transporation" / "Transportation", "Accomodation" / "Accommodation")
+   forks into two chart bars and two "Others" write-offs instead of one. Collapse known
+   variants to one canonical spelling *before* matching against Setup's ERP cost
+   categories list, so history stays in one bucket. This does not invent categories:
+   if the canonical spelling on the right is not yet in Setup → Master Data & Dropdowns
+   → ERP cost categories, the row still books to "Others" — add it there once to make
+   it its own bar. */
+const ERP_CAT_ALIAS = {
+  transporation: 'Transportation',
+  accomodation: 'Accommodation',
+  materials: 'Materials', material: 'Materials',
+  consumables: 'Consumables', consumable: 'Consumables',
+  projectequipmentclient: 'Equipment',
+  equipmentrental: 'Equipment Rental',
+  facilitiesrental: 'Rental',
+  fooddrinks: 'Services - Meal',
+};
+const erpCatKey = s => String(s || '').trim().toLowerCase().replace(/\s|-/g, '');
 const CU_HDR = {
   ERP: { cols: [['supplier', /supplier|vendor/i, 'Supplier/Vendor'], ['prNo', /^\s*pr\b|pr\s*no|pr\s*number|purchase\s*req/i, 'PR No.'], ['poNo', /^\s*po\b|po\.?\s*no|po\s*number|purchase\s*order/i, 'PO No.'], ['date', /delivery\s*date|^\s*date/i, 'Delivery Date'], ['amt', /amount|value/i, 'Amount'], ['term', /term/i, 'Delivery Term'], ['status', /status/i, 'Status'], ['cat', /categ/i, 'Category'], ['wbs', /phase|wbs|milestone/i, 'Phase / WBS']], need: ['amt', 'status'], any: ['poNo', 'prNo'] },
   /* The LENOG payroll sheet: hours are booked in three rate bands, there are two
@@ -2851,7 +2870,8 @@ function cuParse(src, rows, pid) {
       if (!String(g('poNo') || '').trim() && !String(g('prNo') || '').trim()) { rej.push({ row: i + 1, why: 'no PR / PO number' }); continue; }
       if (amt == null || isNaN(amt)) { rej.push({ row: i + 1, why: `amount "${g('amt') ?? ''}" is not a number` }); continue; }
       if (!st) { rej.push({ row: i + 1, why: `status "${st0}" — use Approved / Pending / Cancelled` }); continue; }
-      let cat = normIn(g('cat'), ERP_CAT); if (!cat || cat.startsWith('?')) { if (cat) unCat.add(cat.slice(1)); cat = 'Others'; }
+      const catRaw = g('cat'), catResolved = ERP_CAT_ALIAS[erpCatKey(catRaw)] || catRaw;
+      let cat = normIn(catResolved, ERP_CAT); if (!cat || cat.startsWith('?')) { if (cat) unCat.add(cat.slice(1)); cat = 'Others'; }
       const d = xDate(g('date')), msm = cuMs(pid, g('wbs')); if (msm.miss) unMs.add(msm.miss);
       const o = { src, supplier: String(g('supplier') || '').trim(), prNo: String(g('prNo') || '').trim(), poNo: String(g('poNo') || '').trim(), date: d && !String(d).startsWith('?') ? d : '', term: String(g('term') || '').trim(), status: st, cat, amt: Math.round(amt * 100) / 100, msId: msm.id, row: i + 1 };
       o.key = cuKey(o); out.push(o);
