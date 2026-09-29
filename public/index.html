@@ -421,7 +421,7 @@ const CFG = {
      overdue alerts, update cadence, the S-curve as-of point, document ageing,
      the LAP week and every watch list — so it must be the real date, in Labuan
      time, not the machine's UTC date and not a frozen prototype constant. */
-  BUILD: '2026-09-28a',      /* shown in Setup and on the as-of badge — check this after a republish */
+  BUILD: '2026-09-29a',      /* shown in Setup and on the as-of badge — check this after a republish */
   TODAY: (() => {
     try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur' }).format(new Date()); }
     catch (e) { return new Date(Date.now() + 288e5).toISOString().slice(0, 10); }   /* UTC+8, no DST in Malaysia */
@@ -1914,7 +1914,7 @@ ROUTES.metc = (id) => {
             + sl('act', A.filter(a => a.lvl === 4).map(a => [a.id, `${a.code} ${a.name} (${fmtD(a.s)})`]), '— link activity —') + metcStTd(x) + metcEtaTd(x) + sl('insp', INSP)
           : `<td>${esc(x.src)}</td><td class="small">${(A.find(a => a.id === x.act) || {}).code || '—'} · ${fmtD(n)}</td>${metcStTd(x)}${metcEtaTd(x)}<td>${x.insp}</td>`}
         <td class="n"><span class="b ${metcReady(x) >= 100 ? 'good' : late ? 'bad' : 'warn'}">${pct(metcReady(x), 0)}</span>${late ? '<div class="small" style="color:var(--bad-ink)">late vs need</div>' : ''}</td><td>${ed ? `<button class="xbtn" onclick="metcOp('del',${x.id})">×</button>` : ''}</td></tr>`; }).join('') || '<tr><td colspan="15" class="empty">No METC items yet.</td></tr>'}
-    </tbody></table></div>${ed ? `<div class="btnrow"><button class="btn" onclick="metcOp('add')">+ Item</button><button class="btn pri" onclick="metcOp('check')">Check against company store</button><button class="btn" onclick="toast('Production: Excel import/export keeps the current 18-column METC template with dropdown validation')">Import / export Excel</button></div>` : ''}`;
+    </tbody></table></div>${ed ? `<div class="btnrow"><button class="btn" onclick="metcOp('add')">+ Item</button><button class="btn pri" onclick="metcOp('check')">Check against company store</button><button class="btn" onclick="exMetc(${p.id})">⇩ Export Excel</button><button class="btn" onclick="mtOpen(${p.id})">⇧ Import Excel</button></div>` : ''}`;
   return planHead(p, 'Project Delivery Section', 'METC Readiness', 'Material · Equipment · Tools · Consumables for the full life cycle. Each line is linked to the L4 activity that needs it, so the <b>needed-by date comes from the schedule</b>. "Check against company store" allocates what the store can cover; only the balance goes to sourcing.', 'metc') +
     `<div class="kpis">${kpi('Items', m.n, `${m.nolink} not linked to an activity`, m.nolink ? 'warn' : '')}${kpi('Overall readiness', pct(m.ready, 0), '70% sourcing · 30% inspection', m.ready >= 100 ? 'good' : 'warn')}${kpi('To source', m.buy, 'lines not covered by store', m.buy ? 'warn' : 'good')}${kpi('Late vs need date', m.late, `ETA after need, or no ETA within ${CFG.needSoonDays} d`, m.late ? 'bad' : 'good')}${catReady.map(c => kpi(c.cat, c.r == null ? '—' : pct(c.r, 0), c.n + ' items')).join('')}</div>
     <div class="card mt"><div class="tabs" style="padding:0 12px;margin-bottom:0">${tabs.map(([k, l]) => `<button class="${S.metcTab === k ? 'on' : ''}" onclick="S.metcTab='${k}';planRender()">${l}</button>`).join('')}</div><div class="bd">${ed ? '' : `<div class="lockbar">🔒 Only the Project Engineer edits METC. ${esc(role())} has view access.</div>`}${body}</div></div>`;
@@ -1942,6 +1942,102 @@ function metcOp(op, id) {
   if (op === 'del') DB.metc = DB.metc.filter(x => x.id !== id);
   if (op === 'check') { let n = 0, g = 0; metcOf(pid).forEach(x => { if (!x.inv) { const hit = DB.inv.find(v => v.item.toLowerCase() === x.item.toLowerCase()); if (hit) x.inv = hit.code; } if (x.inv) { x.alloc = Math.min(+x.qty || 0, Math.max(0, invAvail(x.inv, pid))); n++; if (toBuy(x) > 0) g++; } metcAutoSrc(x); }); hist(pid, `METC: checked against company store — ${n} store items, ${g} short`); toast(`Store check: ${n} items matched · ${g} still to source`); }
   persist(); planRender();
+}
+
+/* ---------- METC · Import / export Excel ----------
+   Matched on Item (case-insensitive, within the project) — an existing item is
+   updated, a new item name is added, and items missing from the file are left
+   alone (same convention as the Company Store and ERP cost importers).
+   Sourcing status and ETA are never imported: they are owned by the Sourcing &
+   procurement tab, same restriction metcSet() already enforces on this screen.
+   Allocated, To source, Sourcing status, ETA and Readiness % are exported for
+   reference but ignored on import — they are computed, never typed (same rule
+   as cost and progress elsewhere in the Hub). */
+const MC_HDR = { cols: [['item', /^\s*item\b/i, 'Item'], ['cat', /categ/i, 'Category'], ['uom', /\buom\b|unit of measure/i, 'UOM'],
+  ['qty', /qty\s*req|quantity\s*req|^\s*qty\b/i, 'Qty Required'], ['inv', /store\s*item|store\s*code|inventory\s*code/i, 'Store Item Code'],
+  ['src', /^\s*source\s*$/i, 'Source'], ['act', /activity/i, 'Activity Code (needed by)'], ['insp', /inspect/i, 'Inspection Requirement']],
+  need: ['item', 'cat', 'qty'] };
+function mcParse(rows, pid) {
+  let h = -1, map = {};
+  for (let i = 0; i < Math.min(rows.length, 12); i++) { const r = (rows[i] || []).map(x => String(x ?? '')), mp = {}; MC_HDR.cols.forEach(([k, rx]) => { const j = r.findIndex((x, jj) => x && rx.test(x) && !Object.values(mp).includes(jj)); if (j >= 0) mp[k] = j; }); if (Object.keys(mp).length >= 3) { h = i; map = mp; break; } }
+  if (h < 0) return { err: `Header row not found. Expected columns: ${MC_HDR.cols.map(c => c[2]).join(' | ')}` };
+  const miss = MC_HDR.need.filter(k => !(k in map));
+  if (miss.length) return { err: `Missing column(s): ${miss.map(k => (MC_HDR.cols.find(c => c[0] === k) || [0, 0, k])[2]).join(', ')}` };
+  const A = actOf(pid).filter(a => a.lvl === 4), out = [], rej = [], warn = [], unCat = new Set(), unInv = new Set(), unSrc = new Set(), unAct = new Set(), unInsp = new Set();
+  for (let i = h + 1; i < rows.length; i++) {
+    const r = rows[i] || [], g = k => k in map ? r[map[k]] : null; if (r.every(x => x == null || String(x).trim() === '')) continue;
+    const item = String(g('item') || '').trim(); if (!item) { rej.push({ row: i + 1, why: 'no item name' }); continue; }
+    const qty = Math.max(0, +String(g('qty') || '').replace(/[,\s]/g, '') || 0); if (!qty) { rej.push({ row: i + 1, why: `qty required "${g('qty') ?? ''}" is not a positive number` }); continue; }
+    let cat = normIn(g('cat'), METC_CAT); if (!cat || cat.startsWith('?')) { if (cat) unCat.add(cat.slice(1)); cat = METC_CAT[0]; }
+    const uom = String(g('uom') || 'pcs').trim() || 'pcs';
+    const invRaw = String(g('inv') || '').trim(), invHit = invRaw ? DB.inv.find(v => v.code.toLowerCase() === invRaw.toLowerCase()) : null;
+    if (invRaw && !invHit) unInv.add(invRaw);
+    let src = String(g('src') || '').trim(); if (src) { const n = normIn(src, SRC); if (!n || n.startsWith('?')) { unSrc.add(src); src = ''; } else src = n; }
+    const actRaw = String(g('act') || '').trim(), actHit = actRaw ? A.find(a => a.code.toLowerCase() === actRaw.toLowerCase()) : null;
+    if (actRaw && !actHit) unAct.add(actRaw);
+    let insp = String(g('insp') || '').trim(); if (!insp) insp = 'Not required'; else { const n = normIn(insp, INSP); if (!n || n.startsWith('?')) { unInsp.add(insp); insp = 'Not required'; } else insp = n; }
+    out.push({ item, cat, uom, qty, inv: invHit ? invHit.code : '', src, act: actHit ? actHit.id : null, insp, row: i + 1, key: item.toLowerCase() });
+  }
+  const dup = {}; out.forEach(o => { if (dup[o.key]) warn.push(`Row ${o.row} duplicates row ${dup[o.key]} (same item) — last one wins`); dup[o.key] = o.row; });
+  if (unCat.size) warn.push(`Categories not in Setup, booked as "${METC_CAT[0]}": ${[...unCat].join(', ')}`);
+  if (unInv.size) warn.push(`Store item code not found in Company Store — left unlinked: ${[...unInv].slice(0, 6).join(', ')}`);
+  if (unSrc.size) warn.push(`Source not recognised, left to auto-determine: ${[...unSrc].join(', ')}`);
+  if (unAct.size) warn.push(`Activity code not found on this project's schedule — left unlinked: ${[...unAct].slice(0, 6).join(', ')}`);
+  if (unInsp.size) warn.push(`Inspection requirement not recognised, set to "Not required": ${[...unInsp].join(', ')}`);
+  return { rows: out, rej, warn };
+}
+let MC = null;
+function mtOpen(pid) {
+  if (!canEdit(['Project Engineer'])) return toast('Blocked: only the Project Engineer maintains the METC list');
+  MC = { pid, res: null, file: '' }; mtRender();
+}
+function mtRender() {
+  const r = MC.res;
+  $('#modalRoot').innerHTML = `<div class="mask" onclick="if(event.target===this)closeModal()"><div class="modal" role="dialog" aria-modal="true"><div class="mh"><h3>Import METC list — Excel</h3><button class="x" onclick="closeModal()" aria-label="Close">×</button></div>
+    <div class="mb" id="mtBody"><div class="small muted" style="margin-bottom:6px">Expected header row (order does not matter; extra columns are ignored):</div><div class="hdrs">${MC_HDR.cols.map(c => c[2]).join(' | ')}</div>
+      <div class="info-box" style="margin-top:10px">Matched on <b>Item</b>. A matching item is updated; a new item name is added; items missing from this file are kept as is. Sourcing status, ETA and Readiness % are never imported — they are computed or owned by Sourcing &amp; Procurement.</div>
+      <div class="grid g2" style="margin-top:12px"><div class="imp" id="mtDrop"><div style="font-weight:650;margin-bottom:6px">Choose file (.xlsx / .csv)</div><input type="file" id="mtFile" accept=".xlsx,.xls,.xlsm,.csv" onchange="mtRead(this.files[0])"><div class="small muted" style="margin-top:6px">first sheet is read</div></div>
+      <div><div style="font-weight:650;margin-bottom:6px;font-size:13px">…or paste from Excel</div><textarea class="paste" id="mtPaste" placeholder="Copy the rows including the header row in Excel, paste here"></textarea><button class="btn sm" style="margin-top:6px" onclick="mtPasteRead()">Read pasted rows</button></div></div>
+      ${r ? mtPreviewHtml(r) : ''}</div>
+    <div class="mf"><span class="sp"></span><button class="btn" onclick="closeModal()">Cancel</button><button class="btn pri" id="mtGo" ${r && !r.err && (r.add?.length || r.chg?.length) ? '' : 'disabled'} onclick="mtApply()">${r && !r.err ? `Apply ${(r.add || []).length} new + ${(r.chg || []).length} changed` : 'Apply'}</button></div></div></div>`;
+  const dz = $('#mtDrop'); if (dz) { ['dragover', 'dragenter'].forEach(e => dz.addEventListener(e, ev => { ev.preventDefault(); dz.classList.add('drag'); })); ['dragleave', 'drop'].forEach(e => dz.addEventListener(e, ev => { ev.preventDefault(); dz.classList.remove('drag'); })); dz.addEventListener('drop', ev => ev.dataTransfer.files[0] && mtRead(ev.dataTransfer.files[0])); }
+}
+function mtPreviewHtml(r) {
+  if (r.err) return `<div class="errsum" style="margin-top:12px">${esc(r.err)}</div>`;
+  return `<div class="small muted" style="margin:12px 0 8px">${esc(MC.file)} · ${r.rows.length + r.rej.length} rows read</div>
+    <div class="kpis">${kpi('New', r.add.length, '')}${kpi('Changed', r.chg.length, '')}${kpi('Unchanged', r.same.length, '')}${kpi('Rejected', r.rej.length, r.rej.length ? 'fix and re-upload' : '', r.rej.length ? 'bad' : '')}</div>
+    ${r.warn.map(w => `<div class="warnline">${esc(w)}</div>`).join('')}
+    ${r.rej.length ? `<details open style="margin-top:10px"><summary class="small"><b>${r.rej.length} row(s) rejected</b> — not imported</summary><ul class="small">${r.rej.slice(0, 30).map(x => `<li>Row ${x.row}: ${esc(x.why)}</li>`).join('')}</ul></details>` : ''}`;
+}
+function mtSetRes(rows, rej, warn) {
+  const ex = metcOf(MC.pid), byK = Object.fromEntries(ex.map(x => [x.item.toLowerCase(), x])), last = {}; rows.forEach(o => last[o.key] = o);
+  const uniq = Object.values(last), add = uniq.filter(o => !byK[o.key]), same = [], chg = [];
+  uniq.filter(o => byK[o.key]).forEach(o => { const x = byK[o.key], f = ['cat', 'uom', 'qty', 'inv', 'src', 'act', 'insp'].filter(k => String(o[k] ?? '') !== '' && String(o[k]) !== String(x[k] ?? '')); (f.length ? chg : same).push({ o, x, f }); });
+  MC.res = { rows: uniq, rej, warn, add, chg, same };
+}
+function mtRead(file) {
+  if (!file) return; if (!window.XLSX) return toast('Excel reader not loaded — use paste instead');
+  const rd = new FileReader(); rd.onload = e => { let wb; try { wb = XLSX.read(new Uint8Array(e.target.result), { type: 'array', cellDates: true }); } catch (x) { return toast('Could not read the file'); }
+    const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: null }); MC.file = file.name; const r = mcParse(rows, MC.pid); if (r.err) MC.res = r; else mtSetRes(r.rows, r.rej, r.warn); mtRender(); }; rd.readAsArrayBuffer(file);
+}
+function mtPasteRead() { const t = ($('#mtPaste') || {}).value || ''; if (!t.trim()) return toast('Paste the rows first'); const rows = t.replace(/\r/g, '').split('\n').map(l => l.split('\t')); MC.file = 'pasted rows'; const r = mcParse(rows, MC.pid); if (r.err) MC.res = r; else mtSetRes(r.rows, r.rej, r.warn); mtRender(); }
+function mtApply() {
+  if (!canEdit(['Project Engineer'])) return toast('Blocked: only the Project Engineer maintains the METC list');
+  const r = MC.res, pid = MC.pid; if (!r || r.err) return;
+  let nid = Math.max(0, ...DB.metc.map(x => x.id));
+  r.add.forEach(o => { const x = { id: ++nid, pid, item: o.item, cat: o.cat, uom: o.uom, qty: o.qty, inv: o.inv, alloc: 0, src: o.src || 'In-house (store)', act: o.act, st: 'Not started', eta: '', insp: o.insp }; x.alloc = x.inv ? Math.min(+x.qty || 0, Math.max(0, invAvail(x.inv, pid))) : 0; metcAutoSrc(x); DB.metc.push(x); });
+  r.chg.forEach(({ o, x, f }) => { f.forEach(k => x[k] = o[k]); x.alloc = x.inv ? Math.min(+x.qty || 0, Math.max(0, invAvail(x.inv, pid))) : 0; metcAutoSrc(x); });
+  hist(pid, `METC import (${esc(MC.file)}): ${r.add.length} new, ${r.chg.length} changed, ${r.rej.length} rejected`);
+  persist(); closeModal(); toast(`METC import: ${r.add.length} new, ${r.chg.length} changed`); planRender();
+}
+function exMetc(pid) {
+  const A = actOf(pid).filter(a => a.lvl === 4); let no = 0;
+  xCsv(`METC_${xTag((pById(pid) || {}).code)}.csv`,
+    [['No', () => ++no], ['Item', 'item'], ['Category', 'cat'], ['UOM', 'uom'], ['Qty Required', 'qty'],
+     ['Store Item Code', x => x.inv || ''], ['Source', x => toBuy(x) > 0 ? x.src : ''], ['Activity Code (needed by)', x => { const a = A.find(y => y.id === x.act); return a ? a.code : ''; }],
+     ['Inspection Requirement', 'insp'], ['Allocated', x => x.alloc || 0], ['To source', x => toBuy(x)], ['Sourcing status', x => toBuy(x) > 0 ? x.st : 'In store'],
+     ['ETA', x => x.eta || ''], ['Readiness %', x => Math.round(metcReady(x))]],
+    metcOf(pid));
 }
 
 /* ================= 3. MDRL — Project Delivery prepares, Project Services reviews, client approves ================= */
