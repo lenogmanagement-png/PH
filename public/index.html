@@ -421,7 +421,7 @@ const CFG = {
      overdue alerts, update cadence, the S-curve as-of point, document ageing,
      the LAP week and every watch list — so it must be the real date, in Labuan
      time, not the machine's UTC date and not a frozen prototype constant. */
-  BUILD: '2026-09-29a',      /* shown in Setup and on the as-of badge — check this after a republish */
+  BUILD: '2026-10-03a',      /* shown in Setup and on the as-of badge — check this after a republish */
   TODAY: (() => {
     try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur' }).format(new Date()); }
     catch (e) { return new Date(Date.now() + 288e5).toISOString().slice(0, 10); }   /* UTC+8, no DST in Malaysia */
@@ -1849,7 +1849,7 @@ ROUTES.schedule = (id) => {
   const sc = schChecks(p);
   return planHead(p, 'Project Control Section', 'Schedule &amp; Loading', `Level 3 = baseline milestones (locked, Gate 2). Project Control builds <b>L4 activities</b> under each milestone, with <b>L5 / L6</b> breakdown where needed. Planned manhours by role generate the manpower loading that Project Services staffs against.`, 'schedule') +
     `<div class="grid g-32">${card('Schedule approval', wfBox('sched', p), { note: 'Project Control → PM' })}${card('Checks', chkList(sc))}</div>
-    <div class="card mt"><div class="hd"><h3>L3 → L6 schedule</h3><span class="small muted">${A.length} activities · ${sum(A, a => +a.mh || 0).toLocaleString()} planned MH</span><span class="sp"></span>${ed ? `<button class="btn sm" onclick="toast('Production: import P6 .XER — TASK, PROJWBS and TASKPRED mapped to L4–L6 under the chosen milestone')">Import P6 (.xer)</button>` : ''}</div>
+    <div class="card mt"><div class="hd"><h3>L3 → L6 schedule</h3><span class="small muted">${A.length} activities · ${sum(A, a => +a.mh || 0).toLocaleString()} planned MH</span><span class="sp"></span>${ed ? `<button class="btn sm" onclick="p6Open(${p.id})">Import P6 (.xer)</button>` : ''}</div>
       ${ed ? '' : `<div class="bd" style="padding-bottom:0"><div class="lockbar">🔒 ${canEdit(['Project Control']) ? 'Schedule is ' + wfObj('sched', p).status.toLowerCase() + '.' : 'Only Project Control edits the schedule.'}</div></div>`}
       <div class="tw"><table class="t"><thead><tr><th>Code</th><th style="min-width:220px">Activity</th><th class="n">Lvl</th><th style="width:140px">Start</th><th style="width:140px">Finish</th><th class="n">Days</th><th style="width:140px">Role</th><th class="n" style="width:80px">MH</th><th class="n" style="width:74px">Wt %</th><th style="width:120px">Predecessor</th><th style="min-width:140px">${fmtD(p.start)} → ${fmtD(p.end)}</th><th></th></tr></thead><tbody>
       ${ms.map(m => { const L4 = A.filter(a => a.lvl === 4 && a.ms === m.id); return `<tr class="msrow"><td class="mono">${m.wbs}</td><td>🔒 ${esc(m.name)}</td><td class="n">L3</td><td>${fmtD(m.s)}</td><td>${fmtD(m.e)}</td><td class="n">${days(m.s, m.e) + 1}</td><td></td><td class="n">${sum(A.filter(a => actMs(a, A) === m.id), a => +a.mh || 0) || ''}</td><td class="n">${L4.length ? `<span class="b ${Math.abs(sum(L4, a => a.w) - 100) < .05 ? 'good' : 'bad'}">${pct(sum(L4, a => a.w), 0)}</span>` : ''}</td><td></td><td>${bar(m.s, m.e, 'ms')}</td><td>${ed ? `<button class="btn sm" onclick="actOp('l4',${m.id})">+L4</button>` : ''}</td></tr>` + L4.map(row).join(''); }).join('')}
@@ -1885,6 +1885,168 @@ function loadingCard(p, ed) {
 function ldSet(pid, kind, id, k, v) { const p = pById(pid); if (!(editOpen('sched', p) && canEdit(['Project Control']))) return; const l = DB.load.find(x => x.id === id); if (!l) return; l.plan[k] = Math.max(0, Math.round(+v || 0)); persist(); planRender(); }
 function ldAdd(pid, kind) { const v = $(kind === 'mp' ? '#ldNewMp' : '#ldNewEq').value; if (!v) return toast('Pick a ' + (kind === 'mp' ? 'role' : 'equipment type') + ' first'); DB.load.push({ id: recId('load'), pid, kind, name: v, plan: {} }); hist(pid, `Loading: ${v} added`); persist(); planRender(); }
 function ldDel(pid, kind, id) { const l = DB.load.find(x => x.id === id); if (!l) return; DB.load = DB.load.filter(x => x !== l); hist(pid, `Loading: ${l.name} removed`); persist(); planRender(); }
+
+/* ---------- P6 (.xer) schedule import — Project Control ----------
+   P6 WBS depth varies per project and the Hub schedule is fixed at L4/L5/L6
+   under a chosen (existing, locked) L3 milestone. Mapping, confirmed with CPO:
+     - user picks the P6 WBS node that corresponds to that L3 milestone (the "anchor")
+     - anchor's children -> L4, their children -> L5, task leaves one level below -> L6
+     - anything deeper than L6 is folded into the L6 activity's name (nothing dropped,
+       just no row of its own) rather than blocked or guessed at a different level
+     - MH / role / predecessor import blank when the file has no TASKRSRC / TASKPRED
+       loading (common for a logic-only export) — filled in manually afterward
+     - Wt% on the new L4 rows is duration-proportional, forced to sum to 100%
+   Import only runs into a milestone that currently has zero L4 activities, so an
+   existing hand-built schedule under another milestone is never touched or reweighted. */
+function xerParse(text) {
+  const T = {}; let tbl = null, hdr = [];
+  String(text).replace(/\r/g, '').split('\n').forEach(ln => {
+    if (!ln) return; const c = ln.split('\t');
+    if (c[0] === '%T') { tbl = c[1]; T[tbl] = T[tbl] || []; hdr = []; }
+    else if (c[0] === '%F') hdr = c.slice(1);
+    else if (c[0] === '%R' && tbl) { const o = {}; hdr.forEach((h, i) => o[h] = c[i + 1] ?? ''); T[tbl].push(o); }
+  });
+  return T;
+}
+const xerDate = s => s ? s.slice(0, 10) : '';
+const PR_ABBR = { PR_FS: 'FS', PR_FF: 'FF', PR_SS: 'SS', PR_SF: 'SF' };
+let P6 = null;
+function p6EmptyMs(pid) { return blMs(pid).filter(m => !DB.act.some(a => a.lvl === 4 && a.ms === m.id)); }
+function p6Open(pid) {
+  if (!canEdit(['Project Control'])) return toast('Blocked: Project Control maintains the schedule');
+  P6 = { pid, file: '', err: '', T: null, projId: '', msId: '', anchor: '' };
+  p6Render();
+}
+function p6Read(file) {
+  if (!file) return;
+  const rd = new FileReader();
+  rd.onload = e => {
+    let T; try { T = xerParse(e.target.result); } catch (x) { T = null; }
+    if (!T || !(T.PROJWBS || []).length || !(T.TASK || []).length) { P6.T = null; P6.err = 'Could not find PROJWBS / TASK data in this file — is it a P6 .xer export?'; return p6Render(); }
+    P6.file = file.name; P6.T = T; P6.err = ''; P6.anchor = ''; P6.msId = P6.msId || '';
+    const projs = T.PROJECT || []; P6.projId = projs.length === 1 ? projs[0].proj_id : '';
+    p6Render();
+  };
+  rd.readAsText(file);
+}
+function p6SetProj(v) { P6.projId = v; P6.anchor = ''; p6Render(); }
+function p6SetMs(v) { P6.msId = v; p6Render(); }
+function p6SetAnchor(v) { P6.anchor = v; p6Render(); }
+function p6WbsTree(T, projId) {
+  const wbs = (T.PROJWBS || []).filter(w => !projId || w.proj_id === projId);
+  const byId = {}; wbs.forEach(w => byId[w.wbs_id] = w);
+  const kids = {}; wbs.forEach(w => { (kids[w.parent_wbs_id] = kids[w.parent_wbs_id] || []).push(w); });
+  Object.values(kids).forEach(a => a.sort((x, y) => x.wbs_short_name.localeCompare(y.wbs_short_name, undefined, { numeric: true })));
+  const tasks = (T.TASK || []).filter(t => !projId || t.proj_id === projId);
+  const tasksByWbs = {}; tasks.forEach(t => { (tasksByWbs[t.wbs_id] = tasksByWbs[t.wbs_id] || []).push(t); });
+  const hasTasks = {}; const probe = id => { if (id in hasTasks) return hasTasks[id]; const direct = (tasksByWbs[id] || []).length > 0; const kid = (kids[id] || []).some(c => probe(c.wbs_id)); return hasTasks[id] = direct || kid; };
+  wbs.forEach(w => probe(w.wbs_id));
+  const roots = wbs.filter(w => !byId[w.parent_wbs_id]);
+  return { byId, kids, tasksByWbs, hasTasks, roots };
+}
+function p6Build() {
+  const T = P6.T, ms = DB.ms.find(m => m.id === +P6.msId);
+  if (!T || !ms || !P6.anchor) return null;
+  const tree = p6WbsTree(T, P6.projId);
+  const taskById = {}; (T.TASK || []).forEach(t => taskById[t.task_id] = t);
+  const predMap = {}; (T.TASKPRED || []).forEach(tp => { const t = taskById[tp.task_id], pr = taskById[tp.pred_task_id]; if (t && pr) (predMap[t.task_id] = predMap[t.task_id] || []).push(`${pr.task_code} ${PR_ABBR[tp.pred_type] || ''}`.trim()); });
+  const rsrcMap = {}; (T.TASKRSRC || []).forEach(tr => { const mh = +tr.target_qty || 0; rsrcMap[tr.task_id] = rsrcMap[tr.task_id] || { mh: 0, rsrc: tr.rsrc_id }; rsrcMap[tr.task_id].mh += mh; });
+  const rsrcById = {}; (T.RSRC || []).forEach(r => rsrcById[r.rsrc_id] = r.rsrc_name || r.rsrc_short_name || '');
+  let n = 0, unmatchedRsrc = 0; const keyOf = () => 'r' + (++n), rows = [];
+  function emitTask(t, lvl, parentKey, prefix) {
+    const r = rsrcMap[t.task_id]; let rl = '';
+    if (r && r.rsrc) { const rn = rsrcById[r.rsrc] || ''; const m = rn ? normIn(rn, PRJ_ROLES) : ''; if (m && !m.startsWith('?')) rl = m; else if (rn) unmatchedRsrc++; }
+    const s = xerDate(t.target_start_date), e = xerDate(t.target_end_date);
+    rows.push({ key: keyOf(), parentKey, lvl, code: t.task_code, name: prefix ? `${prefix} – ${t.task_name}` : t.task_name, folder: false,
+      s: s || ms.s, e: e || s || ms.e, mh: r ? Math.round(r.mh) : 0, role: rl, predCodes: predMap[t.task_id] || [], durHr: +t.target_drtn_hr_cnt || null });
+  }
+  function walk(wbsId, relDepth, parentKey, chain) {
+    const node = tree.byId[wbsId]; if (!node || !tree.hasTasks[wbsId]) return;
+    const own = (tree.tasksByWbs[wbsId] || []).slice().sort((a, b) => a.task_code.localeCompare(b.task_code, undefined, { numeric: true }));
+    const kids = (tree.kids[wbsId] || []).filter(k => tree.hasTasks[k.wbs_id]);
+    if (relDepth <= 2) {
+      const lvl = 3 + relDepth, key = keyOf();
+      rows.push({ key, parentKey, lvl, code: node.wbs_short_name, name: node.wbs_name, folder: true, s: '', e: '', mh: 0, role: '', predCodes: [] });
+      own.forEach(t => emitTask(t, lvl + 1, key, ''));
+      kids.forEach(k => walk(k.wbs_id, relDepth + 1, key, []));
+    } else {
+      const myChain = [...chain, node.wbs_name], prefix = myChain.join(' ▸ ');
+      own.forEach(t => emitTask(t, 6, parentKey, prefix));
+      kids.forEach(k => walk(k.wbs_id, relDepth + 1, parentKey, myChain));
+    }
+  }
+  (tree.kids[P6.anchor] || []).filter(k => tree.hasTasks[k.wbs_id]).forEach(k => walk(k.wbs_id, 1, null, []));
+  const childrenOf = k => rows.filter(r => r.parentKey === k);
+  function span(r) { if (!r.folder) return; const cs = childrenOf(r.key); cs.forEach(span); const withDates = cs.filter(x => x.s); if (withDates.length) { r.s = withDates.reduce((a, b) => a.s < b.s ? a : b).s; r.e = withDates.reduce((a, b) => a.e > b.e ? a : b).e; } else { r.s = ms.s; r.e = ms.e; } }
+  rows.filter(r => !r.parentKey).forEach(span);
+  const leaves = rows.filter(r => !r.folder), warn = [];
+  const outside = rows.filter(r => r.s && r.e && (r.s < ms.s || r.e > ms.e));
+  if (outside.length) warn.push(`${outside.length} row(s) fall outside the milestone window (${fmtD(ms.s)} – ${fmtD(ms.e)}) — the Checks panel will flag these after import.`);
+  const noMh = leaves.filter(r => !r.mh).length, noRole = leaves.filter(r => !r.role).length;
+  if (noMh) warn.push(`${noMh}/${leaves.length} activities have no planned MH — no resource loading (TASKRSRC) in this file. Enter manually.`);
+  if (noRole) warn.push(`${noRole}/${leaves.length} activities have no role${unmatchedRsrc ? ` (${unmatchedRsrc} had a P6 resource that didn't match a Hub role)` : ''} — assign manually.`);
+  if (!T.TASKPRED) warn.push('File has no TASKPRED table — predecessors import blank.');
+  else { const noPred = leaves.filter(r => !r.predCodes.length).length; if (noPred) warn.push(`${noPred}/${leaves.length} activities have no predecessor in the file.`); }
+  const leavesOf = r => r.folder ? childrenOf(r.key).flatMap(leavesOf) : [r];
+  const L4 = rows.filter(r => r.lvl === 4);
+  const durOf = r => { const hrs = leavesOf(r).reduce((a, x) => a + (x.durHr || 0), 0); return hrs || Math.max(1, days(r.s, r.e) + 1); };
+  const durs = L4.map(durOf), tot = durs.reduce((a, b) => a + b, 0) || 1;
+  let acc = 0; L4.forEach((r, i) => { r.w = i === L4.length - 1 ? Math.round((100 - acc) * 10) / 10 : Math.round(durs[i] / tot * 1000) / 10; acc += r.w; });
+  return { rows, warn };
+}
+function p6ProjPickHtml(projs) {
+  if (projs.length <= 1) return projs.length ? `<div class="small muted" style="margin-top:10px">Project in file: <b>${esc(projs[0].proj_short_name)}</b></div>` : '';
+  return `<div style="margin-top:10px"><label class="small" style="font-weight:650">File contains ${projs.length} projects — pick one</label><select class="ti" onchange="p6SetProj(this.value)"><option value="">— choose —</option>${projs.map(pr => `<option value="${pr.proj_id}" ${String(pr.proj_id) === String(P6.projId) ? 'selected' : ''}>${esc(pr.proj_short_name)}</option>`).join('')}</select></div>`;
+}
+function p6AnchorHtml() {
+  const tree = p6WbsTree(P6.T, P6.projId);
+  const render = (node, depth) => { if (!tree.hasTasks[node.wbs_id]) return ''; const kids = tree.kids[node.wbs_id] || [], n = (tree.tasksByWbs[node.wbs_id] || []).length;
+    return `<label class="small" style="display:flex;gap:6px;align-items:baseline;padding:3px 0 3px ${depth * 16}px"><input type="radio" name="p6anc" value="${node.wbs_id}" ${String(node.wbs_id) === String(P6.anchor) ? 'checked' : ''} onchange="p6SetAnchor('${node.wbs_id}')"><span>${esc(node.wbs_short_name)} ${esc(node.wbs_name)}</span>${n ? `<span class="muted">(${n} task${n > 1 ? 's' : ''} directly here)</span>` : ''}</label>` + kids.map(k => render(k, depth + 1)).join(''); };
+  return `<div style="margin-top:12px"><label class="small" style="font-weight:650">3. P6 WBS node to import under the chosen milestone</label>
+    <div class="small muted" style="margin:2px 0 6px">Its children become L4. Branches with no tasks anywhere below are hidden.</div>
+    <div style="max-height:220px;overflow:auto;border:1px solid var(--line-2);border-radius:8px;padding:8px">${tree.roots.map(r => render(r, 0)).join('') || '<div class="empty">No tasked WBS nodes found for this project.</div>'}</div></div>`;
+}
+function p6PreviewHtml(built) {
+  const { rows, warn } = built;
+  const render = r => { const kids = rows.filter(x => x.parentKey === r.key); return `<tr class="lvl${r.lvl}"><td class="mono">${esc(r.code)}</td><td>${esc(r.name)}</td><td class="n">L${r.lvl}</td><td>${fmtD(r.s)}</td><td>${fmtD(r.e)}</td><td class="n">${r.lvl === 4 ? pct(r.w, 0) : ''}</td><td class="n">${r.mh || ''}</td><td class="small">${esc(r.role || '')}</td><td class="small mono">${esc(r.predCodes.join(', '))}</td></tr>` + kids.map(render).join(''); };
+  const tops = rows.filter(r => !r.parentKey);
+  return `<div style="margin-top:12px"><label class="small" style="font-weight:650">4. Preview</label>
+    ${warn.map(w => `<div class="warnline">${esc(w)}</div>`).join('')}
+    <div class="tw" style="max-height:320px;overflow:auto"><table class="t"><thead><tr><th>Code</th><th>Activity</th><th class="n">Lvl</th><th>Start</th><th>Finish</th><th class="n">Wt%</th><th class="n">MH</th><th>Role</th><th>Predecessor</th></tr></thead><tbody>${tops.map(render).join('')}</tbody></table></div></div>`;
+}
+function p6Render() {
+  const empties = p6EmptyMs(P6.pid), busy = blMs(P6.pid).length - empties.length;
+  const projs = (P6.T && P6.T.PROJECT) || [];
+  const built = P6.T && P6.msId && P6.anchor ? p6Build() : null;
+  $('#modalRoot').innerHTML = `<div class="mask" onclick="if(event.target===this)closeModal()"><div class="modal" role="dialog" aria-modal="true" style="max-width:760px"><div class="mh"><h3>Import P6 schedule (.xer)</h3><button class="x" onclick="closeModal()" aria-label="Close">×</button></div>
+    <div class="mb" id="p6Body">
+      <div class="small muted" style="margin-bottom:6px">Reads <b>PROJWBS</b> and <b>TASK</b> (and <b>TASKPRED</b> / <b>TASKRSRC</b> when present). MH, role and predecessor import blank when the file has no resource or logic loading — fill those in afterward.</div>
+      <div class="grid g2" style="margin-top:8px">
+        <div><label class="small" style="font-weight:650">1. Target milestone (L3)</label>
+          <select class="ti" onchange="p6SetMs(this.value)">${empties.length ? `<option value="">— choose —</option>${empties.map(m => `<option value="${m.id}" ${String(m.id) === String(P6.msId) ? 'selected' : ''}>${m.wbs} ${esc(m.name)}</option>`).join('')}` : '<option value="">no empty milestone available</option>'}</select>
+          ${busy ? `<div class="small muted" style="margin-top:4px">${busy} milestone(s) already have activities — hidden. Import only runs into an empty milestone.</div>` : ''}
+        </div>
+        <div><label class="small" style="font-weight:650">2. .xer file</label><input type="file" accept=".xer" onchange="p6Read(this.files[0])"></div>
+      </div>
+      ${P6.err ? `<div class="errsum" style="margin-top:12px">${esc(P6.err)}</div>` : ''}
+      ${P6.T ? p6ProjPickHtml(projs) : ''}
+      ${P6.T && P6.projId ? p6AnchorHtml() : ''}
+      ${built ? p6PreviewHtml(built) : ''}
+    </div>
+    <div class="mf"><span class="sp"></span><button class="btn" onclick="closeModal()">Cancel</button><button class="btn pri" ${built && built.rows.length ? '' : 'disabled'} onclick="p6Apply()">${built ? `Apply — import ${built.rows.filter(r => !r.folder).length} activities` : 'Apply'}</button></div></div></div>`;
+}
+function p6Apply() {
+  if (!canEdit(['Project Control'])) return toast('Blocked: Project Control maintains the schedule');
+  if (DB.act.some(a => a.lvl === 4 && a.ms === +P6.msId)) { toast('Blocked: this milestone now has activities — reopen the import'); return p6Render(); }
+  const built = p6Build(); if (!built || !built.rows.length) return;
+  let id = Math.max(0, ...DB.act.map(a => a.id)); const idOf = {};
+  built.rows.forEach(r => idOf[r.key] = ++id);
+  built.rows.forEach(r => DB.act.push({ id: idOf[r.key], pid: P6.pid, ms: r.lvl === 4 ? +P6.msId : null, parent: r.parentKey ? idOf[r.parentKey] : null, lvl: r.lvl,
+    code: r.code, name: r.name, s: r.s, e: r.e, role: r.role || '', mh: r.mh || 0, w: r.lvl === 4 ? (r.w || 0) : 0, pred: (r.predCodes || []).join(', ') }));
+  const ms = DB.ms.find(m => m.id === +P6.msId), nAct = built.rows.filter(r => !r.folder).length;
+  hist(P6.pid, `Schedule: P6 import (${esc(P6.file)}) — ${nAct} activities under ${ms.wbs} ${ms.name}`);
+  persist(); closeModal(); toast(`P6 import: ${nAct} activities added under ${ms.wbs}`); planRender();
+}
 
 /* ================= 2. METC READINESS — Project Delivery (PE) ================= */
 const invAvail = (code, exceptPid) => { const i = DB.inv.find(x => x.code === code); return i ? i.onHand - sum(DB.metc.filter(x => x.inv === code && x.pid !== exceptPid), x => +x.alloc || 0) : 0; };
