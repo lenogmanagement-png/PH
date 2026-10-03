@@ -421,7 +421,7 @@ const CFG = {
      overdue alerts, update cadence, the S-curve as-of point, document ageing,
      the LAP week and every watch list — so it must be the real date, in Labuan
      time, not the machine's UTC date and not a frozen prototype constant. */
-  BUILD: '2026-10-03c',      /* shown in Setup and on the as-of badge — check this after a republish */
+  BUILD: '2026-10-03e',      /* shown in Setup and on the as-of badge — check this after a republish */
   TODAY: (() => {
     try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur' }).format(new Date()); }
     catch (e) { return new Date(Date.now() + 288e5).toISOString().slice(0, 10); }   /* UTC+8, no DST in Malaysia */
@@ -3054,12 +3054,13 @@ const msActual = m => sum(DB.cost.filter(c => c.msId === m.id && COST_OK(c)), c 
 const CU_ENTRY = ['Project Control', 'Project Engineer'];          /* CPO decision: PC and PE only */
 /* The ERP "Category" column carries spelling drift — the same category typed two
    ways over time ("Transporation" / "Transportation", "Accomodation" / "Accommodation")
-   forks into two chart bars and two "Others" write-offs instead of one. Collapse known
-   variants to one canonical spelling *before* matching against Setup's ERP cost
-   categories list, so history stays in one bucket. This does not invent categories:
-   if the canonical spelling on the right is not yet in Setup → Master Data & Dropdowns
-   → ERP cost categories, the row still books to "Others" — add it there once to make
-   it its own bar. */
+   forks into two chart bars instead of one. Collapse known variants to one canonical
+   spelling *before* matching against Setup's ERP cost categories list, so history
+   stays in one bucket. Since 2026-10-03: a category that still doesn't match Setup's
+   list after this (new to LENOG's ERP, not a misspelling) is no longer forced into
+   "Others" — cuParse/cuApply register it in Setup → Master Data & Dropdowns → ERP
+   cost categories automatically on Apply, so it gets its own bar without a manual
+   Setup step. Only a genuinely blank category still falls back to "Others". */
 const ERP_CAT_ALIAS = {
   transporation: 'Transportation',
   accomodation: 'Accommodation',
@@ -3072,7 +3073,7 @@ const ERP_CAT_ALIAS = {
 };
 const erpCatKey = s => String(s || '').trim().toLowerCase().replace(/\s|-/g, '');
 const CU_HDR = {
-  ERP: { cols: [['supplier', /supplier|vendor/i, 'Supplier/Vendor'], ['prNo', /^\s*pr\b|pr\s*no|pr\s*number|purchase\s*req/i, 'PR No.'], ['poNo', /^\s*po\b|po\.?\s*no|po\s*number|purchase\s*order/i, 'PO No.'], ['date', /delivery\s*date|^\s*date/i, 'Delivery Date'], ['amt', /amount|value/i, 'Amount'], ['term', /term/i, 'Delivery Term'], ['status', /status/i, 'Status'], ['cat', /categ/i, 'Category'], ['wbs', /phase|wbs|milestone/i, 'Phase / WBS']], need: ['amt', 'status'], any: ['poNo', 'prNo'] },
+  ERP: { cols: [['supplier', /supplier|vendor/i, 'Supplier/Vendor'], ['prNo', /^\s*pr\b|pr\s*no|pr\s*number|purchase\s*req/i, 'PR No.'], ['poNo', /^\s*po\b|po\.?\s*no|po\s*number|purchase\s*order/i, 'PO No.'], ['date', /delivery\s*date|^\s*date/i, 'Delivery Date'], ['amt', /amount|value/i, 'Amount'], ['term', /term/i, 'Delivery Term'], ['status', /status/i, 'Status'], ['cat', /categ/i, 'Category'], ['wbs', /phase|wbs|milestone/i, 'Milestone / Phase / WBS']], need: ['amt', 'status'], any: ['poNo', 'prNo'] },
   /* The LENOG payroll sheet: hours are booked in three rate bands, there are two
      adjustment columns, and the file carries NRIC and bank details that must not
      come in — see MP_NEVER below. */
@@ -3084,7 +3085,7 @@ const CU_HDR = {
     ['amt', /grand\s*total|net\s*pay/i, 'Grand Total'],
     ['rec', /contract\s*\/?\s*project|^\s*project\s*$/i, 'Contract/Project'], ['ref', /srf|project\s*code|ref\s*no/i, 'SRF / Project Code'],
     ['pic', /^\s*pic\s*$|person\s*in\s*charge/i, 'PIC'], ['pstat', /payment\s*status/i, 'Payment status'],
-    ['wbs', /phase|wbs|milestone/i, 'Phase / WBS'], ['rm', /remark/i, 'Remark']],
+    ['wbs', /phase|wbs|milestone/i, 'Milestone / Phase / WBS'], ['rm', /remark/i, 'Remark']],
     need: ['month', 'name', 'pos'], any: ['amt', 'sub'] }
 };
 const cuNum = v => { if (v == null || v === '') return null; if (typeof v === 'number') return v; const s = String(v).replace(/["']/g, '').replace(/myr|rm/ig, '').replace(/[,\s]/g, ''); const neg = /^\(.*\)$/.test(s); const n = parseFloat(s.replace(/[()]/g, '')); return isNaN(n) ? NaN : neg ? -n : n; };   // keeps credit notes (negative) — PH v1 stripped the minus sign
@@ -3120,16 +3121,29 @@ function cuParse(src, rows, pid) {
   if (h < 0) return { err: `Header row not found. Expected columns: ${H.cols.map(c => c[2]).join(' | ')}` };
   const miss = H.need.filter(k => !(k in map)).concat(H.any.some(k => k in map) ? [] : [H.any.join(' or ')]);
   if (miss.length) return { err: `Missing column(s): ${miss.map(k => (H.cols.find(c => c[0] === k) || [0, 0, k])[2]).join(', ')}` };
-  const out = [], rej = [], warn = [], unCat = new Set(), unMs = new Set(), offRec = new Set(), guessedYr = new Set();
+  const out = [], rej = [], warn = [], unCat = new Set(), newCat = new Set(), unMs = new Set(), offRec = new Set(), guessedYr = new Set();
   for (let i = h + 1; i < rows.length; i++) {
     const r = rows[i] || [], g = k => k in map ? r[map[k]] : null; if (r.every(x => x == null || String(x).trim() === '')) continue;
     if (src === 'ERP') {
-      const amt = cuNum(g('amt')), st0 = String(g('status') || '').trim(), st = /approv/i.test(st0) ? 'Approved' : /pend|open|await/i.test(st0) ? 'Pending' : /cancel|void/i.test(st0) ? 'Cancelled' : null;
+      /* "Completed" is a real ERP status LENOG's extract uses alongside "Approved" —
+         both count as spent, per CPO decision 2026-10-03. */
+      const amt = cuNum(g('amt')), st0 = String(g('status') || '').trim(), st = /approv|complet/i.test(st0) ? 'Approved' : /pend|open|await/i.test(st0) ? 'Pending' : /cancel|void/i.test(st0) ? 'Cancelled' : null;
       if (!String(g('poNo') || '').trim() && !String(g('prNo') || '').trim()) { rej.push({ row: i + 1, why: 'no PR / PO number' }); continue; }
       if (amt == null || isNaN(amt)) { rej.push({ row: i + 1, why: `amount "${g('amt') ?? ''}" is not a number` }); continue; }
-      if (!st) { rej.push({ row: i + 1, why: `status "${st0}" — use Approved / Pending / Cancelled` }); continue; }
-      const catRaw = g('cat'), catResolved = ERP_CAT_ALIAS[erpCatKey(catRaw)] || catRaw;
-      let cat = normIn(catResolved, ERP_CAT); if (!cat || cat.startsWith('?')) { if (cat) unCat.add(cat.slice(1)); cat = 'Others'; }
+      if (!st) { rej.push({ row: i + 1, why: `status "${st0}" — use Approved / Pending / Cancelled / Completed` }); continue; }
+      /* Category: try the raw text against Setup's list first — only consult the spelling-drift
+         alias table (ERP_CAT_ALIAS) when the raw text does not already match, so a category
+         that is already correct (e.g. "Material") is never overridden by an alias meant for a
+         typo. A category that matches neither, once aliased, is no longer forced into "Others":
+         it is kept as its own value and queued in newCat so cuApply() registers it in Setup's
+         ERP cost categories list on commit — eliminating the old manual "add it in Setup" step.
+         Only a genuinely blank category still falls back to "Others". */
+      const catRaw = String(g('cat') || '').trim();
+      let catKnown = catRaw ? normIn(catRaw, ERP_CAT) : '';
+      if (!catKnown || catKnown.startsWith('?')) { const aliased = ERP_CAT_ALIAS[erpCatKey(catRaw)]; if (aliased) catKnown = normIn(aliased, ERP_CAT); }
+      let cat;
+      if (catKnown && !catKnown.startsWith('?')) cat = catKnown;
+      else { cat = (ERP_CAT_ALIAS[erpCatKey(catRaw)] || catRaw).trim() || 'Others'; if (cat !== 'Others') newCat.add(cat); }
       const d = xDate(g('date')), msm = cuMs(pid, g('wbs')); if (msm.miss) unMs.add(msm.miss);
       const o = { src, supplier: String(g('supplier') || '').trim(), prNo: String(g('prNo') || '').trim(), poNo: String(g('poNo') || '').trim(), date: d && !String(d).startsWith('?') ? d : '', term: String(g('term') || '').trim(), status: st, cat, amt: Math.round(amt * 100) / 100, msId: msm.id, row: i + 1 };
       o.key = cuKey(o); out.push(o);
@@ -3173,8 +3187,9 @@ function cuParse(src, rows, pid) {
     }
   }
   const dup = {}; out.forEach(o => { if (dup[o.key]) warn.push(`Row ${o.row} duplicates row ${dup[o.key]} (same ${src === 'ERP' ? 'PO + PR + supplier + category' : 'month + name + position'}) — last one wins`); dup[o.key] = o.row; });
-  if (unCat.size) warn.push(src === 'ERP' ? `Categories not in Setup, booked as "Others": ${[...unCat].join(', ')}` : `Positions not in Setup → Manpower roles (add them for the loading chart): ${[...unCat].join(', ')}`);
-  if (unMs.size) warn.push(`Phase / WBS not matched to a milestone — rows left untagged: ${[...unMs].slice(0, 6).join(', ')}`);
+  if (unCat.size) warn.push(`Positions not in Setup → Manpower roles (add them for the loading chart): ${[...unCat].join(', ')}`);
+  if (newCat.size) warn.push(`New categories, not yet in Setup → ERP cost categories: ${[...newCat].join(', ')} — added automatically on Apply`);
+  if (unMs.size) warn.push(`Milestone / Phase / WBS not matched to a baseline milestone — tag these rows manually from the Milestone column: ${[...unMs].slice(0, 6).join(', ')}`);
   if (guessedYr.size) warn.push(`Month had no year and no payment date — year taken from the record: ${[...guessedYr].slice(0, 4).join(' · ')}`);
   if (offRec.size) warn.push(`Rows naming another contract / project — check they belong here: ${[...offRec].slice(0, 4).join(' · ')}`);
   if (src === 'Manpower') {
@@ -3224,11 +3239,24 @@ function cuApply() {
   let nid = Math.max(0, ...DB.cost.map(c => +String(c.id).slice(3) || 0));
   P.add.forEach(o => { const c = Object.assign({}, o); delete c.row; delete c.key; c.id = 'CL-' + String(++nid).padStart(4, '0'); c.pid = p.id; c.bat = bat; c.ref = o.src === 'ERP' ? (o.poNo || o.prNo) : 'HR payroll ' + ymLabel(o.month); c.log = [{ d: T, by: who, a: 'imported (' + bat + ')' }]; DB.cost.push(c); });
   P.chg.forEach(({ o, c, f }) => { c.log = c.log || []; f.forEach(k => { c.log.push({ d: T, by: who, a: `${k}: ${c[k] ?? '—'} → ${o[k]} (${bat})` }); c[k] = o[k]; }); if (o.msId && !c.msId) c.msId = o.msId; c.bat = bat; });
+  /* New ERP categories are only committed to Setup → ERP cost categories here, on Apply —
+     never at preview time, so cancelling an upload never changes Setup. ERP_CAT is a const
+     array mutated in place (never reassigned), kept in sync with Setup's Master Data list
+     since Setup edits the same array by reference. "Others" stays last. */
+  if (CU.src === 'ERP') {
+    const seen = new Set(P.add.map(o => o.cat).concat(P.chg.map(x => x.o.cat)));
+    const toAdd = [...seen].filter(c => c && c !== 'Others' && !ERP_CAT.includes(c));
+    if (toAdd.length) { const oi = ERP_CAT.indexOf('Others'); ERP_CAT.splice(oi < 0 ? ERP_CAT.length : oi, 0, ...toAdd); hist(p.id, `Cost update — new ERP cost categories registered in Setup: ${toAdd.join(', ')}`); }
+  }
   DB.upl.push({ id: bat, pid: p.id, src: CU.src, file: CU.file, by: who, on: T, n: { add: P.add.length, chg: P.chg.length, same: P.same.length, rej: CU.res.rej.length, miss: P.miss.length }, amt: sum(P.add, o => o.amt) });
   hist(p.id, `Cost update — ${CU.src === 'ERP' ? 'ERP extract' : 'HR manpower list'} uploaded (${CU.file}): ${P.add.length} new, ${P.chg.length} changed, ${CU.res.rej.length} rejected · ${bat}`);
   persist(); closeModal(); toast(`${bat}: ${P.add.length} new, ${P.chg.length} changed`); S.cuTab = CU.src === 'ERP' ? 'erp' : 'mp'; planRender();
 }
 function cuTag(id, v) { const c = DB.cost.find(x => x.id === id); if (!canEdit(['Project Control'])) return toast('Blocked: Project Control tags cost to WBS'); const m = blMs(c.pid).find(x => x.id === +v); c.log = c.log || []; c.log.push({ d: CFG.TODAY, by: actor(), a: `tagged to ${m ? m.wbs : 'none'}` }); c.msId = m ? m.id : null; persist(); planRender(); }
+/* Manual category correction — same edit pattern as cuTag/Milestone above, so an ERP
+   row's category can always be fixed by hand, whether the import auto-registered it,
+   collapsed it under "Others", or got it wrong. */
+function cuCat(id, v) { const c = DB.cost.find(x => x.id === id); if (!canEdit(CU_ENTRY)) return toast('Blocked: Project Control or the Project Engineer sets the category'); if (!v || c.cat === v) return; c.log = c.log || []; c.log.push({ d: CFG.TODAY, by: actor(), a: `category: ${c.cat} → ${v}` }); c.cat = v; persist(); planRender(); }
 /* MISC — manual entry, PM approves */
 S.mn = {};
 function mnSet(k, v) { S.mn[k] = v; }
@@ -3284,7 +3312,12 @@ ROUTES.cost = (id, tab) => {
       <select class="ti" style="width:auto" onchange="cuFilt('cat',this.value)"><option value="">${src === 'ERP' ? 'All categories' : 'All positions'}</option>${cats.map(k => `<option ${F.cat === k ? 'selected' : ''}>${esc(k)}</option>`).join('')}</select>
       <label class="small" style="display:flex;gap:4px;align-items:center"><input type="checkbox" ${F.untag ? 'checked' : ''} onchange="cuFilt('untag',this.checked)"> untagged only</label></div>`;
     const tag = x => pc ? selTd('tg_' + x.id, msOpt, x.msId || '', `cuTag('${x.id}',this.value)`) : `<td>${x.msId ? `<span class="mono">${(ms.find(q => q.id === x.msId) || {}).wbs}</span>` : '<span class="tag x">not tagged</span>'}</td>`;
-    const tbl = src === 'ERP' ? `<div class="tw"><table class="t cuT"><thead><tr><th>Supplier / vendor</th><th>PR no.</th><th>PO no.</th><th>Delivery date</th><th>Category</th><th>Term</th><th>Milestone</th><th class="n">Amount</th><th>ERP status</th><th>Counts?</th></tr></thead><tbody>${xs.map(x => `<tr><td>${esc(x.supplier)}</td><td class="mono small">${esc(x.prNo)}</td><td class="mono small">${esc(x.poNo)}</td><td>${fmtD(x.date)}</td><td>${esc(x.cat)}</td><td class="small">${esc(x.term)}</td>${tag(x)}<td class="n">${RM(x.amt)}</td><td><span class="b ${x.status === 'Approved' ? 'good' : x.status === 'Pending' ? 'warn' : 'mute'}">${x.status}</span></td><td class="small">${COST_OK(x) ? 'spent' : x.status === 'Pending' ? 'committed' : '—'}</td></tr>`).join('') || '<tr><td colspan="10" class="empty">No rows</td></tr>'}</tbody><tfoot><tr><td colspan="7">${xs.length} rows · approved ${RM(sum(xs.filter(COST_OK), x => x.amt))} · pending ${RM(sum(xs.filter(x => x.status === 'Pending'), x => x.amt))}</td><td class="n">${RM(sum(xs, x => x.amt))}</td><td colspan="2"></td></tr></tfoot></table></div>`
+    /* Category — same manual-override pattern as the Milestone column (tag(x) above):
+       a dropdown over Setup's ERP cost categories when editable, plain text otherwise.
+       ERP_CAT already carries every category auto-registered on import (cuApply), so
+       nothing the file brought in is ever missing from this list. */
+    const catTd = x => pc ? selTd('ct_' + x.id, ERP_CAT, x.cat, `cuCat('${x.id}',this.value)`) : `<td>${esc(x.cat)}</td>`;
+    const tbl = src === 'ERP' ? `<div class="tw"><table class="t cuT"><thead><tr><th>Supplier / vendor</th><th>PR no.</th><th>PO no.</th><th>Delivery date</th><th>Category</th><th>Term</th><th>Milestone</th><th class="n">Amount</th><th>ERP status</th><th>Counts?</th></tr></thead><tbody>${xs.map(x => `<tr><td>${esc(x.supplier)}</td><td class="mono small">${esc(x.prNo)}</td><td class="mono small">${esc(x.poNo)}</td><td>${fmtD(x.date)}</td>${catTd(x)}<td class="small">${esc(x.term)}</td>${tag(x)}<td class="n">${RM(x.amt)}</td><td><span class="b ${x.status === 'Approved' ? 'good' : x.status === 'Pending' ? 'warn' : 'mute'}">${x.status}</span></td><td class="small">${COST_OK(x) ? 'spent' : x.status === 'Pending' ? 'committed' : '—'}</td></tr>`).join('') || '<tr><td colspan="10" class="empty">No rows</td></tr>'}</tbody><tfoot><tr><td colspan="7">${xs.length} rows · approved ${RM(sum(xs.filter(COST_OK), x => x.amt))} · pending ${RM(sum(xs.filter(x => x.status === 'Pending'), x => x.amt))}</td><td class="n">${RM(sum(xs, x => x.amt))}</td><td colspan="2"></td></tr></tfoot></table></div>`
       : `<div class="tw"><table class="t cuT"><thead><tr><th>Month</th><th>Name</th><th>Position</th><th class="n">Rate</th><th class="n" data-tip="Total of the 1.0, 1.5 and 2.0 hour bands">Hours</th><th class="n">Sub total</th><th class="n">Ded./add.</th><th class="n">Grand total</th><th>Milestone</th><th>Remark</th></tr></thead><tbody>${xs.map(x => `<tr><td>${ymLabel(x.month)}</td><td>${esc(x.name)}</td><td>${esc(x.pos)}</td><td class="n">${x.rate ?? '—'}</td><td class="n">${x.days ?? '—'}${x.h15 || x.h20 ? `<div class="small muted">${[x.h10 ? x.h10 + ' @1.0' : '', x.h15 ? x.h15 + ' @1.5' : '', x.h20 ? x.h20 + ' @2.0' : ''].filter(Boolean).join(' · ')}</div>` : ''}</td><td class="n">${x.sub == null ? '—' : RM(x.sub)}</td><td class="n">${x.adj ? RM(x.adj) : ''}</td><td class="n"><b>${RM(x.amt)}</b></td>${tag(x)}<td class="small">${esc(x.rm || '')}</td></tr>`).join('') || '<tr><td colspan="10" class="empty">No rows</td></tr>'}</tbody><tfoot><tr><td colspan="7">${xs.length} rows · ${new Set(xs.map(x => x.month + x.name)).size} person-months</td><td class="n">${RM(sum(xs, x => x.amt))}</td><td colspan="2"></td></tr></tfoot></table></div>`;
     body = card(src === 'ERP' ? 'ERP cost lines' : 'Manpower cost (HR list)', filt + tbl, { src: src === 'ERP' ? 'ERP extract upload · key PO + PR + supplier + category · only "Approved" counts in spent' : 'HR manpower list upload · key month + name + position · counts in full (payroll already paid)' });
   }
@@ -5999,8 +6032,8 @@ function pfTopCards() {
   const t = pfTotals();
   const c = (k0, v, d, sp, cls = '') => { const f = / fin$/.test(k0), k = k0.replace(/ fin$/, ''); return `<div class="c ${cls} ${f ? 'fin' : ''}"><div class="k">${k}</div><div class="v">${v}</div><div class="d">${d}</div>${sp ? `<div class="sp2">${sp}</div>` : ''}</div>`; };
   return `<div class="pfTop">
-    ${c('Total portfolio value fin', RM(t.value), `${t.P.length} project(s) + ${t.C.length} contract(s)${t.noCeil ? ` · ${t.noCeil} ceiling TBC` : ''}`,
-      `<span>Projects <b>${RMc(t.pVal)}</b></span><span>Contracts <b>${RMc(t.cCeil)}</b></span><span>Secured to date <b>${RMc(t.secured)}</b></span>`)}
+    ${c('Total portfolio value fin', RM(t.secured), `${t.P.length} project(s) + ${t.C.length} contract(s)`,
+      `<span>Projects <b>${RMc(t.pVal)}</b></span><span>Contracts (PO value) <b>${RMc(t.cPo)}</b></span>`)}
     ${c('Total spent to date fin', RM(t.spent), 'ERP + manpower + MISC across both books',
       `<span>Projects <b>${RMc(t.pSpent)}</b></span><span>Contracts <b>${RMc(t.cSpent)}</b></span><span>of secured <b>${t.secured ? pct(t.spent / t.secured * 100, 0) : '—'}</b></span>`)}
     ${c('Profit to date fin', RM(t.profit), `secured value ${RMc(t.secured)} − spent ${RMc(t.spent)}`,
