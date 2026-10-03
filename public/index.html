@@ -421,7 +421,7 @@ const CFG = {
      overdue alerts, update cadence, the S-curve as-of point, document ageing,
      the LAP week and every watch list — so it must be the real date, in Labuan
      time, not the machine's UTC date and not a frozen prototype constant. */
-  BUILD: '2026-10-03a',      /* shown in Setup and on the as-of badge — check this after a republish */
+  BUILD: '2026-10-03c',      /* shown in Setup and on the as-of badge — check this after a republish */
   TODAY: (() => {
     try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur' }).format(new Date()); }
     catch (e) { return new Date(Date.now() + 288e5).toISOString().slice(0, 10); }   /* UTC+8, no DST in Malaysia */
@@ -9546,6 +9546,302 @@ function paySave() {
     };
   });
 })();
+</script>
+<script>
+/* =====================================================================
+   PROJECT / CONTRACT NAVIGATION REDESIGN
+   -----------------------------------------------------------------
+   Collapses the old Plan/Execute·×5/Close/Contract sidebar sprawl into
+   two entries — "Project" and "Contract" — each opening a picker table,
+   then a Plan/Execute/Closure tab shell over the real module output.
+   Overview, Initiate and Setup are untouched. Function is unchanged
+   throughout: every card calls the real ROUTES[key]() for that module;
+   nothing here reimplements a module, only how it's reached.
+
+   This file is deliberately the LAST thing in the build to touch
+   renderNav/route (after z_nav, ab_account, ad_filter, ae_tools,
+   ag_pdash, af_proc, ah_nexus — see README_SOURCE.md "nav chain" note)
+   so it can fully replace the sidebar shape while still re-running the
+   side effects those earlier wraps depended on: commercial masking
+   (t_access.js), the top "Project/Contract" filter sync (ad_filter.js),
+   the account footer (ab_account.js) and the NX assistant badge
+   (ah_nexus.js). See the three numbered sections below.
+   ===================================================================== */
+
+/* ---------- phase/readiness, mirrors the real gates (h_plan.js planable, v_ctbase.js CT_LIVE/cbOf) ---------- */
+function protoReady(p) {
+  if (!p) return false;
+  if (p.kind === 'Project') return typeof planable === 'function' && planable(p);
+  return typeof CT_LIVE === 'function' && CT_LIVE(p) && typeof cbOf === 'function' && cbOf(p.id).st === 'CPO Approved';
+}
+function protoPhase(p) {
+  if (['Close-out', 'Closed'].includes(p.phase)) return 'closure';
+  if (p.phase === 'Execution') return 'execute';
+  return 'plan';
+}
+const PROTO_TABS = {
+  Project: {
+    /* pdash (Project Dashboard) deliberately left out — moved to its own standalone
+       "Dashboard Only" sidebar link (see renderNav), since it's slated to grow into a
+       combined Project+Contract dashboard rather than live inside one project's tab shell. */
+    plan: ['planhub', 'schedule', 'metc', 'mdrl', 'manpower', 'risks'],
+    execute: ['meetings', 'issues', 'progress', 'recovery', 'cost', 'lap', 'vo', 'dailylog', 'toolbox', 'alloc', 'docs', 'mstrack', 'mhr', 'ucua', 'hse', 'qaqc'],
+    closure: ['punch', 'lessons', 'closure']
+  },
+  Contract: {
+    plan: ['ctbase', 'ctterms'],
+    execute: ['orders', 'ctprog', 'ctcost', 'cthse'],
+    closure: []   /* no Close-out module exists yet for contracts — flagged, not silently skipped */
+  }
+};
+const PROTO_ALL_MODS = { Project: Object.values(PROTO_TABS.Project).flat(), Contract: Object.values(PROTO_TABS.Contract).flat() };
+
+/* commercial-restricted roles (HSE Officer, QAQC Engineer, Project Supervisor by default —
+   see Setup → Roles & Access) must not see cost/VO cards in the tab shell either, mirroring
+   t_access.js's own MOD[k].hide toggle. ROUTES.cost/vo/budget/claims are already individually
+   wrapped by t_access.js to show the real "restricted" card regardless, so this is a visibility
+   nicety on top of — not a replacement for — that existing protection. */
+function protoVisible(k) {
+  if (typeof finMods === 'function' && finMods().includes(k) && typeof canSee === 'function' && !canSee('commercial')) return false;
+  /* Procurement's role scope is METC sourcing only (af_proc.js ROUTES[key] wrap enforces this
+     already — this is the matching visibility nicety, not the real access control). Hides every
+     sub-tab card that role can't actually open, so the tab shell doesn't show cards that only
+     lead to a "restricted" wall. */
+  if (typeof role === 'function' && role() === 'Procurement' && typeof PROC_MODS !== 'undefined' && !PROC_MODS.includes(k)) return false;
+  return true;
+}
+
+/* ---------- who owns each Plan-phase card — mirrors the real secBar()'s own PLAN_SECS "who"
+   field exactly (h_plan.js), since Plan modules carry no MOD.g subdivision to read it from.
+   Execute-phase cards don't need this map: MOD[k].g is already "Execute · Project Control"
+   etc (n_sections.js), so protoWho() reads the section straight off that real data. ---------- */
+const PLAN_WHO = { planhub: 'Gate 3', schedule: 'Project Control', metc: 'Project Engineer', mdrl: 'Project Engineer / PSC', manpower: 'Project Services', risks: 'All sections' };
+function protoWho(kind, phase, k) {
+  if (kind === 'Project' && phase === 'plan') return PLAN_WHO[k] || phase.toUpperCase();
+  const parts = ((MOD[k] && MOD[k].g) || '').split(' · ');
+  return parts.length > 1 ? parts[1] : phase.toUpperCase();
+}
+
+/* ---------- strip exactly the leading chrome a module already renders for itself, keep everything else.
+   Same technique ag_pdash.js's own pdPrint() uses to strip chrome for the printed sheet. ---------- */
+function protoEmbed(key, pid) {
+  let html = '';
+  try { html = ROUTES[key] ? ROUTES[key](pid) : `<div class="note-box bad">No route for "${esc(key)}".</div>`; }
+  catch (e) { html = `<div class="note-box bad">Could not render "${esc(key)}": ${esc(String((e && e.message) || e))}</div>`; }
+  const tmp = document.createElement('div'); tmp.innerHTML = html;
+  for (let i = 0; i < 3; i++) {
+    const first = tmp.firstElementChild;
+    if (first && (first.classList.contains('ph') || first.classList.contains('strip') || first.classList.contains('secbar'))) first.remove();
+    else break;
+  }
+  return tmp.innerHTML;
+}
+
+/* ---------- list view: #/project or #/contract with no id ---------- */
+function protoListHtml(kind) {
+  const rows = DB.projects.filter(p => p.kind === kind && INPORT(p))
+    .sort((a, b) => (b.registerDate || b.awarded || '').localeCompare(a.registerDate || a.awarded || ''));
+  const title = kind === 'Project' ? 'Projects' : 'Contracts';
+  const canReg = typeof CAN_REGISTER !== 'undefined' && CAN_REGISTER.includes(role());
+  const head = `<div class="ph"><div><div class="crumb">${title}</div><h1>${title}</h1><div class="sub">Select a ${kind.toLowerCase()} to open its workspace. ${rows.length} live ${kind.toLowerCase()}${rows.length === 1 ? '' : 's'}.</div></div><div class="sp"></div>
+    ${canReg ? `<button class="btn pri" onclick="go('#/register')">+ Register ${kind.toLowerCase()}</button>` : ''}</div>`;
+  if (!rows.length) return head + `<div class="empty mt">No ${kind.toLowerCase()}s in the register yet.</div>`;
+  const body = `<div class="card mt"><div class="tw"><table class="t rk"><thead><tr><th>Code</th><th>${kind}</th><th>Client</th><th>Phase</th><th class="n">${kind === 'Project' ? 'Progress' : 'Ceiling utilisation'}</th><th>Status</th></tr></thead><tbody>
+    ${rows.map(p => {
+      const m = (typeof computeMetrics === 'function') ? computeMetrics(p) : {};
+      const ready = protoReady(p);
+      const status = !ready
+        ? (p.register !== 'CPO Approved' ? `<span class="b warn">Gate 1 — ${esc(p.register)}</span>` : `<span class="b warn">Gate 2 — baseline not locked</span>`)
+        : `<span class="b good">${esc(p.phase || 'Active')}</span>`;
+      const pctVal = kind === 'Project' ? pct(m.actual || 0, 0) : (m.util == null ? '—' : pct(m.util, 0));
+      return `<tr class="cl" onclick="go('#/${kind === 'Project' ? 'project' : 'contract'}/${p.id}')"><td class="mono"><b>${esc(p.code)}</b></td><td>${esc(p.name)}</td><td class="small">${esc(p.client || '')}</td><td class="small">${esc(p.phase || '')}</td><td class="n">${pctVal}</td><td>${status}</td></tr>`;
+    }).join('')}
+  </tbody></table></div></div>`;
+  return head + body;
+}
+
+/* ---------- pre-Gate-2 record: the real, unchanged Register / Baseline flow ---------- */
+function protoInitiateHtml(p) {
+  if (p.register !== 'CPO Approved') return ROUTES.register(p.id);
+  return ROUTES.budget(p.id);
+}
+
+/* ---------- Gate-2+ record: Plan / Execute / Closure tab shell over real module output ---------- */
+function protoDetailHtml(p, phase, sub) {
+  const kind = p.kind, root = kind === 'Project' ? 'project' : 'contract';
+  const phases = ['plan', 'execute', 'closure'];
+  if (!phases.includes(phase)) phase = protoPhase(p);
+  let subs = (PROTO_TABS[kind][phase] || []).filter(protoVisible);
+  if (!subs.includes(sub)) sub = subs[0];
+
+  const head = `<div class="ph"><div><div class="crumb"><a href="#/${root}">← All ${root === 'project' ? 'projects' : 'contracts'}</a> · ${kind}</div><h1>${esc(p.name)}</h1><div class="sub"><b>${esc(p.code)}</b>${p.client ? ' · ' + esc(p.client) : ''}</div></div></div>`;
+  const strip = (typeof headerStrip === 'function') ? headerStrip(p) : '';
+
+  const al = (typeof alerts === 'function') ? alerts().filter(a => a.pid === p.id) : [];
+  const cnt = mods => al.filter(a => mods.includes(a.mod));
+  const phaseTabs = `<div class="tabbox">${phases.map(ph => {
+    const mods = (PROTO_TABS[kind][ph] || []).filter(protoVisible), c = cnt(mods);
+    return `<button class="${ph === phase ? 'on' : ''}" onclick="go('#/${root}/${p.id}/${ph}')">${ph[0].toUpperCase() + ph.slice(1)}${c.length ? ` <span class="n">${c.length}</span>` : ''}</button>`;
+  }).join('')}</div>`;
+
+  let subBar = '', body;
+  if (subs.length) {
+    subBar = `<div class="secbar">${subs.map(k => {
+      const m = MOD[k] || { t: k, ic: '' }, xs = al.filter(a => a.mod === k), bad = xs.some(a => a.sev === 'bad');
+      return `<a href="#/${root}/${p.id}/${phase}/${k}" class="${k === sub ? 'on' : ''}"><span class="s1">${esc(protoWho(kind, phase, k))}</span><span class="s2">${esc(m.t)}<span class="b ${xs.length ? (bad ? 'bad' : 'warn') : 'good'}">${xs.length ? xs.length + ' open' : 'OK'}</span></span></a>`;
+    }).join('')}</div>`;
+    body = protoEmbed(sub, p.id);
+  } else if ((PROTO_TABS[kind][phase] || []).length) {
+    body = `<div class="note-box">${esc(role())} has no access to the modules in this tab. Access is set by the CPO / HOD in <a href="#/users">Setup → Roles &amp; Access</a>.</div>`;
+  } else {
+    body = `<div class="note-box">Contract close-out has no built module yet — open item, not silently skipped. Punchlist / post-mortem / closure exist for Projects only today.</div>`;
+  }
+  return head + strip + phaseTabs + subBar + `<div class="mt">${body}</div>`;
+}
+
+function protoRoute(kind, h) {
+  const id = h[0];
+  if (!id) return protoListHtml(kind);
+  const p = (typeof pById === 'function') ? pById(+id) : null;
+  if (!p || p.kind !== kind) return protoListHtml(kind) + `<div class="note-box bad mt">#${esc(String(id))} not found.</div>`;
+  if (!protoReady(p)) return protoInitiateHtml(p);
+  return protoDetailHtml(p, h[1], h[2]);
+}
+
+/* ---------- 1. renderNav — full replacement of the sidebar SHAPE, but still re-runs every
+   side effect the chain it supersedes depended on. Assigned as an expression
+   (renderNav = function(){...}), NOT a `function renderNav(){}` declaration — a declaration
+   here would hoist to the top of this script block and overwrite the global binding before
+   any later line in THIS file runs. Harmless for renderNav specifically since nothing in this
+   file reads the old value, but kept consistent with route() below, where the same mistake
+   is fatal (confirmed in prototyping: it produced "Maximum call stack size exceeded"). ---------- */
+renderNav = function () {
+  const hereHash = (location.hash || '#/dashboard').slice(2).split('/');
+  const hereKey = hereHash[0];
+
+  /* replicates t_access.js's own renderNav wrap, which this full replacement would
+     otherwise orphan: without this, commercial figures stop being masked for roles
+     with Commercial set to Hidden (HSE Officer / QAQC Engineer / Project Supervisor
+     by default — Setup → Roles & Access). maskMoney()'s MutationObserver and the
+     exBar/cockpitTiles .fin wraps are independent of renderNav and are unaffected. */
+  document.body.classList.toggle('nofin', typeof canSee === 'function' && !canSee('commercial'));
+
+  const mine = myAlerts();
+  const ov = Object.entries(MOD).filter(([, m]) => m.g === 'Overview' && !m.hide);
+  const ini = Object.entries(MOD).filter(([, m]) => m.g === 'Initiate' && !m.hide);
+  const su = Object.entries(MOD).filter(([, m]) => m.g === 'Setup' && !m.hide);
+  const itemHtml = ([k, m]) => {
+    const n = k === 'actions' ? mine.length : mine.filter(a => a.mod === k).length;
+    const hot = mine.some(a => (k === 'actions' || a.mod === k) && a.sev === 'bad');
+    return `<a href="#/${k}" class="${hereKey === k ? 'on' : ''}"><span class="ic">${m.ic}</span>${m.t}${n ? `<span class="cnt ${hot ? 'hot' : ''}">${n}</span>` : (!m.built && m.m ? `<span class="soon">M${m.m}</span>` : '')}</a>`;
+  };
+  const grp = kind => {
+    const mods = PROTO_ALL_MODS[kind === 'project' ? 'Project' : 'Contract'];
+    const a2 = mine.filter(a => mods.includes(a.mod));
+    const hot = a2.some(a => a.sev === 'bad');
+    const on = hereKey === kind || mods.includes(hereKey);
+    const t = kind === 'project' ? 'Project' : 'Contract';
+    const ic = kind === 'project' ? '◍' : '⇄';
+    return `<a href="#/${kind}" class="${on ? 'on' : ''}"><span class="ic">${ic}</span>${t}${a2.length ? `<span class="cnt ${hot ? 'hot' : ''}">${a2.length}</span>` : ''}</a>`;
+  };
+  /* "Dashboard Only" — Project Dashboard (pdash) pulled out of the Plan tab and given its own
+     entry: it's slated to grow into a combined Project+Contract dashboard, not live inside a
+     single project's tab shell. Calling the real ROUTES.pdash() with no id already falls back
+     to its own portfolio-wide project picker (ag_pdash.js) — unchanged, real behaviour, just
+     surfaced at top level now. Uses the same alert-count convention as itemHtml() above. */
+  const dashHtml = (() => {
+    const n = mine.filter(a => a.mod === 'pdash').length, hot = mine.some(a => a.mod === 'pdash' && a.sev === 'bad');
+    return `<a href="#/pdash" class="${hereKey === 'pdash' ? 'on' : ''}"><span class="ic">${(MOD.pdash && MOD.pdash.ic) || '◍'}</span>Dashboard Only${n ? `<span class="cnt ${hot ? 'hot' : ''}">${n}</span>` : ''}</a>`;
+  })();
+
+  const navEl = $('#nav'); if (!navEl) return;
+  navEl.innerHTML =
+    `<div class="grp">Overview</div>` + ov.map(itemHtml).join('') +
+    `<div class="grp">Initiate</div>` + ini.map(itemHtml).join('') +
+    `<div class="grp">Workspace</div>` + grp('project') + grp('contract') + dashHtml +
+    `<div class="grp toolgrp">Other LENOG Tools</div>` + (typeof DB !== 'undefined' && DB.tools ? DB.tools.map(t => {
+      const openAttr = t.url ? ` target="_blank" rel="noopener"` : ` onclick="toolOpen('${t.k}')"`;
+      return `<a class="tool${t.url ? '' : ' off'}" href="${t.url || 'javascript:void(0)'}"${openAttr}><span class="ic">${t.ic}</span>${esc(t.t)}<span class="ext">${t.url ? '↗' : 'set link'}</span></a>`;
+    }).join('') : '') +
+    `<div class="grp">Setup</div>` + su.map(itemHtml).join('');
+
+  /* Procurement's role scope is METC sourcing only (af_proc.js ROUTES[key] wrap enforces this
+     already, so this is belt-and-braces visibility, not the actual access control) — strips
+     any nav link this role can't use, matching af_proc's own renderNav wrap, which this
+     replacement otherwise orphans.
+     FIXED this round: af_proc.js's original filter matched a link's href literally against
+     PROC_MODS (['sourcing','metc','account','signup']) — correct under the old flat scheme
+     (#/metc), but under the new nested scheme METC lives at #/project/<id>/plan/metc, so the
+     sidebar's own link is just "#/project", which doesn't literally equal 'metc' and was
+     being stripped along with everything else — leaving Procurement with only the "Other
+     LENOG Tools" links and no path to their own work area at all. Fix: "Project"/"Contract"
+     survive when ANY module reachable under that kind is in PROC_MODS (true for Project via
+     'metc', false for Contract), so Procurement keeps exactly the one sidebar path they need;
+     protoVisible() above then hides every Plan/Execute sub-tab except METC once they're in. */
+  if (typeof role === 'function' && role() === 'Procurement' && typeof PROC_MODS !== 'undefined') {
+    const hasProcMod = kind => PROTO_ALL_MODS[kind].some(k => PROC_MODS.includes(k));
+    navEl.querySelectorAll('a').forEach(a => {
+      const h = a.getAttribute('href') || ''; if (!h.startsWith('#/')) return;
+      const seg = h.slice(2).split('/')[0];
+      const keep = seg === 'project' ? hasProcMod('Project') : seg === 'contract' ? hasProcMod('Contract') : PROC_MODS.includes(seg);
+      if (!keep) a.remove();
+    });
+    [...navEl.querySelectorAll('.grp')].forEach(g => {
+      let n = g.nextElementSibling, has = false;
+      while (n && !n.classList.contains('grp')) { if (n.tagName === 'A') { has = true; break; } n = n.nextElementSibling; }
+      if (!has) g.remove();
+    });
+  }
+
+  /* re-run the side effects the chain this replaces used to carry on every render:
+     pfSync() — keeps S.pid (and the top "Project / Contract" filter dropdown) in sync with
+       whatever record the current page is showing (ad_filter.js). Without this, S.pid goes
+       stale the moment this file's renderNav replaces the old one, and any inline handler
+       inside an embedded module that reads S.pid directly (rather than a passed-in id) would
+       silently act on the wrong record.
+     acFoot() — the account footer card; cheap safety net (ab_account.js already calls it
+       directly on every account/profile mutation, so this is redundant but costs nothing).
+     nxRender() — keeps the NX assistant's unread-alert badge current "as the page changes"
+       (ah_nexus.js's own comment) — without this it freezes at whatever it showed on boot. */
+  if (typeof pfSync === 'function') pfSync();
+  if (typeof acFoot === 'function') acFoot();
+  if (typeof nxRender === 'function') nxRender();
+};
+
+/* ---------- 2. route — intercept #/project and #/contract only; everything else is untouched ----------
+   CRITICAL: must capture the ORIGINAL route into __protoBaseRoute BEFORE route is reassigned.
+   Using `function route(){}` here would hoist to the top of this script block and overwrite
+   the global `route` binding before the capture line even runs, so __protoBaseRoute would
+   capture itself and call itself forever (confirmed in prototyping: "Maximum call stack size
+   exceeded"). Assigning as an expression avoids the hoist. */
+const __protoBaseRoute = route;
+window.removeEventListener('hashchange', __protoBaseRoute);
+route = function () {
+  const h = (location.hash || '#/dashboard').slice(2).split('/');
+  if (h[0] === 'project' || h[0] === 'contract') {
+    const kind = h[0] === 'project' ? 'Project' : 'Contract';
+    renderNav();
+    $('#pgTitle').textContent = kind === 'Project' ? 'Projects' : 'Contracts';
+    $('#view').innerHTML = protoRoute(kind, h.slice(1));
+    $('#side').classList.remove('open');
+    window.scrollTo(0, 0);
+    return;
+  }
+  __protoBaseRoute();
+};
+window.addEventListener('hashchange', route);
+
+/* ---------- 3. "Project / Contract" top filter — teach it the new #/project, #/contract
+   routes. PF_* are const bindings holding mutable objects/arrays (ad_filter.js) — extended
+   in place here, never reassigned, per the project's "only a function declaration can be
+   wrapped" rule (a const rebind throws and silently kills the whole module; mutating what it
+   already points to does not). Without this, picking a contract from the top dropdown while
+   looking at a project (or the reverse) would fall through to the old 'orders' page instead
+   of the new #/contract/<id>, and the dropdown would show the combined project+contract list
+   instead of correctly scoping to one kind while inside the new tab shell. */
+if (typeof PF_PROJECT_ONLY !== 'undefined') { PF_PROJECT_ONLY.push('project'); PF_CONTRACT_ONLY.push('contract'); }
+if (typeof PF_TO_CONTRACT !== 'undefined') { PF_TO_CONTRACT.project = 'contract'; PF_TO_CONTRACT.contract = 'contract'; }
+if (typeof PF_TO_PROJECT !== 'undefined') { PF_TO_PROJECT.project = 'project'; PF_TO_PROJECT.contract = 'project'; }
 </script>
 <style>
 .svBar{position:fixed;left:50%;transform:translateX(-50%);bottom:14px;z-index:90;display:flex;align-items:center;gap:9px;
