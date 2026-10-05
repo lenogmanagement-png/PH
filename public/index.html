@@ -434,7 +434,7 @@ const CFG = {
      overdue alerts, update cadence, the S-curve as-of point, document ageing,
      the LAP week and every watch list — so it must be the real date, in Labuan
      time, not the machine's UTC date and not a frozen prototype constant. */
-  BUILD: '2026-10-05e',      /* shown in Setup and on the as-of badge — check this after a republish */
+  BUILD: '2026-10-05f',      /* shown in Setup and on the as-of badge — check this after a republish */
   TODAY: (() => {
     try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur' }).format(new Date()); }
     catch (e) { return new Date(Date.now() + 288e5).toISOString().slice(0, 10); }   /* UTC+8, no DST in Malaysia */
@@ -6347,31 +6347,47 @@ function spendRows(p) {
   return DB.cost.filter(c => c.pid === p.id && c.date <= CFG.TODAY && COST_OK(c)).map(c => ({ k: ym(c.date), src: c.src, cat: c.src === 'ERP' ? (c.cat || 'Others') : c.src, amt: c.amt || 0 }));
 }
 const spFmt = (v, tip) => tip ? RM(v) : v >= 1e6 ? (v / 1e6).toFixed(1) + 'M' : v >= 1e3 ? (v / 1e3).toFixed(0) + 'k' : String(Math.round(v));
-/* month axis for a set of spend rows: first booked month → max(this month, last booked month) */
-function spendAxis(rows, extraFrom, extraTo) {
-  const ks = rows.map(r => r.k).filter(Boolean).sort(); const T = ym(CFG.TODAY);
-  const a = [ks[0], extraFrom].filter(Boolean).sort()[0], b = [ks[ks.length - 1] || T, T, extraTo].filter(Boolean).sort().pop();
-  return a ? months(a, b) : [];
+/* ---- month series for the spend charts. HARDENED (2026-10-05e hotfix): the first cut built its axis from the earliest
+   booked month and recomputed every series per column — one stray cost row dated 1900-01 (an Excel zero date) meant
+   ~1,500 columns x thousands of rows and froze the whole app at boot. Now: the axis is a bounded window
+   (maxM months ending this month or the latest booked month, capped 24 months ahead); rows before the window roll
+   into an opening balance, rows after it and rows with no usable month are counted but not drawn, and everything
+   is bucketed once. Totals therefore always tie to "Total spent to date", whatever the data looks like. ---- */
+const SP_MK = /^(19|20)\d\d-(0[1-9]|1[0-2])$/;
+const spIdx = k => +k.slice(0, 4) * 12 + (+k.slice(5, 7) - 1), spKey = i => String(Math.floor(i / 12)) + '-' + String(i % 12 + 1).padStart(2, '0');
+function spendSeries(rows, planKeys, maxM) {
+  const T = ym(CFG.TODAY), ti = spIdx(T), good = k => SP_MK.test(k || '') && k >= '2000-01' && k <= '2100-12';
+  const ks0 = rows.map(r => r.k).filter(good).concat((planKeys || []).filter(good));
+  let lo = ti, hi = ti; ks0.forEach(k => { const i = spIdx(k); if (i < lo) lo = i; if (i > hi) hi = i; });
+  hi = Math.min(hi, ti + 24); lo = Math.max(lo, hi - (maxM - 1));
+  const n = hi - lo + 1, ks = Array.from({ length: n }, (_, i) => spKey(lo + i));
+  const by = { ERP: new Array(n).fill(0), Manpower: new Array(n).fill(0), MISC: new Array(n).fill(0) };
+  let prior = 0, after = 0, undated = 0;
+  rows.forEach(r => {
+    if (!good(r.k)) { undated += r.amt; return; }
+    const i = spIdx(r.k) - lo; if (i < 0) prior += r.amt; else if (i >= n) after += r.amt; else (by[r.src] || by.MISC)[i] += r.amt;
+  });
+  const tot = ks.map((_, i) => by.ERP[i] + by.Manpower[i] + by.MISC[i]);
+  return { ks, by, tot, prior, after, undated, ti: ks.indexOf(T), T };
 }
+const spNote = s => (s.prior || s.after || s.undated) ? `<div class="small muted" style="margin-top:6px">Also counted in the totals but not drawn: ${s.prior ? `<b>${RMc(s.prior)}</b> booked before ${ymLabel(s.ks[0])}` : ''}${s.prior && (s.after || s.undated) ? ' · ' : ''}${s.after ? `<b>${RMc(s.after)}</b> dated after ${ymLabel(s.ks[s.ks.length - 1])}` : ''}${s.after && s.undated ? ' · ' : ''}${s.undated ? `<b>${RMc(s.undated)}</b> with no usable booking date` : ''}.</div>` : '';
 function pfSpendCard() {
   const t = pfTotals(), rows = [].concat(...t.P.map(spendRows), ...t.C.map(spendRows));
-  const all = spendAxis(rows);
-  if (!all.length) return card('Total spending by month', '<div class="empty">No approved cost booked yet.</div>', { fin: 1 });
-  const by = s => all.map(k => sum(rows.filter(r => r.k === k && r.src === s), r => r.amt));
-  const tot = all.map((_, i) => by('ERP')[i] + by('Manpower')[i] + by('MISC')[i]);
-  let run = 0; const cum = tot.map(v => run += v);
-  const cut = Math.max(0, all.length - 24), L = all.slice(cut);           /* show the latest 24 months; the cumulative line still carries everything before */
-  const sl = a => a.slice(cut), T = ym(CFG.TODAY), ti = L.indexOf(T);
-  const cur = ti >= 0 ? tot[cut + ti] : 0, last3 = tot.slice(Math.max(0, all.indexOf(T) - 2), all.indexOf(T) + 1), peak = tot.indexOf(Math.max(...tot));
+  if (!rows.length) return card('Total spending by month', '<div class="empty">No approved cost booked yet.</div>', { fin: 1 });
+  const s = spendSeries(rows, null, 24), L = s.ks, T = s.T, ti = s.ti;
+  let run = s.prior; const cum = s.tot.map(v => run += v);
+  const grand = s.prior + s.after + s.undated + sum(s.tot, v => v);
+  const cur = ti >= 0 ? s.tot[ti] : 0, last3 = s.tot.slice(Math.max(0, ti - 2), ti + 1), peak = s.tot.indexOf(Math.max(...s.tot));
   const stat = (k, v, d) => `<div class="c"><div class="k">${k}</div><div class="v">${v}</div><div class="d">${d}</div></div>`;
   return card('Total spending by month — projects + contracts', `<div class="spStats">
       ${stat('This month', RMc(cur), ymLabel(T))}
       ${stat('3-month average', RMc(last3.length ? sum(last3, v => v) / last3.length : 0), 'approved cost per month')}
-      ${stat('Peak month', RMc(tot[peak]), ymLabel(all[peak]))}
-      ${stat('Cumulative', RMc(run), `ties to Total spent to date ${RMc(t.spent)}`)}</div>`
+      ${stat('Peak month', RMc(s.tot[peak]), ymLabel(L[peak]))}
+      ${stat('Cumulative', RMc(grand), `ties to Total spent to date ${RMc(t.spent)}`)}</div>`
     + legend([{ n: 'ERP (approved)', c: 'var(--c1)' }, { n: 'Manpower', c: 'var(--c3)' }, { n: 'MISC (approved)', c: 'var(--c4)' }, { n: 'Cumulative (right axis)', c: 'var(--bad)', line: 1 }])
-    + spChart('pf', W => combo({ labels: L.map(ymLabel), stacked: true, bars: [{ n: 'ERP', c: 'var(--c1)', v: sl(by('ERP')) }, { n: 'Manpower', c: 'var(--c3)', v: sl(by('Manpower')) }, { n: 'MISC', c: 'var(--c4)', v: sl(by('MISC')) }],
-      lines: [{ n: 'Cumulative spend', c: 'var(--bad)', v: sl(cum).map((v, i) => L[i] <= T ? v : null) }], rightLines: true, fmtL: spFmt, h: 250, W, todayIdx: ti >= 0 ? ti : null }), 1000),
+    + spChart('pf', W => combo({ labels: L.map(ymLabel), stacked: true, bars: [{ n: 'ERP', c: 'var(--c1)', v: s.by.ERP }, { n: 'Manpower', c: 'var(--c3)', v: s.by.Manpower }, { n: 'MISC', c: 'var(--c4)', v: s.by.MISC }],
+      lines: [{ n: 'Cumulative spend', c: 'var(--bad)', v: cum.map((v, i) => L[i] <= T ? v : null) }], rightLines: true, fmtL: spFmt, h: 250, W, todayIdx: ti >= 0 ? ti : null }), 1000)
+    + spNote(s),
     { fin: 1, note: `${t.P.length} project(s) + ${t.C.length} contract(s)`, src: 'ERP Approved + Manpower + MISC Approved, by booking month · same rule as <code>computeMetrics()</code> / contract cost ledger' });
 }
 function pfTopCards() {
@@ -7720,20 +7736,19 @@ function spBars(items) {
   return `<div class="spB">${items.map(i => `<div class="r"><span class="n" title="${esc(i.n)}">${esc(i.n)}</span><div class="tr"><i style="width:${i.v / mx * 100}%;background:${i.c}" data-tip="<b>${esc(i.n)}</b>${esc(RM(i.v))}"></i></div><span class="vv">${RMc(i.v)} · ${pct(i.v / tot * 100, 0)}</span></div>`).join('')}</div>`;
 }
 function pdSpend(p, R) {
-  const rows = spendRows(p), T = ym(CFG.TODAY), plan = typeof monthlyPlan === 'function' ? monthlyPlan(p) : {}, hasPlan = Object.keys(plan).length > 0;
-  const pk = Object.keys(plan).sort();
-  const ks = spendAxis(rows, pk[0], pk[pk.length - 1]);
-  if (!ks.length) return `<div class="pdG g2">${card('Spend by month vs plan', '<div class="empty">No approved cost booked yet.</div>', { fin: 1 })}${card('Spending by category', '<div class="empty">No approved cost booked yet.</div>', { fin: 1, np: true })}</div>`;
-  const act = ks.map(k => sum(rows.filter(r => r.k === k), r => r.amt)), pl = ks.map(k => plan[k] || 0);
-  let a = 0, b = 0; const cumA = act.map((v, i) => { a += v; return ks[i] <= T ? a : null; }), cumP = pl.map(v => b += v);
-  const ti = ks.indexOf(T), toDate = sum(ks.map((k, i) => k <= T ? pl[i] : 0), v => v), spent = sum(act, v => v);
+  const rows = spendRows(p), plan = typeof monthlyPlan === 'function' ? monthlyPlan(p) : {}, pk = Object.keys(plan).filter(k => SP_MK.test(k)).sort(), hasPlan = pk.length > 0;
+  if (!rows.length && !hasPlan) return `<div class="pdG g2">${card('Spend by month vs plan', '<div class="empty">No approved cost booked yet.</div>', { fin: 1 })}${card('Spending by category', '<div class="empty">No approved cost booked yet.</div>', { fin: 1, np: true })}</div>`;
+  const sr = spendSeries(rows, pk, 36), ks = sr.ks, T = sr.T, ti = sr.ti;
+  const act = sr.tot, pl = ks.map(k => plan[k] || 0), planPrior = sum(pk.filter(k => k < ks[0]), k => plan[k]);
+  let a = sr.prior, b = planPrior; const cumA = act.map((v, i) => { a += v; return ks[i] <= T ? a : null; }), cumP = pl.map(v => b += v);
+  const toDate = sum(pk.filter(k => k <= T), k => plan[k]), spent = sr.prior + sr.after + sr.undated + sum(act, v => v);
   const var_ = hasPlan ? spent - toDate : null;
   const chart = card('Spend by month vs plan', `<div class="small muted" style="margin-bottom:6px">${hasPlan
       ? `Plan to date <b>${RMc(toDate)}</b> · actual <b>${RMc(spent)}</b> · <b class="${var_ > 0 ? 'bad' : 'good'}">${var_ > 0 ? 'over plan by ' : 'under plan by '}${RMc(Math.abs(var_))}</b>`
       : 'No baseline phasing yet — lock the baseline (or phase the milestone budgets) and the plan appears here.'}</div>`
     + legend([{ n: 'Actual (approved)', c: 'var(--brand-2)' }, ...(hasPlan ? [{ n: 'Plan (baseline)', c: 'var(--c6)' }] : []), { n: 'Cumulative actual (right)', c: 'var(--bad)', line: 1 }, ...(hasPlan ? [{ n: 'Cumulative plan (right)', c: 'var(--c1)', line: 1 }] : [])])
     + spChart('pd' + p.id, W => combo({ labels: ks.map(ymLabel), bars: [...(hasPlan ? [{ n: 'Plan', c: 'var(--c6)', v: pl }] : []), { n: 'Actual', c: 'var(--brand-2)', v: act }],
-      lines: [{ n: 'Cumulative actual', c: 'var(--bad)', v: cumA }, ...(hasPlan ? [{ n: 'Cumulative plan', c: 'var(--c1)', dash: 1, v: cumP }] : [])], rightLines: true, fmtL: spFmt, h: 250, W, todayIdx: ti }), 640),
+      lines: [{ n: 'Cumulative actual', c: 'var(--bad)', v: cumA }, ...(hasPlan ? [{ n: 'Cumulative plan', c: 'var(--c1)', dash: 1, v: cumP }] : [])], rightLines: true, fmtL: spFmt, h: 250, W, todayIdx: ti >= 0 ? ti : null }), 640) + spNote(sr),
     { fin: 1, src: 'actual = ERP Approved + Manpower + MISC Approved by booking month · plan = locked baseline phasing (<code>monthlyPlan()</code>)' });
   const cats = {}; rows.forEach(r => { cats[r.cat] = (cats[r.cat] || 0) + r.amt; });
   const all = Object.keys(cats).filter(k => cats[k] > 0).sort((x, y) => cats[y] - cats[x]).map(k => ({ n: k, v: cats[k], c: k === 'Manpower' ? 'var(--c3)' : k === 'MISC' ? 'var(--c4)' : 'var(--c1)' }));
