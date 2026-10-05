@@ -98,6 +98,15 @@ button,select,input{font-family:inherit}
 .acct .rl{font-size:10.5px;color:var(--side-dim)}
 .nav{padding:6px 10px 16px;flex:1}
 .nav .grp{font-size:10.5px;text-transform:uppercase;letter-spacing:.9px;color:var(--side-dim);margin:14px 10px 5px;display:flex;justify-content:space-between}
+.nav .cg{cursor:pointer;user-select:none;align-items:center;border-radius:6px;padding:4px 4px 4px 0;margin-inline:10px}
+.nav .cg:hover{color:var(--side-ink)}
+.nav .cg:focus-visible{outline:2px solid #5ee0bd;outline-offset:1px}
+.nav .cg .cgr{display:flex;align-items:center;gap:6px}
+.nav .cg .chev{display:inline-block;font-size:15px;line-height:1;transition:transform .15s}
+.nav .cg.open .chev{transform:rotate(90deg)}
+.nav .cg .cnt{background:rgba(255,255,255,.13);border-radius:10px;padding:0 7px;font-size:11px;text-transform:none;letter-spacing:0;color:var(--side-ink);font-variant-numeric:tabular-nums}
+.nav .cg .cnt.hot{background:#C62828;color:#fff}
+.nav .cgbody.shut{display:none}
 .nav .grp em{font-style:normal;opacity:.7;letter-spacing:.3px;text-transform:none}
 .nav a{display:flex;align-items:center;gap:10px;padding:7px 10px;border-radius:8px;color:var(--side-ink);font-size:13px}
 .nav a:hover{background:rgba(255,255,255,.06)}
@@ -122,7 +131,7 @@ button,select,input{font-family:inherit}
 .fld select{min-width:0;max-width:100%}
 #projSel{max-width:250px}
 select,input{font-size:13px;color:var(--ink);border:1px solid var(--line);border-radius:7px;padding:6px 8px;background:var(--surface)}
-.content{padding-block:18px 48px;padding-inline:22px;max-width:1520px;width:100%}
+.content{padding-block:18px 48px;padding-inline:22px;width:100%}
 /* strip */
 .strip{display:flex;gap:18px;flex-wrap:wrap;align-items:center;background:linear-gradient(90deg,#03715A,#048a6c);color:#fff;border-radius:var(--radius);padding:12px 16px;margin-bottom:14px}
 .strip .it .k{font-size:10.5px;opacity:.8;text-transform:uppercase;letter-spacing:.6px}
@@ -175,6 +184,7 @@ table.t th{text-align:left;font-weight:600;color:var(--ink-2);background:var(--s
 table.t td{border-bottom:1px solid var(--line-2);padding:8px 10px;vertical-align:top}
 table.t tr.cl{cursor:pointer}
 table.t tr.cl:hover td{background:var(--surface-2)}
+table.t td.mono:first-child{white-space:nowrap}
 table.t .n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 table.t tfoot td{font-weight:650;background:var(--surface-2)}
 .mono{font-family:var(--mono);font-size:12px}
@@ -424,7 +434,7 @@ const CFG = {
      overdue alerts, update cadence, the S-curve as-of point, document ageing,
      the LAP week and every watch list — so it must be the real date, in Labuan
      time, not the machine's UTC date and not a frozen prototype constant. */
-  BUILD: '2026-10-05c',      /* shown in Setup and on the as-of badge — check this after a republish */
+  BUILD: '2026-10-05e',      /* shown in Setup and on the as-of badge — check this after a republish */
   TODAY: (() => {
     try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur' }).format(new Date()); }
     catch (e) { return new Date(Date.now() + 288e5).toISOString().slice(0, 10); }   /* UTC+8, no DST in Malaysia */
@@ -737,7 +747,7 @@ function combo({ labels, bars = [], lines = [], stacked = false, h = 220, fmtL =
     const pts = l.v.map((v, i) => v == null ? null : [pl + i * bw + bw / 2, rightLines ? yr(v) : y(v)]).filter(Boolean);
     if (pts.length) { s += `<polyline fill="none" style="stroke:${l.c}" stroke-width="2.2" ${l.dash ? 'stroke-dasharray="5 4"' : ''} points="${pts.map(p => p.map(q => q.toFixed(1)).join(',')).join(' ')}"/>`; const e = pts[pts.length - 1]; s += `<circle cx="${e[0]}" cy="${e[1]}" r="3.5" style="fill:${l.c}"/>`; l.v.forEach((v, i) => { if (v != null) s += `<circle cx="${pl + i * bw + bw / 2}" cy="${rightLines ? yr(v) : y(v)}" r="7" style="fill:transparent" data-tip="<b>${esc(labels[i])} · ${esc(l.n)}</b>${esc((rightLines ? (fmtR || fmtL) : fmtL)(v, true))}"/>`; }); }
   });
-  if (todayIdx != null) { const tx = pl + todayIdx * bw + bw / 2; s += `<line x1="${tx}" x2="${tx}" y1="${pt}" y2="${pt + ih}" style="stroke:var(--bad)" stroke-dasharray="3 3"/><text class="ax" x="${tx + 4}" y="${pt + 9}" style="fill:var(--bad-ink)">Today</text>`; }
+  if (todayIdx != null) { const tx = pl + todayIdx * bw + bw / 2; s += `<line x1="${tx}" x2="${tx}" y1="${pt}" y2="${pt + ih}" style="stroke:var(--bad)" stroke-dasharray="3 3"/><text class="ax" x="${tx > W - pr - 44 ? tx - 4 : tx + 4}" y="${pt + 9}" text-anchor="${tx > W - pr - 44 ? 'end' : 'start'}" style="fill:var(--bad-ink)">Today</text>`; }
   return `<div class="chart">${s}</svg></div>`;
 }
 function donut(parts, center, sub) {
@@ -1698,12 +1708,29 @@ alerts = function () {
 };
 </script>
 <style>
+/* Section cards (Plan Readiness / Schedule & Loading / METC / MDRL ...). They must read as BUTTONS you click,
+   not as status tiles: idle cards are raised with a chevron and lift on hover; the open one is a solid
+   brand fill marked "viewing". The solid fill uses --sec-on (a shade with >= 6:1 contrast against white in
+   both themes) rather than --brand, which is too light in dark mode for white text. */
+:root{--sec-on:#03715A}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--sec-on:#0B6B55}}
+:root[data-theme="dark"]{--sec-on:#0B6B55}
 .secbar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
-.secbar a{display:flex;flex-direction:column;gap:3px;min-width:140px;flex:1;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:8px 12px;color:var(--ink)}
-.secbar a.on{border-color:var(--brand);box-shadow:0 0 0 2px var(--brand-50)}
-.secbar a .s1{font-size:10.5px;text-transform:uppercase;letter-spacing:.5px;color:var(--ink-3)}
+.secbar a{position:relative;display:flex;flex-direction:column;gap:3px;min-width:140px;flex:1;background:var(--surface);border:1px solid var(--line);border-bottom-width:3px;border-radius:10px;padding:8px 30px 8px 12px;color:var(--ink);text-decoration:none;cursor:pointer;box-shadow:0 1px 2px rgba(0,0,0,.14);transition:transform .12s ease,box-shadow .12s ease,border-color .12s ease,background .12s ease}
+.secbar a::after{content:"\203A";position:absolute;top:50%;right:11px;transform:translateY(-50%);font-size:26px;line-height:1;color:var(--ink-2);transition:transform .12s ease,color .12s ease}
+.secbar a:hover{transform:translateY(-2px);border-color:var(--brand);box-shadow:0 4px 10px rgba(0,0,0,.2)}
+.secbar a:hover::after{color:var(--brand-ink);transform:translateY(-50%) translateX(3px)}
+.secbar a:active{transform:translateY(0);box-shadow:0 1px 2px rgba(0,0,0,.14)}
+.secbar a:focus-visible{outline:2px solid var(--brand-2);outline-offset:2px}
+.secbar a.on{background:var(--sec-on);border-color:var(--sec-on);border-bottom-color:var(--brand-2);color:#fff;box-shadow:0 3px 10px rgba(0,0,0,.28);transform:none;cursor:default}
+.secbar a.on::after{content:"VIEWING";top:9px;transform:none;font-size:9px;font-weight:700;letter-spacing:.8px;color:rgba(255,255,255,.8)}
+.secbar a.on .s1{color:rgba(255,255,255,.78)}
+.secbar a.on .b{background:rgba(255,255,255,.2);color:#fff}
+.secbar a.on .progress{background:rgba(255,255,255,.25)}.secbar a.on .progress i{background:#fff}
+.secbar a .s1{font-size:10.5px;text-transform:uppercase;letter-spacing:.5px;color:var(--ink-3);padding-right:8px}
 .secbar a .s2{display:flex;justify-content:space-between;align-items:center;font-weight:650;font-size:13px;gap:6px}
 .secbar a .progress{height:5px}
+@media (prefers-reduced-motion:reduce){.secbar a,.secbar a::after{transition:none}.secbar a:hover{transform:none}}
 .lvl5 td:nth-child(2){padding-left:26px}.lvl6 td:nth-child(2){padding-left:44px}
 .msrow td{background:var(--brand-50);font-weight:650}
 .gb{position:relative;height:10px;background:var(--line-2);border-radius:3px;min-width:120px}
@@ -6266,6 +6293,12 @@ const __seedOrd = seedExec; seedExec = function () { __seedOrd(); seedOrd(); };
   #printRoot .t{font-size:7.8pt}
   #printRoot .t th,#printRoot .t td{padding:3px 5px}
 }
+  .card + .pfBar{margin-top:12px}
+  .spStats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:10px}
+  .spStats .c{border:1px solid var(--line);border-radius:9px;padding:8px 11px;background:var(--surface-2)}
+  .spStats .k{font-size:11px;color:var(--ink-3);text-transform:uppercase;letter-spacing:.5px}
+  .spStats .v{font-size:18px;font-weight:700;font-variant-numeric:tabular-nums}
+  .spStats .d{font-size:11.5px;color:var(--ink-3)}
 </style>
 <script>
 /* ================================================================
@@ -6291,6 +6324,55 @@ function pfTotals() {
   const mh = sum(DB.mh.filter(r => DB.projects.some(p => p.id === r.pid && INPORT(p))), r => r.mh);
   const lti = DB.inc.filter(i => i.type === 'LTI').length;
   return { P, C, pVal, cCeil, cPo, pSpent, cSpent, secured, spent, profit, mh, lti, value: pVal + cCeil, noCeil: C.filter(c => !c.ceiling).length };
+}
+/* ---------------- spend by month — ONE row builder shared by the portfolio and project dashboards.
+   Same inclusion rule as the cards above it (so the bars add up to "Total spent to date"):
+     project  → DB.cost, COST_OK (ERP Approved + Manpower + MISC Approved), dated on/before today
+     contract → ccost,  CC_OK, bucketed by its booked month (ccMonth)
+   Returns [{k:'YYYY-MM', src:'ERP'|'Manpower'|'MISC', cat, amt}]. Never reads a stored "spent" column. ---------------- */
+/* responsive SVG charts: a combo() chart is drawn in a fixed viewBox, so on a very wide (zoomed-out) page it would scale up
+   with it — fat bars, giant labels. Charts registered here are redrawn at the real pixel width of their box, on first paint
+   and on resize, so text and bars stay at true size and the extra width becomes more plot area. */
+const SPCH = {};
+function spChart(key, build, W0) { SPCH[key] = build; setTimeout(spFit, 60); return `<div class="spChart" data-sp="${key}">${build(W0)}</div>`; }
+function spFit() {
+  document.querySelectorAll('.spChart[data-sp]').forEach(el => {
+    const b = SPCH[el.dataset.sp]; if (!b) return; const w = Math.round(el.clientWidth); if (w < 240 || String(w) === el.dataset.w) return;
+    el.dataset.w = String(w); el.innerHTML = b(w);
+  });
+}
+{ let tm; window.addEventListener('resize', () => { clearTimeout(tm); tm = setTimeout(spFit, 150); }); }
+function spendRows(p) {
+  if (p.kind === 'Contract') return ccOf(p.id).filter(CC_OK).map(c => ({ k: ccMonth(c), src: c.src, cat: c.src === 'ERP' ? (c.cat || 'Others') : c.src, amt: c.amt || 0 }));
+  return DB.cost.filter(c => c.pid === p.id && c.date <= CFG.TODAY && COST_OK(c)).map(c => ({ k: ym(c.date), src: c.src, cat: c.src === 'ERP' ? (c.cat || 'Others') : c.src, amt: c.amt || 0 }));
+}
+const spFmt = (v, tip) => tip ? RM(v) : v >= 1e6 ? (v / 1e6).toFixed(1) + 'M' : v >= 1e3 ? (v / 1e3).toFixed(0) + 'k' : String(Math.round(v));
+/* month axis for a set of spend rows: first booked month → max(this month, last booked month) */
+function spendAxis(rows, extraFrom, extraTo) {
+  const ks = rows.map(r => r.k).filter(Boolean).sort(); const T = ym(CFG.TODAY);
+  const a = [ks[0], extraFrom].filter(Boolean).sort()[0], b = [ks[ks.length - 1] || T, T, extraTo].filter(Boolean).sort().pop();
+  return a ? months(a, b) : [];
+}
+function pfSpendCard() {
+  const t = pfTotals(), rows = [].concat(...t.P.map(spendRows), ...t.C.map(spendRows));
+  const all = spendAxis(rows);
+  if (!all.length) return card('Total spending by month', '<div class="empty">No approved cost booked yet.</div>', { fin: 1 });
+  const by = s => all.map(k => sum(rows.filter(r => r.k === k && r.src === s), r => r.amt));
+  const tot = all.map((_, i) => by('ERP')[i] + by('Manpower')[i] + by('MISC')[i]);
+  let run = 0; const cum = tot.map(v => run += v);
+  const cut = Math.max(0, all.length - 24), L = all.slice(cut);           /* show the latest 24 months; the cumulative line still carries everything before */
+  const sl = a => a.slice(cut), T = ym(CFG.TODAY), ti = L.indexOf(T);
+  const cur = ti >= 0 ? tot[cut + ti] : 0, last3 = tot.slice(Math.max(0, all.indexOf(T) - 2), all.indexOf(T) + 1), peak = tot.indexOf(Math.max(...tot));
+  const stat = (k, v, d) => `<div class="c"><div class="k">${k}</div><div class="v">${v}</div><div class="d">${d}</div></div>`;
+  return card('Total spending by month — projects + contracts', `<div class="spStats">
+      ${stat('This month', RMc(cur), ymLabel(T))}
+      ${stat('3-month average', RMc(last3.length ? sum(last3, v => v) / last3.length : 0), 'approved cost per month')}
+      ${stat('Peak month', RMc(tot[peak]), ymLabel(all[peak]))}
+      ${stat('Cumulative', RMc(run), `ties to Total spent to date ${RMc(t.spent)}`)}</div>`
+    + legend([{ n: 'ERP (approved)', c: 'var(--c1)' }, { n: 'Manpower', c: 'var(--c3)' }, { n: 'MISC (approved)', c: 'var(--c4)' }, { n: 'Cumulative (right axis)', c: 'var(--bad)', line: 1 }])
+    + spChart('pf', W => combo({ labels: L.map(ymLabel), stacked: true, bars: [{ n: 'ERP', c: 'var(--c1)', v: sl(by('ERP')) }, { n: 'Manpower', c: 'var(--c3)', v: sl(by('Manpower')) }, { n: 'MISC', c: 'var(--c4)', v: sl(by('MISC')) }],
+      lines: [{ n: 'Cumulative spend', c: 'var(--bad)', v: sl(cum).map((v, i) => L[i] <= T ? v : null) }], rightLines: true, fmtL: spFmt, h: 250, W, todayIdx: ti >= 0 ? ti : null }), 1000),
+    { fin: 1, note: `${t.P.length} project(s) + ${t.C.length} contract(s)`, src: 'ERP Approved + Manpower + MISC Approved, by booking month · same rule as <code>computeMetrics()</code> / contract cost ledger' });
 }
 function pfTopCards() {
   const t = pfTotals();
@@ -6442,7 +6524,7 @@ const __dash = ROUTES.dashboard;
 ROUTES.dashboard = () => {
   const h = __dash();
   const bar = !canSee('commercial') ? '' : `<div class="pfBar"><button class="btn sm" onclick="pfPrintOpen()">⎙ Print portfolio report</button><span class="small muted">prints both the project and the contract portfolio — for the CEO pack</span></div>`;
-  return h.replace(/(<div class="tabbox">)/, pfTopCards() + bar + '$1');
+  return h.replace(/(<div class="tabbox">)/, pfTopCards() + pfSpendCard() + bar + '$1');
 };
 /* ---------------- printed report ---------------- */
 S.pfRep = { period: 'Monthly', by: '', note: '' };
@@ -6472,6 +6554,7 @@ function pfPrint() {
   const html = `${head(1)}
     ${f.note ? `<div class="cmt"><b>CPO commentary</b><br>${esc(f.note).replace(/\n/g, '<br>')}</div>` : ''}
     ${pfTopCards()}
+    ${pfSpendCard()}
     <div class="prSec">Section 1 · Project portfolio — ${t.P.length} active / in review, ${PRJ().filter(p => p.status === 'completed').length} completed</div>
     <div id="prPrj">${prj}</div>
     <div class="pgbreak"></div>
@@ -7442,7 +7525,13 @@ rulesView = function () {
 .rdy .r.wa{border-color:var(--warn)}
 .rdy .r .w2{font-size:10.5px;color:var(--ink-2);margin-top:3px}
 .pdG{display:grid;gap:14px}
-@media(min-width:980px){.pdG.g2{grid-template-columns:1fr 1fr}.pdG.g3{grid-template-columns:1fr 1fr 1fr}.pdG.g21{grid-template-columns:2fr 1fr}}
+.spB{display:grid;gap:7px}
+.spB .r{display:grid;grid-template-columns:minmax(90px,170px) minmax(0,1fr) 112px;gap:10px;align-items:center;font-size:12px}
+.spB .n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.spB .tr{height:12px;background:var(--line-2);border-radius:4px;overflow:hidden}
+.spB .tr i{display:block;height:100%;border-radius:4px}
+.spB .vv{font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--ink-2);text-align:right}
+@media(min-width:980px){.pdG.g2{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.pdG.g3{grid-template-columns:repeat(3,minmax(0,1fr))}.pdG.g21{grid-template-columns:minmax(0,2fr) minmax(0,1fr)}}
 .pdT td,.pdT th{font-size:12px}
 .pdT .lab{color:var(--ink-2)}
 .mini{display:flex;align-items:center;gap:7px}
@@ -7624,6 +7713,35 @@ function pdCost(p, R) {
     ${m.unlinked ? `<div class="note-box mt">${m.unlinked} cost line(s) are not tagged to a milestone — they count in Spent but not against any milestone.</div>` : ''}`,
     { fin: 1, src: '<code>computeMetrics()</code> — the single cost path: ERP Approved + Manpower + MISC' });
 }
+/* ---------- spend by month vs plan, and by category — INTERNAL view only (cost never leaves in the external view) ---------- */
+/* own bar-list markup: k_exec.js's .hbar class is redefined (flex, 9px) by y_dash2.js, so reusing hbars() here would collapse the rows */
+function spBars(items) {
+  const mx = Math.max(1, ...items.map(i => i.v)), tot = sum(items, i => i.v) || 1;
+  return `<div class="spB">${items.map(i => `<div class="r"><span class="n" title="${esc(i.n)}">${esc(i.n)}</span><div class="tr"><i style="width:${i.v / mx * 100}%;background:${i.c}" data-tip="<b>${esc(i.n)}</b>${esc(RM(i.v))}"></i></div><span class="vv">${RMc(i.v)} · ${pct(i.v / tot * 100, 0)}</span></div>`).join('')}</div>`;
+}
+function pdSpend(p, R) {
+  const rows = spendRows(p), T = ym(CFG.TODAY), plan = typeof monthlyPlan === 'function' ? monthlyPlan(p) : {}, hasPlan = Object.keys(plan).length > 0;
+  const pk = Object.keys(plan).sort();
+  const ks = spendAxis(rows, pk[0], pk[pk.length - 1]);
+  if (!ks.length) return `<div class="pdG g2">${card('Spend by month vs plan', '<div class="empty">No approved cost booked yet.</div>', { fin: 1 })}${card('Spending by category', '<div class="empty">No approved cost booked yet.</div>', { fin: 1, np: true })}</div>`;
+  const act = ks.map(k => sum(rows.filter(r => r.k === k), r => r.amt)), pl = ks.map(k => plan[k] || 0);
+  let a = 0, b = 0; const cumA = act.map((v, i) => { a += v; return ks[i] <= T ? a : null; }), cumP = pl.map(v => b += v);
+  const ti = ks.indexOf(T), toDate = sum(ks.map((k, i) => k <= T ? pl[i] : 0), v => v), spent = sum(act, v => v);
+  const var_ = hasPlan ? spent - toDate : null;
+  const chart = card('Spend by month vs plan', `<div class="small muted" style="margin-bottom:6px">${hasPlan
+      ? `Plan to date <b>${RMc(toDate)}</b> · actual <b>${RMc(spent)}</b> · <b class="${var_ > 0 ? 'bad' : 'good'}">${var_ > 0 ? 'over plan by ' : 'under plan by '}${RMc(Math.abs(var_))}</b>`
+      : 'No baseline phasing yet — lock the baseline (or phase the milestone budgets) and the plan appears here.'}</div>`
+    + legend([{ n: 'Actual (approved)', c: 'var(--brand-2)' }, ...(hasPlan ? [{ n: 'Plan (baseline)', c: 'var(--c6)' }] : []), { n: 'Cumulative actual (right)', c: 'var(--bad)', line: 1 }, ...(hasPlan ? [{ n: 'Cumulative plan (right)', c: 'var(--c1)', line: 1 }] : [])])
+    + spChart('pd' + p.id, W => combo({ labels: ks.map(ymLabel), bars: [...(hasPlan ? [{ n: 'Plan', c: 'var(--c6)', v: pl }] : []), { n: 'Actual', c: 'var(--brand-2)', v: act }],
+      lines: [{ n: 'Cumulative actual', c: 'var(--bad)', v: cumA }, ...(hasPlan ? [{ n: 'Cumulative plan', c: 'var(--c1)', dash: 1, v: cumP }] : [])], rightLines: true, fmtL: spFmt, h: 250, W, todayIdx: ti }), 640),
+    { fin: 1, src: 'actual = ERP Approved + Manpower + MISC Approved by booking month · plan = locked baseline phasing (<code>monthlyPlan()</code>)' });
+  const cats = {}; rows.forEach(r => { cats[r.cat] = (cats[r.cat] || 0) + r.amt; });
+  const all = Object.keys(cats).filter(k => cats[k] > 0).sort((x, y) => cats[y] - cats[x]).map(k => ({ n: k, v: cats[k], c: k === 'Manpower' ? 'var(--c3)' : k === 'MISC' ? 'var(--c4)' : 'var(--c1)' }));
+  /* a long ERP category list (free-text categories from the ERP export) is capped: top 8 shown, the tail rolled into one bar so the card stays readable and still adds up */
+  const items = all.length > 9 ? all.slice(0, 8).concat([{ n: `Other (${all.length - 8} categories)`, v: sum(all.slice(8), i => i.v), c: 'var(--c6)' }]) : all;
+  const catCard = card('Spending by category', `<div class="small muted" style="margin-bottom:8px">Total approved <b>${RM(spent)}</b> · ERP categories in blue, manpower green, MISC amber</div>` + spBars(items), { fin: 1, src: 'ERP line category · Manpower · MISC — approved cost only; ERP lines with no category fall under Others' });
+  return `<div class="pdG g2">${chart}${catCard}</div>`;
+}
 function pdComm(p, R) {
   const V = DB.vo.filter(v => v.pid === p.id), C = DB.claims.filter(c => c.pid === p.id);
   const cSt = k => C.filter(c => c.st === k);
@@ -7687,7 +7805,7 @@ ROUTES.pdash = (id) => {
     + sec(1, 'Gate position and readiness', 1) + pdGates(p, R)
     + sec(2, 'Progress') + `<div class="pdG g2">${pdCurve(p)}${pdLook(p, R)}</div>`
     + sec(3, 'Milestones') + pdMs(p, R)
-    + sec(4, 'Cost position', 1) + pdCost(p, R)
+    + sec(4, 'Cost position', 1) + pdCost(p, R) + `<div class="mt">${pdSpend(p, R)}</div>`
     + sec(5, 'Commercial position', 1) + pdComm(p, R)
     + sec(6, 'Safety') + pdHse(p)
     + sec(7, 'Quality and documents') + pdQual(p, R)
@@ -10026,6 +10144,16 @@ function protoRoute(kind, h) {
   return protoDetailHtml(p, h[1], h[2]);
 }
 
+/* toggles a collapsible sidebar group in place (no re-render, so scroll/focus are kept) */
+function navToggle(k) {
+  const h = document.querySelector('.nav .cg[data-cg="' + k + '"]'), b = document.getElementById('cg-' + k);
+  if (!h || !b) return;
+  const open = b.classList.contains('shut');
+  b.classList.toggle('shut', !open); h.classList.toggle('open', open); h.setAttribute('aria-expanded', String(open));
+  const bd = h.querySelector('.cnt'); if (bd) bd.style.display = open ? 'none' : '';
+  try { const v = JSON.parse(localStorage.getItem('lenog.nav.open') || '{}'); v[k] = open; localStorage.setItem('lenog.nav.open', JSON.stringify(v)); } catch (e) { /* storage unavailable: toggle still works for this render */ }
+}
+
 /* ---------- 1. renderNav — full replacement of the sidebar SHAPE, but still re-runs every
    side effect the chain it supersedes depended on. Assigned as an expression
    (renderNav = function(){...}), NOT a `function renderNav(){}` declaration — a declaration
@@ -10072,16 +10200,28 @@ renderNav = function () {
     return `<a href="#/pdash" class="${hereKey === 'pdash' ? 'on' : ''}"><span class="ic">${(MOD.pdash && MOD.pdash.ic) || '◍'}</span>Dashboard Only${n ? `<span class="cnt ${hot ? 'hot' : ''}">${n}</span>` : ''}</a>`;
   })();
 
+  /* Collapsible sidebar groups (Other LENOG Tools, Setup). Default collapsed; the choice is a
+     per-browser convenience (localStorage, always try/catch). A group that holds the page being
+     viewed is forced open for that render so the active link is never hidden. The body is a
+     wrapper div so the Procurement filter below still finds the links under each header. */
+  const cgGet = k => { try { const v = JSON.parse(localStorage.getItem('lenog.nav.open') || '{}'); return !!v[k]; } catch (e) { return false; } };
+  const cgHtml = (k, label, cls, hasActive, cnt, hot, body) => {
+    const open = hasActive || cgGet(k);
+    const badge = (!open && cnt) ? `<span class="cnt ${hot ? 'hot' : ''}">${cnt}</span>` : '';
+    return `<div class="grp cg ${cls} ${open ? 'open' : ''}" role="button" tabindex="0" aria-expanded="${open}" aria-controls="cg-${k}" data-cg="${k}" onclick="navToggle('${k}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();navToggle('${k}')}"><span>${label}</span><span class="cgr">${badge}<span class="chev" aria-hidden="true">\u203A</span></span></div>` +
+      `<div class="cgbody ${open ? '' : 'shut'}" id="cg-${k}">${body}</div>`;
+  };
+
   const navEl = $('#nav'); if (!navEl) return;
   navEl.innerHTML =
     `<div class="grp">Overview</div>` + ov.map(itemHtml).join('') +
     `<div class="grp">Initiate</div>` + ini.map(itemHtml).join('') +
     `<div class="grp">Workspace</div>` + grp('project') + grp('contract') + dashHtml +
-    `<div class="grp toolgrp">Other LENOG Tools</div>` + (typeof DB !== 'undefined' && DB.tools ? DB.tools.map(t => {
+    cgHtml('tools', 'Other LENOG Tools', 'toolgrp', false, 0, false, (typeof DB !== 'undefined' && DB.tools ? DB.tools.map(t => {
       const openAttr = t.url ? ` target="_blank" rel="noopener"` : ` onclick="toolOpen('${t.k}')"`;
       return `<a class="tool${t.url ? '' : ' off'}" href="${t.url || 'javascript:void(0)'}"${openAttr}><span class="ic">${t.ic}</span>${esc(t.t)}<span class="ext">${t.url ? '↗' : 'set link'}</span></a>`;
-    }).join('') : '') +
-    `<div class="grp">Setup</div>` + su.map(itemHtml).join('');
+    }).join('') : '')) +
+    cgHtml('setup', 'Setup', '', su.some(([k]) => k === hereKey), su.reduce((n, [k]) => n + (k === 'actions' ? mine.length : mine.filter(a => a.mod === k).length), 0), su.some(([k]) => mine.some(a => a.mod === k && a.sev === 'bad')), su.map(itemHtml).join(''));
 
   /* Procurement's role scope is METC sourcing only (af_proc.js ROUTES[key] wrap enforces this
      already, so this is belt-and-braces visibility, not the actual access control) — strips
@@ -10106,7 +10246,7 @@ renderNav = function () {
     });
     [...navEl.querySelectorAll('.grp')].forEach(g => {
       let n = g.nextElementSibling, has = false;
-      while (n && !n.classList.contains('grp')) { if (n.tagName === 'A') { has = true; break; } n = n.nextElementSibling; }
+      while (n && !n.classList.contains('grp')) { if (n.tagName === 'A' || (n.querySelector && n.querySelector('a'))) { has = true; break; } n = n.nextElementSibling; }
       if (!has) g.remove();
     });
   }
