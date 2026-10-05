@@ -396,7 +396,10 @@ table.t tfoot td{font-weight:650;background:var(--surface-2)}
       <div class="ctx"><b id="pgTitle">Portfolio Dashboard</b></div>
       <div class="sp"></div>
       <span class="demo" id="dataBadge"><span id="dataKind"></span>as of <span id="asof"></span></span>
-      <label class="fld" for="projSel"><span id="projLbl">Project</span> <select id="projSel"></select></label>
+      <!-- Top "Project / Contract" filter removed from view (CPO request 2026-10-05). The element stays in the
+           DOM, hidden: refreshProjSel(), pfFill(), c_views.js and e_boot.js all read/write #projSel, and deleting
+           it would throw on every route. Records are picked from the Projects / Contracts tabs instead. -->
+      <label class="fld" for="projSel" hidden style="display:none" aria-hidden="true"><span id="projLbl">Project</span> <select id="projSel" tabindex="-1"></select></label>
       <label class="fld" for="roleSel">View as <select id="roleSel"></select></label>
     </header>
     <main class="content" id="view"></main>
@@ -421,7 +424,7 @@ const CFG = {
      overdue alerts, update cadence, the S-curve as-of point, document ageing,
      the LAP week and every watch list — so it must be the real date, in Labuan
      time, not the machine's UTC date and not a frozen prototype constant. */
-  BUILD: '2026-10-03e',      /* shown in Setup and on the as-of badge — check this after a republish */
+  BUILD: '2026-10-05a',      /* shown in Setup and on the as-of badge — check this after a republish */
   TODAY: (() => {
     try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur' }).format(new Date()); }
     catch (e) { return new Date(Date.now() + 288e5).toISOString().slice(0, 10); }   /* UTC+8, no DST in Malaysia */
@@ -1493,7 +1496,12 @@ function blTabWbs(p, ed, S2) {
   const cell = (m, k, type, cls = '') => ed ? `<td class="ed"><input class="ti ${cls} ${(k === 's' || k === 'e') && !inW(m) ? 'bad' : ''}" id="bl_${m.id}_${k}" type="${type}" value="${esc(m[k])}" ${type === 'number' ? 'min="0" step="any"' : ''} data-ms="${m.id}" data-k="${k}" onchange="blSet(this)"></td>` : `<td class="${type === 'number' ? 'n' : ''}">${k === 's' || k === 'e' ? fmtD(m[k]) : k === 'w' ? pct(m.w) : k === 'value' ? RM(m.value) : esc(m[k])}</td>`;
   return `<div class="small muted" style="margin-bottom:10px">Project window <b>${fmtD(p.start)} → ${fmtD(p.end)}</b>. Weight = share of the <b>work</b> (drives progress &amp; SPI). Claims are registered in tab 2 from the LOA / PO payment schedule (drives cash-in).</div>
   <div class="tw"><table class="t"><thead><tr><th style="width:62px">WBS</th><th>Milestone</th><th style="width:140px">Start</th><th style="width:140px">Finish</th><th class="n" style="width:90px">Weight %</th><th class="n" style="width:140px">Claims linked</th><th style="width:${ed ? 150 : 10}px"></th></tr></thead><tbody>
-  ${ph.map(x => { const xs = ms.filter(m => m.wbs.split('.')[0] === x.code); return `<tr class="phrow"><td class="mono">${x.code}</td><td colspan="3">${ed ? `<input class="ti" id="blph_${x.code}" value="${esc(x.name)}" data-ph="${x.code}" onchange="blSetPh(this)" aria-label="Phase name">` : esc(x.name)}</td><td class="n">${pct(sum(xs, m => m.w))}</td><td class="n">${RM(sum(xs, msClaim))}</td><td>${ed ? `<button class="btn sm" onclick="blOp('addMs','${x.code}')">+ Milestone</button><button class="xbtn" title="Delete phase" onclick="blOp('delPh','${x.code}')">×</button>` : ''}</td></tr>` +
+  ${ph.map(x => { const xs = ms.filter(m => m.wbs.split('.')[0] === x.code);
+    /* Start / Finish / Weight on a phase row are ROLL-UPS of its milestones (earliest start, latest
+       finish, Σ weight) — shown so the parent line reads like a P6 summary bar, never typed: a
+       second typed figure here could disagree with the milestones that the 100 % check and SPI read. */
+    const ps = xs.reduce((a, m) => m.s && (!a || m.s < a) ? m.s : a, ''), pe = xs.reduce((a, m) => m.e && (!a || m.e > a) ? m.e : a, '');
+    return `<tr class="phrow"><td class="mono">${x.code}</td><td>${ed ? `<input class="ti" id="blph_${x.code}" value="${esc(x.name)}" data-ph="${x.code}" onchange="blSetPh(this)" aria-label="Phase name">` : esc(x.name)}</td><td title="Earliest start of its milestones — edit the milestones, not this row" style="color:var(--ink-2)">${ps ? fmtD(ps) : '<span class="muted">—</span>'}</td><td title="Latest finish of its milestones — edit the milestones, not this row" style="color:var(--ink-2)">${pe ? fmtD(pe) : '<span class="muted">—</span>'}</td><td class="n">${pct(sum(xs, m => m.w))}</td><td class="n">${RM(sum(xs, msClaim))}</td><td>${ed ? `<button class="btn sm" onclick="blOp('addMs','${x.code}')">+ Milestone</button><button class="xbtn" title="Delete phase" onclick="blOp('delPh','${x.code}')">×</button>` : ''}</td></tr>` +
     xs.map(m => `<tr><td class="mono">${m.wbs}</td>${cell(m, 'name', 'text')}${cell(m, 's', 'date')}${cell(m, 'e', 'date')}${cell(m, 'w', 'number', 'num')}<td class="n">${msClaim(m) ? RM(msClaim(m)) : '<span class="muted">—</span>'}</td><td>${ed ? `<button class="xbtn" title="Delete milestone" onclick="blOp('delMs',${m.id})">×</button>` : ''}</td></tr>`).join(''); }).join('')}
   </tbody><tfoot><tr><td></td><td>${ed ? `<button class="btn sm" onclick="blOp('addPh')">+ WBS phase</button>` : 'Total'}</td><td></td><td></td><td class="n"><span class="b ${Math.abs(S2.W - 100) < .05 ? 'good' : 'bad'}">${pct(S2.W)}</span></td><td class="n"><span class="b ${Math.abs(S2.claim - S2.V) < 1 ? 'good' : 'bad'}">${RM(S2.claim)}</span><div class="small muted">of ${RM(S2.V)}</div></td><td></td></tr></tfoot></table></div>`;
 }
@@ -1791,7 +1799,12 @@ function wfDo(k, pid, key) {
 /* ---------- shared project context & section bar ---------- */
 const actOf = pid => DB.act.filter(a => a.pid === pid).sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true }));
 const loadOf = (pid, kind) => DB.load.filter(l => l.pid === pid && l.kind === kind);
-const metcOf = pid => DB.metc.filter(x => x.pid === pid);
+/* metcAllOf = every METC row for this project, archived included — used for import matching
+   (so an archived item is found and revived rather than duplicated). metcOf = the active list —
+   used everywhere else (display, KPIs, readiness, late checks, exports) so an archived item is
+   excluded from all of it, same as if it had been deleted, while the row itself is kept. */
+const metcAllOf = pid => DB.metc.filter(x => x.pid === pid);
+const metcOf = pid => metcAllOf(pid).filter(x => !x.arc);
 const crewOf = pid => DB.crew.filter(x => x.pid === pid);
 const mdrlOf = pid => DB.mdrl.filter(x => x.pid === pid).sort((a, b) => (a.ord ?? 0) - (b.ord ?? 0) || String(a.no).localeCompare(String(b.no), undefined, { numeric: true }));
 const risksOf = pid => DB.risk2.filter(x => x.pid === pid).sort((a, b) => a.no.localeCompare(b.no, undefined, { numeric: true }));
@@ -1887,17 +1900,29 @@ function ldAdd(pid, kind) { const v = $(kind === 'mp' ? '#ldNewMp' : '#ldNewEq')
 function ldDel(pid, kind, id) { const l = DB.load.find(x => x.id === id); if (!l) return; DB.load = DB.load.filter(x => x !== l); hist(pid, `Loading: ${l.name} removed`); persist(); planRender(); }
 
 /* ---------- P6 (.xer) schedule import — Project Control ----------
-   P6 WBS depth varies per project and the Hub schedule is fixed at L4/L5/L6
-   under a chosen (existing, locked) L3 milestone. Mapping, confirmed with CPO:
-     - user picks the P6 WBS node that corresponds to that L3 milestone (the "anchor")
-     - anchor's children -> L4, their children -> L5, task leaves one level below -> L6
-     - anything deeper than L6 is folded into the L6 activity's name (nothing dropped,
-       just no row of its own) rather than blocked or guessed at a different level
-     - MH / role / predecessor import blank when the file has no TASKRSRC / TASKPRED
-       loading (common for a logic-only export) — filled in manually afterward
-     - Wt% on the new L4 rows is duration-proportional, forced to sum to 100%
-   Import only runs into a milestone that currently has zero L4 activities, so an
-   existing hand-built schedule under another milestone is never touched or reweighted. */
+   Reworked 2026-10-05 (CPO decision: "map P6 nodes to baseline milestones").
+   Why: the baseline L3 milestones are the contract / payment slices (e.g. 6 for an EPCC award),
+   while a P6 programme has its own WBS (Milestone, PMP, Procurement, Pre-Construction,
+   Construction, T&C, Closeout…). The old import forced the WHOLE P6 tree under ONE empty
+   milestone, so nothing lined up, dates fell outside that milestone's window, and short WBS
+   codes collided. Now:
+     - the user picks the "scope" P6 WBS node (auto-selected: the first node with more than one
+       tasked child) — its tasked CHILDREN are the mapping units
+     - each unit is mapped to ONE baseline milestone that has no L4 activities yet (several units
+       may share a milestone; a unit may also be left out)
+     - inside a unit: its children -> L4, their children -> L5, task leaves one level below -> L6;
+       anything deeper is folded into the L6 activity's name (nothing dropped, just no row of its
+       own). Tasks sitting directly on a unit become L4 activities.
+     - the baseline is NEVER edited: P6 supplies activities, dates, durations; the preview shows
+       the P6 span against each baseline window so a mismatch is visible before Apply, and the
+       Checks panel flags it afterwards. Revising the baseline is a baseline decision, not an
+       import side effect.
+     - MH / role / predecessor import blank when the file has no TASKRSRC / TASKPRED loading
+     - Wt% on the new L4 rows is duration-proportional and forced to total 100 PER MILESTONE
+     - dates: P6 planned (target) dates; if every task shares one identical target start/finish
+       (an unscheduled export) the calculated Early dates are used instead, and the user is told.
+   Import only runs into milestones that currently have zero L4 activities, so an existing
+   hand-built schedule under another milestone is never touched or reweighted. */
 function xerParse(text) {
   const T = {}; let tbl = null, hdr = [];
   String(text).replace(/\r/g, '').split('\n').forEach(ln => {
@@ -1914,8 +1939,21 @@ let P6 = null;
 function p6EmptyMs(pid) { return blMs(pid).filter(m => !DB.act.some(a => a.lvl === 4 && a.ms === m.id)); }
 function p6Open(pid) {
   if (!canEdit(['Project Control'])) return toast('Blocked: Project Control maintains the schedule');
-  P6 = { pid, file: '', err: '', T: null, projId: '', msId: '', anchor: '' };
+  P6 = { pid, file: '', err: '', T: null, projId: '', anchor: '', map: {} };
   p6Render();
+}
+/* default scope node: first tasked root, descended while it has no tasks of its own and exactly
+   one tasked child — lands on the node whose children are the real top-level work packages */
+function p6DefaultAnchor() {
+  if (!P6.T || !P6.projId) return '';
+  const tree = p6WbsTree(P6.T, P6.projId);
+  let node = tree.roots.find(r => tree.hasTasks[r.wbs_id]); if (!node) return '';
+  for (let i = 0; i < 8; i++) {
+    const kids = (tree.kids[node.wbs_id] || []).filter(k => tree.hasTasks[k.wbs_id]);
+    if ((tree.tasksByWbs[node.wbs_id] || []).length || kids.length !== 1) break;
+    node = kids[0];
+  }
+  return node.wbs_id;
 }
 function p6Read(file) {
   if (!file) return;
@@ -1923,15 +1961,16 @@ function p6Read(file) {
   rd.onload = e => {
     let T; try { T = xerParse(e.target.result); } catch (x) { T = null; }
     if (!T || !(T.PROJWBS || []).length || !(T.TASK || []).length) { P6.T = null; P6.err = 'Could not find PROJWBS / TASK data in this file — is it a P6 .xer export?'; return p6Render(); }
-    P6.file = file.name; P6.T = T; P6.err = ''; P6.anchor = ''; P6.msId = P6.msId || '';
+    P6.file = file.name; P6.T = T; P6.err = ''; P6.map = {};
     const projs = T.PROJECT || []; P6.projId = projs.length === 1 ? projs[0].proj_id : '';
+    P6.anchor = p6DefaultAnchor();
     p6Render();
   };
   rd.readAsText(file);
 }
-function p6SetProj(v) { P6.projId = v; P6.anchor = ''; p6Render(); }
-function p6SetMs(v) { P6.msId = v; p6Render(); }
-function p6SetAnchor(v) { P6.anchor = v; p6Render(); }
+function p6SetProj(v) { P6.projId = v; P6.map = {}; P6.anchor = v ? p6DefaultAnchor() : ''; p6Render(); }
+function p6SetAnchor(v) { P6.anchor = v; P6.map = {}; p6Render(); }
+function p6SetMap(unitId, msId) { if (msId) P6.map[unitId] = msId; else delete P6.map[unitId]; p6Render(); }
 function p6WbsTree(T, projId) {
   const wbs = (T.PROJWBS || []).filter(w => !projId || w.proj_id === projId);
   const byId = {}; wbs.forEach(w => byId[w.wbs_id] = w);
@@ -1944,25 +1983,41 @@ function p6WbsTree(T, projId) {
   const roots = wbs.filter(w => !byId[w.parent_wbs_id]);
   return { byId, kids, tasksByWbs, hasTasks, roots };
 }
+/* the mapping units = tasked children of the scope node */
+function p6Units() {
+  if (!P6.T || !P6.anchor) return [];
+  const tree = p6WbsTree(P6.T, P6.projId);
+  return (tree.kids[P6.anchor] || []).filter(k => tree.hasTasks[k.wbs_id]);
+}
 function p6Build() {
-  const T = P6.T, ms = DB.ms.find(m => m.id === +P6.msId);
-  if (!T || !ms || !P6.anchor) return null;
-  const tree = p6WbsTree(T, P6.projId);
+  const T = P6.T; if (!T || !P6.anchor) return null;
+  const tree = p6WbsTree(T, P6.projId), warn = [];
+  const allTasks = (T.TASK || []).filter(t => !P6.projId || t.proj_id === P6.projId);
+  /* date source: planned (target) dates, unless the file has none that differ */
+  const uniq = k => new Set(allTasks.map(t => xerDate(t[k])).filter(Boolean)).size;
+  let mode = 'target';
+  if (allTasks.length > 3 && uniq('target_start_date') <= 1 && uniq('target_end_date') <= 1) {
+    if (uniq('early_start_date') > 1) { mode = 'early'; warn.push('Every activity in this file carries the same planned (target) start and finish — the calculated Early Start / Finish were used instead.'); }
+    else warn.push(`Every activity in this file has the same start and finish (${fmtD(xerDate(allTasks[0].target_start_date))} – ${fmtD(xerDate(allTasks[0].target_end_date))}) — it looks unscheduled. Re-export from P6 after scheduling (F9) and import again, otherwise every bar stacks on one date.`);
+  }
+  const dS = t => xerDate(mode === 'early' ? (t.early_start_date || t.target_start_date) : t.target_start_date);
+  const dE = t => xerDate(mode === 'early' ? (t.early_end_date || t.target_end_date) : t.target_end_date);
   const taskById = {}; (T.TASK || []).forEach(t => taskById[t.task_id] = t);
   const predMap = {}; (T.TASKPRED || []).forEach(tp => { const t = taskById[tp.task_id], pr = taskById[tp.pred_task_id]; if (t && pr) (predMap[t.task_id] = predMap[t.task_id] || []).push(`${pr.task_code} ${PR_ABBR[tp.pred_type] || ''}`.trim()); });
   const rsrcMap = {}; (T.TASKRSRC || []).forEach(tr => { const mh = +tr.target_qty || 0; rsrcMap[tr.task_id] = rsrcMap[tr.task_id] || { mh: 0, rsrc: tr.rsrc_id }; rsrcMap[tr.task_id].mh += mh; });
   const rsrcById = {}; (T.RSRC || []).forEach(r => rsrcById[r.rsrc_id] = r.rsrc_name || r.rsrc_short_name || '');
-  let n = 0, unmatchedRsrc = 0; const keyOf = () => 'r' + (++n), rows = [];
+  let n = 0, unmatchedRsrc = 0, cur = null; const keyOf = () => 'r' + (++n), rows = [];
+  const byCode = (a, b) => a.task_code.localeCompare(b.task_code, undefined, { numeric: true });
   function emitTask(t, lvl, parentKey, prefix) {
     const r = rsrcMap[t.task_id]; let rl = '';
     if (r && r.rsrc) { const rn = rsrcById[r.rsrc] || ''; const m = rn ? normIn(rn, PRJ_ROLES) : ''; if (m && !m.startsWith('?')) rl = m; else if (rn) unmatchedRsrc++; }
-    const s = xerDate(t.target_start_date), e = xerDate(t.target_end_date);
+    const s = dS(t), e = dE(t);
     rows.push({ key: keyOf(), parentKey, lvl, code: t.task_code, name: prefix ? `${prefix} – ${t.task_name}` : t.task_name, folder: false,
-      s: s || ms.s, e: e || s || ms.e, mh: r ? Math.round(r.mh) : 0, role: rl, predCodes: predMap[t.task_id] || [], durHr: +t.target_drtn_hr_cnt || null });
+      s: s || cur.s, e: e || s || cur.e, mh: r ? Math.round(r.mh) : 0, role: rl, predCodes: predMap[t.task_id] || [], durHr: +t.target_drtn_hr_cnt || null });
   }
   function walk(wbsId, relDepth, parentKey, chain) {
     const node = tree.byId[wbsId]; if (!node || !tree.hasTasks[wbsId]) return;
-    const own = (tree.tasksByWbs[wbsId] || []).slice().sort((a, b) => a.task_code.localeCompare(b.task_code, undefined, { numeric: true }));
+    const own = (tree.tasksByWbs[wbsId] || []).slice().sort(byCode);
     const kids = (tree.kids[wbsId] || []).filter(k => tree.hasTasks[k.wbs_id]);
     if (relDepth <= 2) {
       const lvl = 3 + relDepth, key = keyOf();
@@ -1975,24 +2030,51 @@ function p6Build() {
       kids.forEach(k => walk(k.wbs_id, relDepth + 1, parentKey, myChain));
     }
   }
-  (tree.kids[P6.anchor] || []).filter(k => tree.hasTasks[k.wbs_id]).forEach(k => walk(k.wbs_id, 1, null, []));
+  const allUnits = p6Units(), unmapped = [];
+  allUnits.forEach(u => {
+    const m = DB.ms.find(x => x.id === +P6.map[u.wbs_id]);
+    if (!m) { unmapped.push(u); return; }
+    cur = m; const from = rows.length;
+    (tree.tasksByWbs[u.wbs_id] || []).slice().sort(byCode).forEach(t => emitTask(t, 4, null, ''));
+    (tree.kids[u.wbs_id] || []).filter(k => tree.hasTasks[k.wbs_id]).forEach(k => walk(k.wbs_id, 1, null, []));
+    rows.slice(from).filter(r => !r.parentKey).forEach(r => { r.msId = m.id; r.unit = u.wbs_name; });
+  });
+  /* P6 WBS short codes are only unique within their parent ('1' under every node), so two
+     imported rows can share a code. When any folder code repeats, number every folder row
+     hierarchically from its milestone (1.2 -> 1.2.1 -> 1.2.1.1) so each is unique. */
+  const msWbs = r => (DB.ms.find(m => m.id === r.msId) || {}).wbs || '';
+  const folders = rows.filter(r => r.folder);
+  if (new Set(folders.map(r => r.code)).size < folders.length) {
+    const cnt = {}, byKey = {}; rows.forEach(r => byKey[r.key] = r);
+    folders.forEach(r => { const par = r.parentKey ? byKey[r.parentKey] : null, base = par ? par.code : msWbs(r), k = (par ? par.key : 'ms' + r.msId); cnt[k] = (cnt[k] || 0) + 1; r.code = `${base}.${cnt[k]}`; });
+  }
   const childrenOf = k => rows.filter(r => r.parentKey === k);
-  function span(r) { if (!r.folder) return; const cs = childrenOf(r.key); cs.forEach(span); const withDates = cs.filter(x => x.s); if (withDates.length) { r.s = withDates.reduce((a, b) => a.s < b.s ? a : b).s; r.e = withDates.reduce((a, b) => a.e > b.e ? a : b).e; } else { r.s = ms.s; r.e = ms.e; } }
-  rows.filter(r => !r.parentKey).forEach(span);
-  const leaves = rows.filter(r => !r.folder), warn = [];
-  const outside = rows.filter(r => r.s && r.e && (r.s < ms.s || r.e > ms.e));
-  if (outside.length) warn.push(`${outside.length} row(s) fall outside the milestone window (${fmtD(ms.s)} – ${fmtD(ms.e)}) — the Checks panel will flag these after import.`);
-  const noMh = leaves.filter(r => !r.mh).length, noRole = leaves.filter(r => !r.role).length;
-  if (noMh) warn.push(`${noMh}/${leaves.length} activities have no planned MH — no resource loading (TASKRSRC) in this file. Enter manually.`);
-  if (noRole) warn.push(`${noRole}/${leaves.length} activities have no role${unmatchedRsrc ? ` (${unmatchedRsrc} had a P6 resource that didn't match a Hub role)` : ''} — assign manually.`);
-  if (!T.TASKPRED) warn.push('File has no TASKPRED table — predecessors import blank.');
-  else { const noPred = leaves.filter(r => !r.predCodes.length).length; if (noPred) warn.push(`${noPred}/${leaves.length} activities have no predecessor in the file.`); }
+  function span(r, m) { if (!r.folder) return; const cs = childrenOf(r.key); cs.forEach(c => span(c, m)); const withDates = cs.filter(x => x.s); if (withDates.length) { r.s = withDates.reduce((a, b) => a.s < b.s ? a : b).s; r.e = withDates.reduce((a, b) => a.e > b.e ? a : b).e; } else { r.s = m.s; r.e = m.e; } }
+  rows.filter(r => !r.parentKey).forEach(r => span(r, DB.ms.find(m => m.id === r.msId)));
+  const leaves = rows.filter(r => !r.folder);
   const leavesOf = r => r.folder ? childrenOf(r.key).flatMap(leavesOf) : [r];
   const L4 = rows.filter(r => r.lvl === 4);
   const durOf = r => { const hrs = leavesOf(r).reduce((a, x) => a + (x.durHr || 0), 0); return hrs || Math.max(1, days(r.s, r.e) + 1); };
-  const durs = L4.map(durOf), tot = durs.reduce((a, b) => a + b, 0) || 1;
-  let acc = 0; L4.forEach((r, i) => { r.w = i === L4.length - 1 ? Math.round((100 - acc) * 10) / 10 : Math.round(durs[i] / tot * 1000) / 10; acc += r.w; });
-  return { rows, warn };
+  const msIds = [...new Set(L4.map(r => r.msId))];
+  msIds.forEach(id => { const g = L4.filter(r => r.msId === id), durs = g.map(durOf), tot = durs.reduce((a, b) => a + b, 0) || 1; let acc = 0; g.forEach((r, i) => { r.w = i === g.length - 1 ? Math.round((100 - acc) * 10) / 10 : Math.round(durs[i] / tot * 1000) / 10; acc += r.w; }); });
+  /* per-milestone P6 span against the (locked) baseline window */
+  const summary = msIds.map(id => {
+    const m = DB.ms.find(x => x.id === id), top = L4.filter(r => r.msId === id), acts = top.flatMap(leavesOf);
+    const s = top.reduce((a, r) => !a || r.s < a ? r.s : a, ''), e = top.reduce((a, r) => !a || r.e > a ? r.e : a, '');
+    return { m, n: acts.length, s, e, units: [...new Set(top.map(r => r.unit))], inside: !!(s && e && s >= m.s && e <= m.e) };
+  }).sort((a, b) => a.m.wbs.localeCompare(b.m.wbs, undefined, { numeric: true }));
+  summary.filter(g => !g.inside).forEach(g => warn.push(`${g.m.wbs} ${g.m.name}: P6 runs ${fmtD(g.s)} – ${fmtD(g.e)}, baseline window is ${fmtD(g.m.s)} – ${fmtD(g.m.e)}. The baseline stays locked — the Checks panel will flag this; revise the baseline dates if P6 is the truth.`));
+  if (unmapped.length && rows.length) warn.push(`${unmapped.length} P6 node(s) left unmapped, not imported: ${unmapped.map(u => u.wbs_name).join('; ')}.`);
+  const direct = (tree.tasksByWbs[P6.anchor] || []).length;
+  if (direct) warn.push(`${direct} task(s) sit directly on the scope node itself (not inside any child node) and are not imported — pick a higher scope node if they matter.`);
+  const noMh = leaves.filter(r => !r.mh).length, noRole = leaves.filter(r => !r.role).length;
+  if (leaves.length) {
+    if (noMh) warn.push(`${noMh}/${leaves.length} activities have no planned MH — no resource loading (TASKRSRC) in this file. Enter manually.`);
+    if (noRole) warn.push(`${noRole}/${leaves.length} activities have no role${unmatchedRsrc ? ` (${unmatchedRsrc} had a P6 resource that didn't match a Hub role)` : ''} — assign manually.`);
+    if (!T.TASKPRED) warn.push('File has no TASKPRED table — predecessors import blank.');
+    else { const noPred = leaves.filter(r => !r.predCodes.length).length; if (noPred) warn.push(`${noPred}/${leaves.length} activities have no predecessor in the file.`); }
+  }
+  return { rows, warn, summary, unmapped, mode };
 }
 function p6ProjPickHtml(projs) {
   if (projs.length <= 1) return projs.length ? `<div class="small muted" style="margin-top:10px">Project in file: <b>${esc(projs[0].proj_short_name)}</b></div>` : '';
@@ -2002,54 +2084,62 @@ function p6AnchorHtml() {
   const tree = p6WbsTree(P6.T, P6.projId);
   const render = (node, depth) => { if (!tree.hasTasks[node.wbs_id]) return ''; const kids = tree.kids[node.wbs_id] || [], n = (tree.tasksByWbs[node.wbs_id] || []).length;
     return `<label class="small" style="display:flex;gap:6px;align-items:baseline;padding:3px 0 3px ${depth * 16}px"><input type="radio" name="p6anc" value="${node.wbs_id}" ${String(node.wbs_id) === String(P6.anchor) ? 'checked' : ''} onchange="p6SetAnchor('${node.wbs_id}')"><span>${esc(node.wbs_short_name)} ${esc(node.wbs_name)}</span>${n ? `<span class="muted">(${n} task${n > 1 ? 's' : ''} directly here)</span>` : ''}</label>` + kids.map(k => render(k, depth + 1)).join(''); };
-  return `<div style="margin-top:12px"><label class="small" style="font-weight:650">3. P6 WBS node to import under the chosen milestone</label>
-    <div class="small muted" style="margin:2px 0 6px">Its children become L4. Branches with no tasks anywhere below are hidden.</div>
-    <div style="max-height:220px;overflow:auto;border:1px solid var(--line-2);border-radius:8px;padding:8px">${tree.roots.map(r => render(r, 0)).join('') || '<div class="empty">No tasked WBS nodes found for this project.</div>'}</div></div>`;
+  return `<div style="margin-top:12px"><label class="small" style="font-weight:650">2. Scope — the P6 WBS node whose children you will map to milestones</label>
+    <div class="small muted" style="margin:2px 0 6px">Pre-selected for you. Its children are listed in step 3. Branches with no tasks anywhere below are hidden.</div>
+    <div style="max-height:180px;overflow:auto;border:1px solid var(--line-2);border-radius:8px;padding:8px">${tree.roots.map(r => render(r, 0)).join('') || '<div class="empty">No tasked WBS nodes found for this project.</div>'}</div></div>`;
+}
+function p6MapHtml() {
+  const units = p6Units(), empties = p6EmptyMs(P6.pid), tree = p6WbsTree(P6.T, P6.projId);
+  if (!units.length) return `<div class="errsum" style="margin-top:12px">The scope node has no child nodes with tasks to map — pick a higher node in step 2.</div>`;
+  const cnt = id => (tree.tasksByWbs[id] || []).length + (tree.kids[id] || []).reduce((a, k) => a + cnt(k.wbs_id), 0);
+  return `<div style="margin-top:12px"><label class="small" style="font-weight:650">3. Map each P6 node to a baseline milestone</label>
+    <div class="small muted" style="margin:2px 0 6px">Several P6 nodes may go into the same milestone. A node left on “— not imported —” is skipped. Only milestones with no activities yet are offered.</div>
+    <div class="tw"><table class="t"><thead><tr><th>P6 node</th><th class="n">Tasks</th><th style="min-width:260px">Baseline milestone</th></tr></thead><tbody>${units.map(u => `<tr><td>${esc(u.wbs_short_name)} ${esc(u.wbs_name)}</td><td class="n">${cnt(u.wbs_id)}</td><td class="ed"><select class="ti" onchange="p6SetMap('${u.wbs_id}',this.value)"><option value="">— not imported —</option>${empties.map(m => `<option value="${m.id}" ${String(m.id) === String(P6.map[u.wbs_id]) ? 'selected' : ''}>${m.wbs} ${esc(m.name)}</option>`).join('')}</select></td></tr>`).join('')}</tbody></table></div></div>`;
 }
 function p6PreviewHtml(built) {
-  const { rows, warn } = built;
+  const { rows, warn, summary } = built;
+  if (!rows.length) return `<div class="small muted" style="margin-top:12px">Map at least one P6 node to a baseline milestone to see the preview.</div>${warn.map(w => `<div class="warnline">${esc(w)}</div>`).join('')}`;
   const render = r => { const kids = rows.filter(x => x.parentKey === r.key); return `<tr class="lvl${r.lvl}"><td class="mono">${esc(r.code)}</td><td>${esc(r.name)}</td><td class="n">L${r.lvl}</td><td>${fmtD(r.s)}</td><td>${fmtD(r.e)}</td><td class="n">${r.lvl === 4 ? pct(r.w, 0) : ''}</td><td class="n">${r.mh || ''}</td><td class="small">${esc(r.role || '')}</td><td class="small mono">${esc(r.predCodes.join(', '))}</td></tr>` + kids.map(render).join(''); };
-  const tops = rows.filter(r => !r.parentKey);
   return `<div style="margin-top:12px"><label class="small" style="font-weight:650">4. Preview</label>
     ${warn.map(w => `<div class="warnline">${esc(w)}</div>`).join('')}
-    <div class="tw" style="max-height:320px;overflow:auto"><table class="t"><thead><tr><th>Code</th><th>Activity</th><th class="n">Lvl</th><th>Start</th><th>Finish</th><th class="n">Wt%</th><th class="n">MH</th><th>Role</th><th>Predecessor</th></tr></thead><tbody>${tops.map(render).join('')}</tbody></table></div></div>`;
+    <div class="tw" style="margin-top:8px"><table class="t"><thead><tr><th>Baseline milestone</th><th>From P6 node(s)</th><th class="n">Activities</th><th>P6 start → finish</th><th>Baseline window</th><th></th></tr></thead><tbody>${summary.map(g => `<tr><td>${g.m.wbs} ${esc(g.m.name)}</td><td class="small">${esc(g.units.join('; '))}</td><td class="n">${g.n}</td><td>${fmtD(g.s)} → ${fmtD(g.e)}</td><td>${fmtD(g.m.s)} → ${fmtD(g.m.e)}</td><td>${g.inside ? '<span class="b good">inside</span>' : '<span class="b warn">outside</span>'}</td></tr>`).join('')}</tbody></table></div>
+    <div class="tw" style="max-height:300px;overflow:auto;margin-top:10px"><table class="t"><thead><tr><th>Code</th><th>Activity</th><th class="n">Lvl</th><th>Start</th><th>Finish</th><th class="n">Wt%</th><th class="n">MH</th><th>Role</th><th>Predecessor</th></tr></thead><tbody>${summary.map(g => `<tr class="msrow"><td class="mono">${g.m.wbs}</td><td colspan="8">🔒 ${esc(g.m.name)}</td></tr>` + rows.filter(r => !r.parentKey && r.msId === g.m.id).map(render).join('')).join('')}</tbody></table></div></div>`;
 }
 function p6Render() {
-  const empties = p6EmptyMs(P6.pid), busy = blMs(P6.pid).length - empties.length;
+  const empties = p6EmptyMs(P6.pid), busy = blMs(P6.pid).length - empties.length, sc = ($('#p6Body') || {}).scrollTop || 0;
   const projs = (P6.T && P6.T.PROJECT) || [];
-  const built = P6.T && P6.msId && P6.anchor ? p6Build() : null;
-  $('#modalRoot').innerHTML = `<div class="mask" onclick="if(event.target===this)closeModal()"><div class="modal" role="dialog" aria-modal="true" style="max-width:760px"><div class="mh"><h3>Import P6 schedule (.xer)</h3><button class="x" onclick="closeModal()" aria-label="Close">×</button></div>
+  const built = P6.T && P6.anchor ? p6Build() : null, nAct = built ? built.rows.filter(r => !r.folder).length : 0, nMs = built ? built.summary.length : 0;
+  $('#modalRoot').innerHTML = `<div class="mask" onclick="if(event.target===this)closeModal()"><div class="modal" role="dialog" aria-modal="true" style="max-width:860px"><div class="mh"><h3>Import P6 schedule (.xer)</h3><button class="x" onclick="closeModal()" aria-label="Close">×</button></div>
     <div class="mb" id="p6Body">
-      <div class="small muted" style="margin-bottom:6px">Reads <b>PROJWBS</b> and <b>TASK</b> (and <b>TASKPRED</b> / <b>TASKRSRC</b> when present). MH, role and predecessor import blank when the file has no resource or logic loading — fill those in afterward.</div>
-      <div class="grid g2" style="margin-top:8px">
-        <div><label class="small" style="font-weight:650">1. Target milestone (L3)</label>
-          <select class="ti" onchange="p6SetMs(this.value)">${empties.length ? `<option value="">— choose —</option>${empties.map(m => `<option value="${m.id}" ${String(m.id) === String(P6.msId) ? 'selected' : ''}>${m.wbs} ${esc(m.name)}</option>`).join('')}` : '<option value="">no empty milestone available</option>'}</select>
-          ${busy ? `<div class="small muted" style="margin-top:4px">${busy} milestone(s) already have activities — hidden. Import only runs into an empty milestone.</div>` : ''}
-        </div>
-        <div><label class="small" style="font-weight:650">2. .xer file</label><input type="file" accept=".xer" onchange="p6Read(this.files[0])"></div>
-      </div>
+      <div class="small muted" style="margin-bottom:6px">Reads <b>PROJWBS</b> and <b>TASK</b> (and <b>TASKPRED</b> / <b>TASKRSRC</b> when present). The baseline stays locked: each P6 WBS node is mapped to one of its milestones, and the activities, dates and durations come from P6. MH, role and predecessor import blank when the file has no resource or logic loading.</div>
+      ${!empties.length ? `<div class="errsum">${blMs(P6.pid).length ? 'Every baseline milestone already has activities — import only runs into an empty milestone.' : 'No baseline milestones registered yet — set the baseline first.'}</div>` : ''}
+      ${busy && empties.length ? `<div class="small muted">${busy} milestone(s) already have activities — not offered. Import only runs into an empty milestone.</div>` : ''}
+      <div style="margin-top:8px"><label class="small" style="font-weight:650">1. .xer file</label><input type="file" accept=".xer" onchange="p6Read(this.files[0])"></div>
       ${P6.err ? `<div class="errsum" style="margin-top:12px">${esc(P6.err)}</div>` : ''}
       ${P6.T ? p6ProjPickHtml(projs) : ''}
       ${P6.T && P6.projId ? p6AnchorHtml() : ''}
+      ${P6.T && P6.anchor && empties.length ? p6MapHtml() : ''}
       ${built ? p6PreviewHtml(built) : ''}
     </div>
-    <div class="mf"><span class="sp"></span><button class="btn" onclick="closeModal()">Cancel</button><button class="btn pri" ${built && built.rows.length ? '' : 'disabled'} onclick="p6Apply()">${built ? `Apply — import ${built.rows.filter(r => !r.folder).length} activities` : 'Apply'}</button></div></div></div>`;
+    <div class="mf"><span class="sp"></span><button class="btn" onclick="closeModal()">Cancel</button><button class="btn pri" ${built && built.rows.length ? '' : 'disabled'} onclick="p6Apply()">${built && built.rows.length ? `Apply — import ${nAct} activities into ${nMs} milestone${nMs > 1 ? 's' : ''}` : 'Apply'}</button></div></div></div>`;
+  const b = $('#p6Body'); if (b && sc) b.scrollTop = sc;
 }
 function p6Apply() {
   if (!canEdit(['Project Control'])) return toast('Blocked: Project Control maintains the schedule');
-  if (DB.act.some(a => a.lvl === 4 && a.ms === +P6.msId)) { toast('Blocked: this milestone now has activities — reopen the import'); return p6Render(); }
   const built = p6Build(); if (!built || !built.rows.length) return;
+  const ids = built.summary.map(g => g.m.id);
+  if (ids.some(id => DB.act.some(a => a.lvl === 4 && a.ms === id))) { toast('Blocked: a mapped milestone now has activities — reopen the import'); return p6Render(); }
   let id = Math.max(0, ...DB.act.map(a => a.id)); const idOf = {};
   built.rows.forEach(r => idOf[r.key] = ++id);
-  built.rows.forEach(r => DB.act.push({ id: idOf[r.key], pid: P6.pid, ms: r.lvl === 4 ? +P6.msId : null, parent: r.parentKey ? idOf[r.parentKey] : null, lvl: r.lvl,
+  built.rows.forEach(r => DB.act.push({ id: idOf[r.key], pid: P6.pid, ms: r.lvl === 4 ? r.msId : null, parent: r.parentKey ? idOf[r.parentKey] : null, lvl: r.lvl,
     code: r.code, name: r.name, s: r.s, e: r.e, role: r.role || '', mh: r.mh || 0, w: r.lvl === 4 ? (r.w || 0) : 0, pred: (r.predCodes || []).join(', ') }));
-  const ms = DB.ms.find(m => m.id === +P6.msId), nAct = built.rows.filter(r => !r.folder).length;
-  hist(P6.pid, `Schedule: P6 import (${esc(P6.file)}) — ${nAct} activities under ${ms.wbs} ${ms.name}`);
-  persist(); closeModal(); toast(`P6 import: ${nAct} activities added under ${ms.wbs}`); planRender();
+  const nAct = built.rows.filter(r => !r.folder).length, list = built.summary.map(g => `${g.m.wbs} (${g.n})`).join(', ');
+  hist(P6.pid, `Schedule: P6 import (${esc(P6.file)}) — ${nAct} activities into ${built.summary.length} milestone(s): ${list}`);
+  persist(); closeModal(); toast(`P6 import: ${nAct} activities into ${built.summary.length} milestone(s)`); planRender();
 }
 
 /* ================= 2. METC READINESS — Project Delivery (PE) ================= */
-const invAvail = (code, exceptPid) => { const i = DB.inv.find(x => x.code === code); return i ? i.onHand - sum(DB.metc.filter(x => x.inv === code && x.pid !== exceptPid), x => +x.alloc || 0) : 0; };
+const invAvail = (code, exceptPid) => { const i = DB.inv.find(x => x.code === code); return i ? i.onHand - sum(DB.metc.filter(x => x.inv === code && x.pid !== exceptPid && !x.arc), x => +x.alloc || 0) : 0; };
 const toBuy = x => Math.max(0, (+x.qty || 0) - (+x.alloc || 0));
 function metcNeed(x) { const a = DB.act.find(y => y.id === x.act); return a ? a.s : x.need || null; }
 function metcReady(x) { const buy = toBuy(x); const pr = buy === 0 ? 100 : SRC_W[x.st] || 0; const ins = x.insp === 'Not required' ? null : x.insp === 'Passed' ? 100 : 0; return ins == null ? pr : pr * .7 + ins * .3; }
@@ -2058,12 +2148,15 @@ function metcSum(p) { const xs = metcOf(p.id); return { n: xs.length, ready: xs.
 S.metcTab = 'list';
 ROUTES.metc = (id) => {
   const c = planCtx('metc', id); if (!c.p) return `<div class="ph"><div><div class="crumb">Plan · Project Delivery Section</div><h1>METC Readiness</h1><div class="sub">Project Engineer lists every Material, Equipment, Tool and Consumable for the full project life cycle, checks it against the company store, and sources the balance.</div></div></div>` + c.list;
-  const p = c.p, xs = metcOf(p.id), A = actOf(p.id), ed = canEdit(['Project Engineer']), m = metcSum(p);
-  const tabs = [['list', 'METC list'], ['buy', `To source (${m.buy})`], ['store', 'Company store']];
+  const p = c.p, xs = metcOf(p.id), A = actOf(p.id), ed = canEdit(['Project Engineer']), m = metcSum(p), axs = metcAllOf(p.id).filter(x => x.arc);
+  const tabs = [['list', 'METC list'], ['buy', `To source (${m.buy})`], ['store', 'Company store']]; if (axs.length) tabs.push(['arc', `Archived (${axs.length})`]);
   const catReady = METC_CAT.map(cat => { const ys = xs.filter(x => x.cat === cat); return { cat, n: ys.length, r: ys.length ? sum(ys, metcReady) / ys.length : null }; });
   let body = '';
-  if (S.metcTab === 'store') body = `<div class="small muted" style="margin-bottom:8px">Company store (shared by all projects). Available = on hand − allocated to other projects. Store items are maintained by the storekeeper in Master Data.</div><div class="tw"><table class="t"><thead><tr><th>Code</th><th>Item</th><th>Category</th><th>UOM</th><th class="n">On hand</th>${DB.projects.filter(q => DB.metc.some(x => x.pid === q.id && x.inv)).map(q => `<th class="n">${q.code}</th>`).join('')}<th class="n">Free</th></tr></thead><tbody>
-    ${DB.inv.map(i => `<tr><td class="mono">${i.code}</td><td>${esc(i.item)}</td><td>${i.cat}</td><td>${i.uom}</td><td class="n">${i.onHand}</td>${DB.projects.filter(q => DB.metc.some(x => x.pid === q.id && x.inv)).map(q => `<td class="n">${sum(DB.metc.filter(x => x.pid === q.id && x.inv === i.code), x => +x.alloc || 0) || ''}</td>`).join('')}<td class="n"><b>${invAvail(i.code, -1)}</b></td></tr>`).join('')}</tbody></table></div>`;
+  if (S.metcTab === 'store') body = `<div class="small muted" style="margin-bottom:8px">Company store (shared by all projects). Available = on hand − allocated to other projects. Store items are maintained by the storekeeper in Master Data.</div><div class="tw"><table class="t"><thead><tr><th>Code</th><th>Item</th><th>Category</th><th>UOM</th><th class="n">On hand</th>${DB.projects.filter(q => metcOf(q.id).some(x => x.inv)).map(q => `<th class="n">${q.code}</th>`).join('')}<th class="n">Free</th></tr></thead><tbody>
+    ${DB.inv.map(i => `<tr><td class="mono">${i.code}</td><td>${esc(i.item)}</td><td>${i.cat}</td><td>${i.uom}</td><td class="n">${i.onHand}</td>${DB.projects.filter(q => metcOf(q.id).some(x => x.inv)).map(q => `<td class="n">${sum(metcOf(q.id).filter(x => x.inv === i.code), x => +x.alloc || 0) || ''}</td>`).join('')}<td class="n"><b>${invAvail(i.code, -1)}</b></td></tr>`).join('')}</tbody></table></div>`;
+  else if (S.metcTab === 'arc') body = `<div class="small muted" style="margin-bottom:8px">Archived — removed from the active list by a later import that no longer carried this item, but kept with its full sourcing, PR/PO and inspection history untouched. Re-upload a file that includes it to revive automatically, or restore it here.</div><div class="tw"><table class="t"><thead><tr><th>Item</th><th>Cat.</th><th class="n">Qty</th><th>Source</th><th>Sourcing status</th><th>Inspection</th><th></th></tr></thead><tbody>
+    ${axs.map(x => `<tr><td>${esc(x.item)}</td><td>${x.cat}</td><td class="n">${x.qty}</td><td>${x.src}</td><td class="small">${toBuy(x) > 0 ? x.st : 'In store'}</td><td>${x.insp}</td><td>${ed ? `<button class="btn sm" onclick="metcRestore(${x.id})">Restore</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="7" class="empty">No archived items.</td></tr>'}
+    </tbody></table></div>`;
   else if (S.metcTab === 'buy') { const ys = xs.filter(x => toBuy(x) > 0).sort((a, b) => (metcNeed(a) || '9').localeCompare(metcNeed(b) || '9'));
     body = `<div class="tw"><table class="t"><thead><tr><th>Item</th><th>Source</th><th class="n">To source</th><th>UOM</th><th>Needed by</th><th>For activity</th><th>Status</th><th>ETA</th><th></th></tr></thead><tbody>
     ${ys.map(x => { const a = A.find(y => y.id === x.act); return `<tr><td>${esc(x.item)}</td><td>${x.src}</td><td class="n"><b>${toBuy(x)}</b></td><td>${x.uom}</td><td>${fmtD(metcNeed(x))}</td><td class="small">${a ? `${a.code} ${esc(a.name)}` : '<span class="tag x">no activity</span>'}</td>${metcStTd(x)}${metcEtaTd(x)}<td>${metcLate(x) ? '<span class="b bad">late</span>' : ''}</td></tr>`; }).join('') || '<tr><td colspan="10" class="empty">Nothing to source — everything is covered by the store.</td></tr>'}
@@ -2107,9 +2200,17 @@ function metcOp(op, id) {
 }
 
 /* ---------- METC · Import / export Excel ----------
-   Matched on Item (case-insensitive, within the project) — an existing item is
-   updated, a new item name is added, and items missing from the file are left
-   alone (same convention as the Company Store and ERP cost importers).
+   Matched on Item (case-insensitive, within the project) — an existing item is updated, a new
+   item name is added. Full refresh (CPO decision 2026-10-03): this upload is treated as the
+   complete current METC list, so an ACTIVE item missing from it is ARCHIVED on Apply, never
+   deleted. A METC row carries Sourcing & Procurement state (PR/PO link, sourcing status, ETA,
+   receipt date, inspection result, store allocation) that a hard delete would destroy, so
+   archiving keeps the row and every field exactly as it was, releases its store allocation
+   (x.alloc = 0), and hides it from the active list, KPIs and readiness % (metcOf excludes
+   arc:true; metcAllOf includes it — see those two helpers). If the same item name reappears in
+   a later upload it is revived automatically and its fields updated like any other match; it
+   can also be restored by hand from the METC page's "Archived" tab (metcRestore()). See
+   mtSetRes() and mtApply().
    Sourcing status and ETA are never imported: they are owned by the Sourcing &
    procurement tab, same restriction metcSet() already enforces on this screen.
    Allocated, To source, Sourcing status, ETA and Readiness % are exported for
@@ -2137,7 +2238,15 @@ function mcParse(rows, pid) {
     let src = String(g('src') || '').trim(); if (src) { const n = normIn(src, SRC); if (!n || n.startsWith('?')) { unSrc.add(src); src = ''; } else src = n; }
     const actRaw = String(g('act') || '').trim(), actHit = actRaw ? A.find(a => a.code.toLowerCase() === actRaw.toLowerCase()) : null;
     if (actRaw && !actHit) unAct.add(actRaw);
-    let insp = String(g('insp') || '').trim(); if (!insp) insp = 'Not required'; else { const n = normIn(insp, INSP); if (!n || n.startsWith('?')) { unInsp.add(insp); insp = 'Not required'; } else insp = n; }
+    /* A blank Inspection Requirement cell is left as '' here (not defaulted to 'Not required')
+       so the update/revive diff in mtSetRes — which already treats a blank string as "no
+       value supplied, don't touch it" for every other optional column (src, inv, act) — gives
+       the same protection to insp: a re-upload that doesn't carry this column never resets an
+       already-recorded Pass/Fail back to Not required. New items still default to 'Not
+       required' in mtApply(), where there is no prior value to protect. Found & fixed
+       2026-10-04 while building METC full-refresh/archive — the old default-at-parse-time
+       bypassed that protection for this one field. */
+    let insp = String(g('insp') || '').trim(); if (insp) { const n = normIn(insp, INSP); if (!n || n.startsWith('?')) { unInsp.add(insp); insp = 'Not required'; } else insp = n; }
     out.push({ item, cat, uom, qty, inv: invHit ? invHit.code : '', src, act: actHit ? actHit.id : null, insp, row: i + 1, key: item.toLowerCase() });
   }
   const dup = {}; out.forEach(o => { if (dup[o.key]) warn.push(`Row ${o.row} duplicates row ${dup[o.key]} (same item) — last one wins`); dup[o.key] = o.row; });
@@ -2157,25 +2266,31 @@ function mtRender() {
   const r = MC.res;
   $('#modalRoot').innerHTML = `<div class="mask" onclick="if(event.target===this)closeModal()"><div class="modal" role="dialog" aria-modal="true"><div class="mh"><h3>Import METC list — Excel</h3><button class="x" onclick="closeModal()" aria-label="Close">×</button></div>
     <div class="mb" id="mtBody"><div class="small muted" style="margin-bottom:6px">Expected header row (order does not matter; extra columns are ignored):</div><div class="hdrs">${MC_HDR.cols.map(c => c[2]).join(' | ')}</div>
-      <div class="info-box" style="margin-top:10px">Matched on <b>Item</b>. A matching item is updated; a new item name is added; items missing from this file are kept as is. Sourcing status, ETA and Readiness % are never imported — they are computed or owned by Sourcing &amp; Procurement.</div>
+      <div class="info-box" style="margin-top:10px">Matched on <b>Item</b>. A matching item is updated; a new item name is added. <b>This file is treated as your full current METC list</b> — an active item missing from it is <b>archived</b>, not deleted: it keeps its sourcing status, PR/PO link, ETA, receipt and inspection history, is hidden from the active list and readiness %, and is revived automatically (or restored by hand from the "Archived" tab) if it reappears later. Sourcing status, ETA and Readiness % are never imported — they are computed or owned by Sourcing &amp; Procurement.</div>
       <div class="grid g2" style="margin-top:12px"><div class="imp" id="mtDrop"><div style="font-weight:650;margin-bottom:6px">Choose file (.xlsx / .csv)</div><input type="file" id="mtFile" accept=".xlsx,.xls,.xlsm,.csv" onchange="mtRead(this.files[0])"><div class="small muted" style="margin-top:6px">first sheet is read</div></div>
       <div><div style="font-weight:650;margin-bottom:6px;font-size:13px">…or paste from Excel</div><textarea class="paste" id="mtPaste" placeholder="Copy the rows including the header row in Excel, paste here"></textarea><button class="btn sm" style="margin-top:6px" onclick="mtPasteRead()">Read pasted rows</button></div></div>
       ${r ? mtPreviewHtml(r) : ''}</div>
-    <div class="mf"><span class="sp"></span><button class="btn" onclick="closeModal()">Cancel</button><button class="btn pri" id="mtGo" ${r && !r.err && (r.add?.length || r.chg?.length) ? '' : 'disabled'} onclick="mtApply()">${r && !r.err ? `Apply ${(r.add || []).length} new + ${(r.chg || []).length} changed` : 'Apply'}</button></div></div></div>`;
+    <div class="mf"><span class="sp"></span><button class="btn" onclick="closeModal()">Cancel</button><button class="btn pri" id="mtGo" ${r && !r.err && (r.add?.length || r.chg?.length || r.rev?.length || r.arcMiss?.length) ? '' : 'disabled'} onclick="mtApply()">${r && !r.err ? `Apply ${(r.add || []).length} new + ${(r.chg || []).length + (r.rev || []).length} changed + ${(r.arcMiss || []).length} archived` : 'Apply'}</button></div></div></div>`;
   const dz = $('#mtDrop'); if (dz) { ['dragover', 'dragenter'].forEach(e => dz.addEventListener(e, ev => { ev.preventDefault(); dz.classList.add('drag'); })); ['dragleave', 'drop'].forEach(e => dz.addEventListener(e, ev => { ev.preventDefault(); dz.classList.remove('drag'); })); dz.addEventListener('drop', ev => ev.dataTransfer.files[0] && mtRead(ev.dataTransfer.files[0])); }
 }
 function mtPreviewHtml(r) {
   if (r.err) return `<div class="errsum" style="margin-top:12px">${esc(r.err)}</div>`;
   return `<div class="small muted" style="margin:12px 0 8px">${esc(MC.file)} · ${r.rows.length + r.rej.length} rows read</div>
-    <div class="kpis">${kpi('New', r.add.length, '')}${kpi('Changed', r.chg.length, '')}${kpi('Unchanged', r.same.length, '')}${kpi('Rejected', r.rej.length, r.rej.length ? 'fix and re-upload' : '', r.rej.length ? 'bad' : '')}</div>
+    <div class="kpis">${kpi('New', r.add.length, '')}${kpi('Changed', r.chg.length, '')}${kpi('Revived', r.rev.length, r.rev.length ? 'back from archive' : '', r.rev.length ? 'warn' : '')}${kpi('Unchanged', r.same.length, '')}${kpi('Rejected', r.rej.length, r.rej.length ? 'fix and re-upload' : '', r.rej.length ? 'bad' : '')}${kpi('Archived', r.arcMiss.length, r.arcMiss.length ? 'not in this file — kept, hidden' : '', r.arcMiss.length ? 'warn' : '')}</div>
+    ${r.wipesAll ? `<div class="warnline bad">This file matches none of the ${r.arcMiss.length} currently active METC item(s) — applying it would archive all of them. Check this is the right file and project before continuing.</div>` : ''}
     ${r.warn.map(w => `<div class="warnline">${esc(w)}</div>`).join('')}
-    ${r.rej.length ? `<details open style="margin-top:10px"><summary class="small"><b>${r.rej.length} row(s) rejected</b> — not imported</summary><ul class="small">${r.rej.slice(0, 30).map(x => `<li>Row ${x.row}: ${esc(x.why)}</li>`).join('')}</ul></details>` : ''}`;
+    ${r.rej.length ? `<details open style="margin-top:10px"><summary class="small"><b>${r.rej.length} row(s) rejected</b> — not imported</summary><ul class="small">${r.rej.slice(0, 30).map(x => `<li>Row ${x.row}: ${esc(x.why)}</li>`).join('')}</ul></details>` : ''}
+    ${r.arcMiss.length ? `<details style="margin-top:10px"><summary class="small"><b>${r.arcMiss.length} item(s) will be archived</b> — not in this file; sourcing history is kept, hidden from the active list, restorable any time</summary><ul class="small">${r.arcMiss.slice(0, 30).map(x => `<li>${esc(x.item)}</li>`).join('')}</ul></details>` : ''}`;
 }
 function mtSetRes(rows, rej, warn) {
-  const ex = metcOf(MC.pid), byK = Object.fromEntries(ex.map(x => [x.item.toLowerCase(), x])), last = {}; rows.forEach(o => last[o.key] = o);
-  const uniq = Object.values(last), add = uniq.filter(o => !byK[o.key]), same = [], chg = [];
-  uniq.filter(o => byK[o.key]).forEach(o => { const x = byK[o.key], f = ['cat', 'uom', 'qty', 'inv', 'src', 'act', 'insp'].filter(k => String(o[k] ?? '') !== '' && String(o[k]) !== String(x[k] ?? '')); (f.length ? chg : same).push({ o, x, f }); });
-  MC.res = { rows: uniq, rej, warn, add, chg, same };
+  /* ex includes archived rows (metcAllOf) so a reappearing item is matched and revived rather
+     than duplicated; miss/wipesAll are computed against ACTIVE rows only (activeEx), since an
+     already-archived item isn't "missing" again. See the import doc-comment above mcParse(). */
+  const ex = metcAllOf(MC.pid), activeEx = ex.filter(x => !x.arc), byK = Object.fromEntries(ex.map(x => [x.item.toLowerCase(), x])), last = {}; rows.forEach(o => last[o.key] = o);
+  const uniq = Object.values(last), add = uniq.filter(o => !byK[o.key]), same = [], chg = [], rev = [];
+  uniq.filter(o => byK[o.key]).forEach(o => { const x = byK[o.key], f = ['cat', 'uom', 'qty', 'inv', 'src', 'act', 'insp'].filter(k => String(o[k] ?? '') !== '' && String(o[k]) !== String(x[k] ?? '')); if (x.arc) rev.push({ o, x, f }); else (f.length ? chg : same).push({ o, x, f }); });
+  const arcMiss = activeEx.filter(x => !last[x.item.toLowerCase()]);
+  MC.res = { rows: uniq, rej, warn, add, chg, same, rev, arcMiss, wipesAll: arcMiss.length > 0 && arcMiss.length === activeEx.length };
 }
 function mtRead(file) {
   if (!file) return; if (!window.XLSX) return toast('Excel reader not loaded — use paste instead');
@@ -2187,10 +2302,27 @@ function mtApply() {
   if (!canEdit(['Project Engineer'])) return toast('Blocked: only the Project Engineer maintains the METC list');
   const r = MC.res, pid = MC.pid; if (!r || r.err) return;
   let nid = Math.max(0, ...DB.metc.map(x => x.id));
-  r.add.forEach(o => { const x = { id: ++nid, pid, item: o.item, cat: o.cat, uom: o.uom, qty: o.qty, inv: o.inv, alloc: 0, src: o.src || 'In-house (store)', act: o.act, st: 'Not started', eta: '', insp: o.insp }; x.alloc = x.inv ? Math.min(+x.qty || 0, Math.max(0, invAvail(x.inv, pid))) : 0; metcAutoSrc(x); DB.metc.push(x); });
+  r.add.forEach(o => { const x = { id: ++nid, pid, item: o.item, cat: o.cat, uom: o.uom, qty: o.qty, inv: o.inv, alloc: 0, src: o.src || 'In-house (store)', act: o.act, st: 'Not started', eta: '', insp: o.insp || 'Not required', arc: false }; x.alloc = x.inv ? Math.min(+x.qty || 0, Math.max(0, invAvail(x.inv, pid))) : 0; metcAutoSrc(x); DB.metc.push(x); });
   r.chg.forEach(({ o, x, f }) => { f.forEach(k => x[k] = o[k]); x.alloc = x.inv ? Math.min(+x.qty || 0, Math.max(0, invAvail(x.inv, pid))) : 0; metcAutoSrc(x); });
-  hist(pid, `METC import (${esc(MC.file)}): ${r.add.length} new, ${r.chg.length} changed, ${r.rej.length} rejected`);
-  persist(); closeModal(); toast(`METC import: ${r.add.length} new, ${r.chg.length} changed`); planRender();
+  /* Revived (CPO decision 2026-10-03): an archived item that reappears in this upload is
+     un-archived and its fields updated like any other match — the sourcing/PR/PO/inspection
+     history that sat untouched while archived picks straight back up. */
+  const revived = r.rev.map(({ o, x, f }) => { f.forEach(k => x[k] = o[k]); x.arc = false; x.alloc = x.inv ? Math.min(+x.qty || 0, Math.max(0, invAvail(x.inv, pid))) : 0; metcAutoSrc(x); return x.item; });
+  /* Full refresh = archive, not delete, for METC (CPO decision 2026-10-03 follow-up — a METC
+     row carries Sourcing & Procurement state a hard delete would destroy). An active item
+     missing from this upload is marked arc:true and its store allocation released; every other
+     field — sourcing status, ETA, receipt, inspection result, PR/PO/activity link — is left
+     exactly as it was, so a later re-upload (or a manual Restore) picks up where it left off. */
+  const archivedNames = r.arcMiss.map(x => x.item);
+  r.arcMiss.forEach(x => { x.arc = true; x.alloc = 0; });
+  hist(pid, `METC import (${esc(MC.file)}): ${r.add.length} new, ${r.chg.length} changed, ${revived.length} revived, ${r.rej.length} rejected, ${r.arcMiss.length} archived (full refresh)${archivedNames.length ? ' — archived: ' + archivedNames.slice(0, 15).join(', ') + (archivedNames.length > 15 ? ` +${archivedNames.length - 15} more` : '') : ''}`);
+  persist(); closeModal(); toast(`METC import: ${r.add.length} new, ${r.chg.length + revived.length} changed, ${r.arcMiss.length} archived`); planRender();
+}
+function metcRestore(id) {
+  if (!canEdit(['Project Engineer'])) return toast('Blocked: only the Project Engineer maintains the METC list');
+  const x = DB.metc.find(y => y.id === id); if (!x || !x.arc) return;
+  x.arc = false; x.alloc = x.inv ? Math.min(+x.qty || 0, Math.max(0, invAvail(x.inv, x.pid))) : 0; metcAutoSrc(x);
+  hist(x.pid, `METC: "${x.item}" restored from archive`); persist(); planRender(); toast(`Restored: ${x.item}`);
 }
 function exMetc(pid) {
   const A = actOf(pid).filter(a => a.lvl === 4); let no = 0;
@@ -3186,7 +3318,7 @@ function cuParse(src, rows, pid) {
       o.key = cuKey(o); out.push(o);
     }
   }
-  const dup = {}; out.forEach(o => { if (dup[o.key]) warn.push(`Row ${o.row} duplicates row ${dup[o.key]} (same ${src === 'ERP' ? 'PO + PR + supplier + category' : 'month + name + position'}) — last one wins`); dup[o.key] = o.row; });
+  const dup = {}; out.forEach(o => { if (dup[o.key]) warn.push(`Row ${o.row} duplicates row ${dup[o.key]} (same ${src === 'ERP' ? 'PO + PR + supplier' : 'month + name + position'}) — last one wins`); dup[o.key] = o.row; });
   if (unCat.size) warn.push(`Positions not in Setup → Manpower roles (add them for the loading chart): ${[...unCat].join(', ')}`);
   if (newCat.size) warn.push(`New categories, not yet in Setup → ERP cost categories: ${[...newCat].join(', ')} — added automatically on Apply`);
   if (unMs.size) warn.push(`Milestone / Phase / WBS not matched to a baseline milestone — tag these rows manually from the Milestone column: ${[...unMs].slice(0, 6).join(', ')}`);
@@ -3200,7 +3332,12 @@ function cuParse(src, rows, pid) {
   return { rows: out, rej, warn, map, hdr: rows[h] };
 }
 let CU = null;
-const cuKey = c => (c.src === 'ERP' ? [c.poNo, c.prNo, c.supplier, c.cat] : [c.month, c.name, c.pos]).map(x => String(x || '').toLowerCase()).join('|');
+/* Identity across uploads. Category is deliberately NOT part of this key (it used to be,
+   for ERP): category can now be hand-corrected per row (cuCat), and a key built from it
+   would stop matching that same row on the next upload — undoing the correction and
+   creating a duplicate instead of updating it. PO + PR + Supplier is unique across every
+   row of every real LENOG ERP extract checked so far (confirmed 2026-10-03, no collisions). */
+const cuKey = c => (c.src === 'ERP' ? [c.poNo, c.prNo, c.supplier] : [c.month, c.name, c.pos]).map(x => String(x || '').toLowerCase()).join('|');
 function cuOpen(pid, src) {
   if (!canEdit(CU_ENTRY)) return toast('Blocked: Project Control or the Project Engineer uploads cost');
   const p = pById(pid); CU = { pid, src, res: null };
@@ -3208,7 +3345,7 @@ function cuOpen(pid, src) {
     <div class="mb" id="cuBody"><div class="small muted" style="margin-bottom:6px">Expected header row (order does not matter; extra columns are ignored):</div><div class="hdrs">${CU_HDR[src].cols.map(c => c[2]).join(' | ')}</div>
       <div class="grid g2" style="margin-top:12px"><div class="imp" id="cuDrop"><div style="font-weight:650;margin-bottom:6px">Choose file (.xlsx / .csv)</div><input type="file" id="cuFile" accept=".xlsx,.xls,.xlsm,.csv" onchange="cuRead(this.files[0])"><div class="small muted" style="margin-top:6px">first sheet is read</div></div>
       <div><div style="font-weight:650;margin-bottom:6px;font-size:13px">…or paste from Excel</div><textarea class="paste" id="cuPaste" placeholder="Copy the rows including the header row in Excel, paste here"></textarea><button class="btn sm" style="margin-top:6px" onclick="cuPasteRead()">Read pasted rows</button></div></div>
-      <div class="info-box" style="margin-top:12px">${src === 'ERP' ? 'Rows are matched on <b>PO No. + PR No. + Supplier + Category</b>. Matching rows are updated (amount, status, date, term); new rows are added; rows missing from this extract are kept and listed. Only ERP status <b>Approved</b> counts as spent; <b>Pending</b> shows as committed.' : 'Rows are matched on <b>Payment Month + Name + Position</b>. HR payroll is already paid, so every row counts as spent. Hours are read from the <b>1.0 / 1.5 / 2.0</b> bands and totalled; both <b>Deduction/Addition</b> columns are applied. <b>NRIC, bank name and account number are never imported</b> — personal data stays in the HR system.'}</div></div>
+      <div class="info-box" style="margin-top:12px">${src === 'ERP' ? 'Rows are matched on <b>PO No. + PR No. + Supplier</b>. Matching rows are updated (amount, status, date, term); new rows are added. <b>This file is treated as your full current extract</b> — any row that was imported before but is missing from this one is removed, not kept. Only ERP status <b>Approved</b> or <b>Completed</b> counts as spent; <b>Pending</b> shows as committed.' : 'Rows are matched on <b>Payment Month + Name + Position</b>. HR payroll is already paid, so every row counts as spent. Hours are read from the <b>1.0 / 1.5 / 2.0</b> bands and totalled; both <b>Deduction/Addition</b> columns are applied. <b>This file is treated as your full current list</b> — any row that was imported before but is missing from this one is removed, not kept. <b>NRIC, bank name and account number are never imported</b> — personal data stays in the HR system.'}</div></div>
     <div class="mf"><span class="sp"></span><button class="btn" onclick="closeModal()">Cancel</button><button class="btn pri" id="cuGo" disabled onclick="cuApply()">Apply</button></div></div></div>`;
   const dz = $('#cuDrop'); ['dragover', 'dragenter'].forEach(e => dz.addEventListener(e, ev => { ev.preventDefault(); dz.classList.add('drag'); })); ['dragleave', 'drop'].forEach(e => dz.addEventListener(e, ev => { ev.preventDefault(); dz.classList.remove('drag'); })); dz.addEventListener('drop', ev => ev.dataTransfer.files[0] && cuRead(ev.dataTransfer.files[0]));
 }
@@ -3224,14 +3361,22 @@ function cuPreview() {
   const ex = costOf(CU.pid, CU.src), byK = Object.fromEntries(ex.map(c => [cuKey(c), c])), last = {}; r.rows.forEach(o => last[o.key] = o);
   const rows = Object.values(last), add = rows.filter(o => !byK[o.key]), same = [], chg = [];
   rows.filter(o => byK[o.key]).forEach(o => { const c = byK[o.key], f = ['amt', 'status', 'date', 'term', 'rate', 'days'].filter(k => k in o && o[k] != null && o[k] !== '' && String(o[k]) !== String(c[k] ?? '')); (f.length ? chg : same).push({ o, c, f }); });
+  /* Full refresh (CPO decision 2026-10-03): each upload is treated as the complete current
+     file, not a delta — an existing row this project's file no longer carries is removed on
+     Apply, not kept. Safe under LENOG's actual export habit (each re-export only ever adds
+     rows, never drops old ones), but flagged loudly here in case a wrong or partial file is
+     ever selected by mistake. */
   const miss = ex.filter(c => !last[cuKey(c)]); CU.plan = { add, chg, same, miss };
   const tot = sum(rows, o => o.amt);
+  const wipesAll = miss.length && miss.length === ex.length;
   body.innerHTML = `<div class="small muted" style="margin-bottom:8px">${esc(CU.file)} · ${r.rows.length} rows read</div>
-    <div class="kpis">${kpi('New', add.length, RMc(sum(add, o => o.amt)))}${kpi('Changed', chg.length, chg.length ? [...new Set(chg.flatMap(x => x.f))].join(', ') : '', chg.length ? 'warn' : '')}${kpi('Unchanged', same.length, '')}${kpi('Rejected', r.rej.length, r.rej.length ? 'fix and re-upload' : '', r.rej.length ? 'bad' : '')}${kpi('Not in this file', miss.length, 'kept as is')}${kpi('File total', RMc(tot), CU.src === 'ERP' ? RMc(sum(rows.filter(o => o.status === 'Approved'), o => o.amt)) + ' approved' : '')}</div>
+    <div class="kpis">${kpi('New', add.length, RMc(sum(add, o => o.amt)))}${kpi('Changed', chg.length, chg.length ? [...new Set(chg.flatMap(x => x.f))].join(', ') : '', chg.length ? 'warn' : '')}${kpi('Unchanged', same.length, '')}${kpi('Rejected', r.rej.length, r.rej.length ? 'fix and re-upload' : '', r.rej.length ? 'bad' : '')}${kpi('Removed', miss.length, miss.length ? 'not in this file' : '', miss.length ? 'bad' : '')}${kpi('File total', RMc(tot), CU.src === 'ERP' ? RMc(sum(rows.filter(o => o.status === 'Approved'), o => o.amt)) + ' approved' : '')}</div>
+    ${wipesAll ? `<div class="warnline bad">This file matches none of the ${ex.length} previously imported row(s) — applying it would remove all of them. Check this is the right file and project before continuing.</div>` : ''}
     ${r.warn.map(w => `<div class="warnline">${esc(w)}</div>`).join('')}
     ${r.rej.length ? `<details open style="margin-top:10px"><summary class="small"><b>${r.rej.length} row(s) rejected</b> — not imported</summary><ul class="small">${r.rej.slice(0, 30).map(x => `<li>Row ${x.row}: ${esc(x.why)}</li>`).join('')}</ul></details>` : ''}
-    ${chg.length ? `<div class="tw" style="margin-top:10px;max-height:220px"><table class="t"><thead><tr><th>Changed</th><th>Field</th><th>Was</th><th>Now</th></tr></thead><tbody>${chg.flatMap(x => x.f.map(f => `<tr><td class="mono small">${esc(CU.src === 'ERP' ? x.o.poNo || x.o.prNo : x.o.name)}</td><td>${f}</td><td>${esc(f === 'amt' ? RM(x.c[f]) : x.c[f] ?? '')}</td><td><b>${esc(f === 'amt' ? RM(x.o[f]) : x.o[f])}</b></td></tr>`)).join('')}</tbody></table></div>` : ''}`;
-  const n = add.length + chg.length; $('#cuGo').disabled = !n; $('#cuGo').textContent = n ? `Apply ${add.length} new + ${chg.length} changed` : 'Nothing to apply';
+    ${chg.length ? `<div class="tw" style="margin-top:10px;max-height:220px"><table class="t"><thead><tr><th>Changed</th><th>Field</th><th>Was</th><th>Now</th></tr></thead><tbody>${chg.flatMap(x => x.f.map(f => `<tr><td class="mono small">${esc(CU.src === 'ERP' ? x.o.poNo || x.o.prNo : x.o.name)}</td><td>${f}</td><td>${esc(f === 'amt' ? RM(x.c[f]) : x.c[f] ?? '')}</td><td><b>${esc(f === 'amt' ? RM(x.o[f]) : x.o[f])}</b></td></tr>`)).join('')}</tbody></table></div>` : ''}
+    ${miss.length ? `<details style="margin-top:10px"><summary class="small"><b>${miss.length} row(s) will be removed</b> — not in this file</summary><ul class="small">${miss.slice(0, 30).map(c => `<li>${esc(CU.src === 'ERP' ? (c.poNo || c.prNo) + ' · ' + c.supplier : c.month + ' · ' + c.name)} — ${RM(c.amt)}</li>`).join('')}</ul></details>` : ''}`;
+  const n = add.length + chg.length + miss.length; $('#cuGo').disabled = !n; $('#cuGo').textContent = add.length || chg.length || miss.length ? `Apply ${add.length} new + ${chg.length} changed + ${miss.length} removed` : 'Nothing to apply';
 }
 function cuApply() {
   if (!canEdit(CU_ENTRY)) return toast('Blocked: Project Control or the Project Engineer uploads cost');
@@ -3239,6 +3384,12 @@ function cuApply() {
   let nid = Math.max(0, ...DB.cost.map(c => +String(c.id).slice(3) || 0));
   P.add.forEach(o => { const c = Object.assign({}, o); delete c.row; delete c.key; c.id = 'CL-' + String(++nid).padStart(4, '0'); c.pid = p.id; c.bat = bat; c.ref = o.src === 'ERP' ? (o.poNo || o.prNo) : 'HR payroll ' + ymLabel(o.month); c.log = [{ d: T, by: who, a: 'imported (' + bat + ')' }]; DB.cost.push(c); });
   P.chg.forEach(({ o, c, f }) => { c.log = c.log || []; f.forEach(k => { c.log.push({ d: T, by: who, a: `${k}: ${c[k] ?? '—'} → ${o[k]} (${bat})` }); c[k] = o[k]; }); if (o.msId && !c.msId) c.msId = o.msId; c.bat = bat; });
+  /* Full refresh (CPO decision 2026-10-03): this upload is this project's complete current
+     ERP extract / manpower list, so a row that existed before but isn't in it anymore is
+     removed, not left to linger. Removed rows are listed individually in the history entry
+     below (not just a count) so a removal is always traceable after the fact. */
+  const removedRefs = P.miss.map(c => CU.src === 'ERP' ? `${c.poNo || c.prNo} (${c.supplier})` : `${c.name} · ${ymLabel(c.month)}`);
+  P.miss.forEach(c => { const i = DB.cost.indexOf(c); if (i >= 0) DB.cost.splice(i, 1); });
   /* New ERP categories are only committed to Setup → ERP cost categories here, on Apply —
      never at preview time, so cancelling an upload never changes Setup. ERP_CAT is a const
      array mutated in place (never reassigned), kept in sync with Setup's Master Data list
@@ -3249,8 +3400,8 @@ function cuApply() {
     if (toAdd.length) { const oi = ERP_CAT.indexOf('Others'); ERP_CAT.splice(oi < 0 ? ERP_CAT.length : oi, 0, ...toAdd); hist(p.id, `Cost update — new ERP cost categories registered in Setup: ${toAdd.join(', ')}`); }
   }
   DB.upl.push({ id: bat, pid: p.id, src: CU.src, file: CU.file, by: who, on: T, n: { add: P.add.length, chg: P.chg.length, same: P.same.length, rej: CU.res.rej.length, miss: P.miss.length }, amt: sum(P.add, o => o.amt) });
-  hist(p.id, `Cost update — ${CU.src === 'ERP' ? 'ERP extract' : 'HR manpower list'} uploaded (${CU.file}): ${P.add.length} new, ${P.chg.length} changed, ${CU.res.rej.length} rejected · ${bat}`);
-  persist(); closeModal(); toast(`${bat}: ${P.add.length} new, ${P.chg.length} changed`); S.cuTab = CU.src === 'ERP' ? 'erp' : 'mp'; planRender();
+  hist(p.id, `Cost update — ${CU.src === 'ERP' ? 'ERP extract' : 'HR manpower list'} uploaded (${CU.file}): ${P.add.length} new, ${P.chg.length} changed, ${CU.res.rej.length} rejected, ${P.miss.length} removed (full refresh) · ${bat}${removedRefs.length ? ' — removed: ' + removedRefs.slice(0, 15).join(', ') + (removedRefs.length > 15 ? ` +${removedRefs.length - 15} more` : '') : ''}`);
+  persist(); closeModal(); toast(`${bat}: ${P.add.length} new, ${P.chg.length} changed, ${P.miss.length} removed`); S.cuTab = CU.src === 'ERP' ? 'erp' : 'mp'; planRender();
 }
 function cuTag(id, v) { const c = DB.cost.find(x => x.id === id); if (!canEdit(['Project Control'])) return toast('Blocked: Project Control tags cost to WBS'); const m = blMs(c.pid).find(x => x.id === +v); c.log = c.log || []; c.log.push({ d: CFG.TODAY, by: actor(), a: `tagged to ${m ? m.wbs : 'none'}` }); c.msId = m ? m.id : null; persist(); planRender(); }
 /* Manual category correction — same edit pattern as cuTag/Milestone above, so an ERP
@@ -3319,7 +3470,7 @@ ROUTES.cost = (id, tab) => {
     const catTd = x => pc ? selTd('ct_' + x.id, ERP_CAT, x.cat, `cuCat('${x.id}',this.value)`) : `<td>${esc(x.cat)}</td>`;
     const tbl = src === 'ERP' ? `<div class="tw"><table class="t cuT"><thead><tr><th>Supplier / vendor</th><th>PR no.</th><th>PO no.</th><th>Delivery date</th><th>Category</th><th>Term</th><th>Milestone</th><th class="n">Amount</th><th>ERP status</th><th>Counts?</th></tr></thead><tbody>${xs.map(x => `<tr><td>${esc(x.supplier)}</td><td class="mono small">${esc(x.prNo)}</td><td class="mono small">${esc(x.poNo)}</td><td>${fmtD(x.date)}</td>${catTd(x)}<td class="small">${esc(x.term)}</td>${tag(x)}<td class="n">${RM(x.amt)}</td><td><span class="b ${x.status === 'Approved' ? 'good' : x.status === 'Pending' ? 'warn' : 'mute'}">${x.status}</span></td><td class="small">${COST_OK(x) ? 'spent' : x.status === 'Pending' ? 'committed' : '—'}</td></tr>`).join('') || '<tr><td colspan="10" class="empty">No rows</td></tr>'}</tbody><tfoot><tr><td colspan="7">${xs.length} rows · approved ${RM(sum(xs.filter(COST_OK), x => x.amt))} · pending ${RM(sum(xs.filter(x => x.status === 'Pending'), x => x.amt))}</td><td class="n">${RM(sum(xs, x => x.amt))}</td><td colspan="2"></td></tr></tfoot></table></div>`
       : `<div class="tw"><table class="t cuT"><thead><tr><th>Month</th><th>Name</th><th>Position</th><th class="n">Rate</th><th class="n" data-tip="Total of the 1.0, 1.5 and 2.0 hour bands">Hours</th><th class="n">Sub total</th><th class="n">Ded./add.</th><th class="n">Grand total</th><th>Milestone</th><th>Remark</th></tr></thead><tbody>${xs.map(x => `<tr><td>${ymLabel(x.month)}</td><td>${esc(x.name)}</td><td>${esc(x.pos)}</td><td class="n">${x.rate ?? '—'}</td><td class="n">${x.days ?? '—'}${x.h15 || x.h20 ? `<div class="small muted">${[x.h10 ? x.h10 + ' @1.0' : '', x.h15 ? x.h15 + ' @1.5' : '', x.h20 ? x.h20 + ' @2.0' : ''].filter(Boolean).join(' · ')}</div>` : ''}</td><td class="n">${x.sub == null ? '—' : RM(x.sub)}</td><td class="n">${x.adj ? RM(x.adj) : ''}</td><td class="n"><b>${RM(x.amt)}</b></td>${tag(x)}<td class="small">${esc(x.rm || '')}</td></tr>`).join('') || '<tr><td colspan="10" class="empty">No rows</td></tr>'}</tbody><tfoot><tr><td colspan="7">${xs.length} rows · ${new Set(xs.map(x => x.month + x.name)).size} person-months</td><td class="n">${RM(sum(xs, x => x.amt))}</td><td colspan="2"></td></tr></tfoot></table></div>`;
-    body = card(src === 'ERP' ? 'ERP cost lines' : 'Manpower cost (HR list)', filt + tbl, { src: src === 'ERP' ? 'ERP extract upload · key PO + PR + supplier + category · only "Approved" counts in spent' : 'HR manpower list upload · key month + name + position · counts in full (payroll already paid)' });
+    body = card(src === 'ERP' ? 'ERP cost lines' : 'Manpower cost (HR list)', filt + tbl, { src: src === 'ERP' ? 'ERP extract upload · key PO + PR + supplier · only "Approved" counts in spent' : 'HR manpower list upload · key month + name + position · counts in full (payroll already paid)' });
   }
   if (tb === 'misc') {
     const xs = costOf(p.id, 'MISC').slice().sort((a, b) => b.date.localeCompare(a.date)), n = S.mn, ent = canEdit(CU_ENTRY), pm = role() === 'Project Manager';
@@ -6929,6 +7080,12 @@ function pfSync() {
   if (id && /^\d+$/.test(id)) pid = +id;
   else if (parts[0] === 'order' && id) { const o = typeof oById === 'function' ? oById(decodeURIComponent(id)) : null; if (o) pid = o.cid; }
   if (pid && pById(pid)) { if (String(S.pid) !== String(pid)) { S.pid = String(pid); const p = pById(pid); S.dashTab = p.kind === 'Contract' ? 'contracts' : 'projects'; } }
+  /* The visible dropdown is gone (2026-10-05), so there is no longer any way to clear S.pid by hand.
+     Portfolio-level pages (Dashboard, My Actions, Document Repository, Claims…) read S.pid as a
+     global filter — left alone it would stay stuck on the last record visited and silently
+     filter them. S.pid still follows whichever record page is open (pages and sidebar links
+     read it); on a portfolio-level page with no record id in the URL it resets to 'all'. */
+  else if ((PF_NOID.includes(parts[0]) || parts[0] === 'claims') && !id) S.pid = 'all';   /* 'claims' = portfolio-wide claims register (g_claims.js), takes no id */
   pfFill();
 }
 (function () {
