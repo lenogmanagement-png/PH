@@ -424,7 +424,7 @@ const CFG = {
      overdue alerts, update cadence, the S-curve as-of point, document ageing,
      the LAP week and every watch list — so it must be the real date, in Labuan
      time, not the machine's UTC date and not a frozen prototype constant. */
-  BUILD: '2026-10-05a',      /* shown in Setup and on the as-of badge — check this after a republish */
+  BUILD: '2026-10-05b',      /* shown in Setup and on the as-of badge — check this after a republish */
   TODAY: (() => {
     try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur' }).format(new Date()); }
     catch (e) { return new Date(Date.now() + 288e5).toISOString().slice(0, 10); }   /* UTC+8, no DST in Malaysia */
@@ -1937,6 +1937,40 @@ const xerDate = s => s ? s.slice(0, 10) : '';
 const PR_ABBR = { PR_FS: 'FS', PR_FF: 'FF', PR_SS: 'SS', PR_SF: 'SF' };
 let P6 = null;
 function p6EmptyMs(pid) { return blMs(pid).filter(m => !DB.act.some(a => a.lvl === 4 && a.ms === m.id)); }
+/* All activities under a milestone: its L4s and everything below them. */
+function p6Under(msId) { const out = [], q = DB.act.filter(a => a.lvl === 4 && a.ms === msId); while (q.length) { const a = q.shift(); out.push(a); DB.act.filter(x => x.parent === a.id).forEach(x => q.push(x)); } return out; }
+/* Full refresh (CPO decision 2026-10-05): importing P6 into a milestone that already has activities
+   REFRESHES it from the new file instead of refusing. Matched activities are updated IN PLACE (same id),
+   so METC links, progress updates and the manpower loading that point at them survive. Matching:
+   a task by its P6 task code; a folder by level + name under the same matched parent. An activity the
+   file no longer carries is removed - unless it has progress recorded or a METC item linked to it
+   (those are kept and listed, never silently lost). A blank MH / role in the file never wipes a value
+   keyed in by hand. */
+function p6Sync(rows) {
+  const matchOf = {}, used = new Set(), idOfKey = {};
+  const msIds = [...new Set(rows.filter(r => r.lvl === 4).map(r => r.msId))];
+  const ex = {}; msIds.forEach(id => ex[id] = p6Under(id));
+  rows.forEach(r => {
+    const msId = r.msId != null ? r.msId : (function f(k) { const x = rows.find(y => y.key === k); return x ? (x.msId != null ? x.msId : f(x.parentKey)) : null; })(r.parentKey);
+    r._ms = msId;
+    const pool = (ex[msId] || []).filter(a => !used.has(a.id)); let m = null;
+    if (!r.folder) m = pool.find(a => a.code === r.code);
+    else { const par = r.parentKey ? matchOf[r.parentKey] : null; m = pool.find(a => a.lvl === r.lvl && String(a.name).toLowerCase() === String(r.name).toLowerCase() && ((par ? a.parent === par.id : a.parent == null))); }
+    if (m) { used.add(m.id); matchOf[r.key] = m; }
+  });
+  const stale = msIds.flatMap(id => ex[id]).filter(a => !used.has(a.id));
+  /* keep what carries state; then keep the folders above it */
+  const keep = new Set(stale.filter(a => (+a.prog || 0) > 0 || DB.metc.some(x => x.act === a.id)).map(a => a.id));
+  let grew = true; while (grew) { grew = false; stale.forEach(a => { if (!keep.has(a.id) && stale.some(c => keep.has(c.id) && c.parent === a.id)) { keep.add(a.id); grew = true; } }); }
+  /* a stale activity whose child is matched/updated must also stay (otherwise the child is orphaned) */
+  stale.forEach(a => { if (!keep.has(a.id) && DB.act.some(c => c.parent === a.id && used.has(c.id))) keep.add(a.id); });
+  const drop = stale.filter(a => !keep.has(a.id)), kept = stale.filter(a => keep.has(a.id));
+  const per = {}; msIds.forEach(id => per[id] = { add: 0, upd: 0, drop: 0, kept: 0 });
+  rows.forEach(r => { if (r.folder) return; per[r._ms][matchOf[r.key] ? 'upd' : 'add']++; });
+  drop.forEach(a => { const m = p6MsOf(a); if (per[m]) per[m].drop++; }); kept.forEach(a => { const m = p6MsOf(a); if (per[m]) per[m].kept++; });
+  return { matchOf, drop, kept, per };
+}
+function p6MsOf(a) { let x = a; while (x && x.lvl !== 4) x = DB.act.find(y => y.id === x.parent); return x ? x.ms : null; }
 function p6Open(pid) {
   if (!canEdit(['Project Control'])) return toast('Blocked: Project Control maintains the schedule');
   P6 = { pid, file: '', err: '', T: null, projId: '', anchor: '', map: {} };
@@ -2074,7 +2108,10 @@ function p6Build() {
     if (!T.TASKPRED) warn.push('File has no TASKPRED table — predecessors import blank.');
     else { const noPred = leaves.filter(r => !r.predCodes.length).length; if (noPred) warn.push(`${noPred}/${leaves.length} activities have no predecessor in the file.`); }
   }
-  return { rows, warn, summary, unmapped, mode };
+  const sync = p6Sync(rows);
+  summary.forEach(g => { g.sync = sync.per[g.m.id] || { add: 0, upd: 0, drop: 0, kept: 0 }; });
+  summary.filter(g => g.sync.kept).forEach(g => warn.push(`${g.m.wbs} ${g.m.name}: ${g.sync.kept} existing activit${g.sync.kept > 1 ? 'ies are' : 'y is'} not in the new file but ${g.sync.kept > 1 ? 'carry' : 'carries'} progress or a METC link, so ${g.sync.kept > 1 ? 'they stay' : 'it stays'} — check the L4 weights still total 100%.`));
+  return { rows, warn, summary, unmapped, mode, sync };
 }
 function p6ProjPickHtml(projs) {
   if (projs.length <= 1) return projs.length ? `<div class="small muted" style="margin-top:10px">Project in file: <b>${esc(projs[0].proj_short_name)}</b></div>` : '';
@@ -2089,12 +2126,12 @@ function p6AnchorHtml() {
     <div style="max-height:180px;overflow:auto;border:1px solid var(--line-2);border-radius:8px;padding:8px">${tree.roots.map(r => render(r, 0)).join('') || '<div class="empty">No tasked WBS nodes found for this project.</div>'}</div></div>`;
 }
 function p6MapHtml() {
-  const units = p6Units(), empties = p6EmptyMs(P6.pid), tree = p6WbsTree(P6.T, P6.projId);
+  const units = p6Units(), empties = blMs(P6.pid), tree = p6WbsTree(P6.T, P6.projId), nEx = id => p6Under(id).length;
   if (!units.length) return `<div class="errsum" style="margin-top:12px">The scope node has no child nodes with tasks to map — pick a higher node in step 2.</div>`;
   const cnt = id => (tree.tasksByWbs[id] || []).length + (tree.kids[id] || []).reduce((a, k) => a + cnt(k.wbs_id), 0);
   return `<div style="margin-top:12px"><label class="small" style="font-weight:650">3. Map each P6 node to a baseline milestone</label>
-    <div class="small muted" style="margin:2px 0 6px">Several P6 nodes may go into the same milestone. A node left on “— not imported —” is skipped. Only milestones with no activities yet are offered.</div>
-    <div class="tw"><table class="t"><thead><tr><th>P6 node</th><th class="n">Tasks</th><th style="min-width:260px">Baseline milestone</th></tr></thead><tbody>${units.map(u => `<tr><td>${esc(u.wbs_short_name)} ${esc(u.wbs_name)}</td><td class="n">${cnt(u.wbs_id)}</td><td class="ed"><select class="ti" onchange="p6SetMap('${u.wbs_id}',this.value)"><option value="">— not imported —</option>${empties.map(m => `<option value="${m.id}" ${String(m.id) === String(P6.map[u.wbs_id]) ? 'selected' : ''}>${m.wbs} ${esc(m.name)}</option>`).join('')}</select></td></tr>`).join('')}</tbody></table></div></div>`;
+    <div class="small muted" style="margin:2px 0 6px">Several P6 nodes may go into the same milestone. A node left on “— not imported —” is skipped. A milestone that already has activities is <b>refreshed</b> from the file: matched activities are updated in place (progress, METC links and loading survive), new ones are added, ones the file dropped are removed unless they carry progress or a METC link.</div>
+    <div class="tw"><table class="t"><thead><tr><th>P6 node</th><th class="n">Tasks</th><th style="min-width:260px">Baseline milestone</th></tr></thead><tbody>${units.map(u => `<tr><td>${esc(u.wbs_short_name)} ${esc(u.wbs_name)}</td><td class="n">${cnt(u.wbs_id)}</td><td class="ed"><select class="ti" onchange="p6SetMap('${u.wbs_id}',this.value)"><option value="">— not imported —</option>${empties.map(m => `<option value="${m.id}" ${String(m.id) === String(P6.map[u.wbs_id]) ? 'selected' : ''}>${m.wbs} ${esc(m.name)}${nEx(m.id) ? ` — has ${nEx(m.id)} activities, will be refreshed` : ''}</option>`).join('')}</select></td></tr>`).join('')}</tbody></table></div></div>`;
 }
 function p6PreviewHtml(built) {
   const { rows, warn, summary } = built;
@@ -2102,7 +2139,7 @@ function p6PreviewHtml(built) {
   const render = r => { const kids = rows.filter(x => x.parentKey === r.key); return `<tr class="lvl${r.lvl}"><td class="mono">${esc(r.code)}</td><td>${esc(r.name)}</td><td class="n">L${r.lvl}</td><td>${fmtD(r.s)}</td><td>${fmtD(r.e)}</td><td class="n">${r.lvl === 4 ? pct(r.w, 0) : ''}</td><td class="n">${r.mh || ''}</td><td class="small">${esc(r.role || '')}</td><td class="small mono">${esc(r.predCodes.join(', '))}</td></tr>` + kids.map(render).join(''); };
   return `<div style="margin-top:12px"><label class="small" style="font-weight:650">4. Preview</label>
     ${warn.map(w => `<div class="warnline">${esc(w)}</div>`).join('')}
-    <div class="tw" style="margin-top:8px"><table class="t"><thead><tr><th>Baseline milestone</th><th>From P6 node(s)</th><th class="n">Activities</th><th>P6 start → finish</th><th>Baseline window</th><th></th></tr></thead><tbody>${summary.map(g => `<tr><td>${g.m.wbs} ${esc(g.m.name)}</td><td class="small">${esc(g.units.join('; '))}</td><td class="n">${g.n}</td><td>${fmtD(g.s)} → ${fmtD(g.e)}</td><td>${fmtD(g.m.s)} → ${fmtD(g.m.e)}</td><td>${g.inside ? '<span class="b good">inside</span>' : '<span class="b warn">outside</span>'}</td></tr>`).join('')}</tbody></table></div>
+    <div class="tw" style="margin-top:8px"><table class="t"><thead><tr><th>Baseline milestone</th><th>From P6 node(s)</th><th class="n">Activities</th><th>P6 start → finish</th><th>Baseline window</th><th></th><th>Against what is there now</th></tr></thead><tbody>${summary.map(g => `<tr><td>${g.m.wbs} ${esc(g.m.name)}</td><td class="small">${esc(g.units.join('; '))}</td><td class="n">${g.n}</td><td>${fmtD(g.s)} → ${fmtD(g.e)}</td><td>${fmtD(g.m.s)} → ${fmtD(g.m.e)}</td><td>${g.inside ? '<span class="b good">inside</span>' : '<span class="b warn">outside</span>'}</td><td class="small">${g.sync.upd + g.sync.drop + g.sync.kept ? `${g.sync.add} new · ${g.sync.upd} updated · ${g.sync.drop} removed${g.sync.kept ? ` · ${g.sync.kept} kept` : ''}` : '<span class="muted">empty — all new</span>'}</td></tr>`).join('')}</tbody></table></div>
     <div class="tw" style="max-height:300px;overflow:auto;margin-top:10px"><table class="t"><thead><tr><th>Code</th><th>Activity</th><th class="n">Lvl</th><th>Start</th><th>Finish</th><th class="n">Wt%</th><th class="n">MH</th><th>Role</th><th>Predecessor</th></tr></thead><tbody>${summary.map(g => `<tr class="msrow"><td class="mono">${g.m.wbs}</td><td colspan="8">🔒 ${esc(g.m.name)}</td></tr>` + rows.filter(r => !r.parentKey && r.msId === g.m.id).map(render).join('')).join('')}</tbody></table></div></div>`;
 }
 function p6Render() {
@@ -2112,13 +2149,13 @@ function p6Render() {
   $('#modalRoot').innerHTML = `<div class="mask" onclick="if(event.target===this)closeModal()"><div class="modal" role="dialog" aria-modal="true" style="max-width:860px"><div class="mh"><h3>Import P6 schedule (.xer)</h3><button class="x" onclick="closeModal()" aria-label="Close">×</button></div>
     <div class="mb" id="p6Body">
       <div class="small muted" style="margin-bottom:6px">Reads <b>PROJWBS</b> and <b>TASK</b> (and <b>TASKPRED</b> / <b>TASKRSRC</b> when present). The baseline stays locked: each P6 WBS node is mapped to one of its milestones, and the activities, dates and durations come from P6. MH, role and predecessor import blank when the file has no resource or logic loading.</div>
-      ${!empties.length ? `<div class="errsum">${blMs(P6.pid).length ? 'Every baseline milestone already has activities — import only runs into an empty milestone.' : 'No baseline milestones registered yet — set the baseline first.'}</div>` : ''}
-      ${busy && empties.length ? `<div class="small muted">${busy} milestone(s) already have activities — not offered. Import only runs into an empty milestone.</div>` : ''}
+      ${!blMs(P6.pid).length ? `<div class="errsum">No baseline milestones registered yet — set the baseline first.</div>` : ''}
+      ${busy ? `<div class="small muted">${busy} milestone(s) already have activities. Importing into one refreshes it from the new file (full refresh).</div>` : ''}
       <div style="margin-top:8px"><label class="small" style="font-weight:650">1. .xer file</label><input type="file" accept=".xer" onchange="p6Read(this.files[0])"></div>
       ${P6.err ? `<div class="errsum" style="margin-top:12px">${esc(P6.err)}</div>` : ''}
       ${P6.T ? p6ProjPickHtml(projs) : ''}
       ${P6.T && P6.projId ? p6AnchorHtml() : ''}
-      ${P6.T && P6.anchor && empties.length ? p6MapHtml() : ''}
+      ${P6.T && P6.anchor && blMs(P6.pid).length ? p6MapHtml() : ''}
       ${built ? p6PreviewHtml(built) : ''}
     </div>
     <div class="mf"><span class="sp"></span><button class="btn" onclick="closeModal()">Cancel</button><button class="btn pri" ${built && built.rows.length ? '' : 'disabled'} onclick="p6Apply()">${built && built.rows.length ? `Apply — import ${nAct} activities into ${nMs} milestone${nMs > 1 ? 's' : ''}` : 'Apply'}</button></div></div></div>`;
@@ -2127,15 +2164,25 @@ function p6Render() {
 function p6Apply() {
   if (!canEdit(['Project Control'])) return toast('Blocked: Project Control maintains the schedule');
   const built = p6Build(); if (!built || !built.rows.length) return;
-  const ids = built.summary.map(g => g.m.id);
-  if (ids.some(id => DB.act.some(a => a.lvl === 4 && a.ms === id))) { toast('Blocked: a mapped milestone now has activities — reopen the import'); return p6Render(); }
+  const S6 = built.sync;
   let id = Math.max(0, ...DB.act.map(a => a.id)); const idOf = {};
-  built.rows.forEach(r => idOf[r.key] = ++id);
-  built.rows.forEach(r => DB.act.push({ id: idOf[r.key], pid: P6.pid, ms: r.lvl === 4 ? r.msId : null, parent: r.parentKey ? idOf[r.parentKey] : null, lvl: r.lvl,
-    code: r.code, name: r.name, s: r.s, e: r.e, role: r.role || '', mh: r.mh || 0, w: r.lvl === 4 ? (r.w || 0) : 0, pred: (r.predCodes || []).join(', ') }));
+  built.rows.forEach(r => { const m = S6.matchOf[r.key]; idOf[r.key] = m ? m.id : ++id; });
+  built.rows.forEach(r => {
+    const m = S6.matchOf[r.key], parent = r.parentKey ? idOf[r.parentKey] : null;
+    if (m) {
+      /* refresh in place: the file wins on name / dates / predecessors / weight; MH and role only when the file has them */
+      Object.assign(m, { code: r.code, name: r.name, s: r.s, e: r.e, parent, lvl: r.lvl, ms: r.lvl === 4 ? r.msId : null, pred: (r.predCodes || []).join(', ') });
+      if (r.mh) m.mh = r.mh; if (r.role) m.role = r.role;
+      m.w = r.lvl === 4 ? (r.w || 0) : 0;
+    } else DB.act.push({ id: idOf[r.key], pid: P6.pid, ms: r.lvl === 4 ? r.msId : null, parent, lvl: r.lvl,
+      code: r.code, name: r.name, s: r.s, e: r.e, role: r.role || '', mh: r.mh || 0, w: r.lvl === 4 ? (r.w || 0) : 0, pred: (r.predCodes || []).join(', ') });
+  });
+  const dropIds = new Set(S6.drop.map(a => a.id)), droppedCodes = S6.drop.filter(a => a.lvl >= 4).map(a => a.code);
+  DB.act = DB.act.filter(a => !dropIds.has(a.id));
   const nAct = built.rows.filter(r => !r.folder).length, list = built.summary.map(g => `${g.m.wbs} (${g.n})`).join(', ');
-  hist(P6.pid, `Schedule: P6 import (${esc(P6.file)}) — ${nAct} activities into ${built.summary.length} milestone(s): ${list}`);
-  persist(); closeModal(); toast(`P6 import: ${nAct} activities into ${built.summary.length} milestone(s)`); planRender();
+  const tot = Object.values(S6.per).reduce((a, x) => ({ add: a.add + x.add, upd: a.upd + x.upd, drop: a.drop + x.drop, kept: a.kept + x.kept }), { add: 0, upd: 0, drop: 0, kept: 0 });
+  hist(P6.pid, `Schedule: P6 import (${esc(P6.file)}) — ${nAct} activities into ${built.summary.length} milestone(s): ${list}${tot.upd || tot.drop || tot.kept ? ` · full refresh: ${tot.add} new, ${tot.upd} updated in place, ${tot.drop} removed, ${tot.kept} kept (progress / METC link)` : ''}${droppedCodes.length ? ' — removed: ' + droppedCodes.slice(0, 15).join(', ') + (droppedCodes.length > 15 ? ` +${droppedCodes.length - 15} more` : '') : ''}`);
+  persist(); closeModal(); toast(`P6 import: ${tot.add} new, ${tot.upd} updated, ${tot.drop} removed in ${built.summary.length} milestone(s)`); planRender();
 }
 
 /* ================= 2. METC READINESS — Project Delivery (PE) ================= */
@@ -3366,9 +3413,9 @@ function cuPreview() {
      Apply, not kept. Safe under LENOG's actual export habit (each re-export only ever adds
      rows, never drops old ones), but flagged loudly here in case a wrong or partial file is
      ever selected by mistake. */
-  const miss = ex.filter(c => !last[cuKey(c)]); CU.plan = { add, chg, same, miss };
+  const miss = ex.filter(c => !c.hand && !last[cuKey(c)]); CU.plan = { add, chg, same, miss };
   const tot = sum(rows, o => o.amt);
-  const wipesAll = miss.length && miss.length === ex.length;
+  const wipesAll = miss.length && miss.length === ex.filter(c => !c.hand).length;
   body.innerHTML = `<div class="small muted" style="margin-bottom:8px">${esc(CU.file)} · ${r.rows.length} rows read</div>
     <div class="kpis">${kpi('New', add.length, RMc(sum(add, o => o.amt)))}${kpi('Changed', chg.length, chg.length ? [...new Set(chg.flatMap(x => x.f))].join(', ') : '', chg.length ? 'warn' : '')}${kpi('Unchanged', same.length, '')}${kpi('Rejected', r.rej.length, r.rej.length ? 'fix and re-upload' : '', r.rej.length ? 'bad' : '')}${kpi('Removed', miss.length, miss.length ? 'not in this file' : '', miss.length ? 'bad' : '')}${kpi('File total', RMc(tot), CU.src === 'ERP' ? RMc(sum(rows.filter(o => o.status === 'Approved'), o => o.amt)) + ' approved' : '')}</div>
     ${wipesAll ? `<div class="warnline bad">This file matches none of the ${ex.length} previously imported row(s) — applying it would remove all of them. Check this is the right file and project before continuing.</div>` : ''}
@@ -5043,7 +5090,7 @@ function ctBar(p, cur) {
   return `<div class="ctbar">
     ${it('ctbase', 'Baseline · Tier 1', `Schedule of Rates <span class="b ${b.st === 'CPO Approved' ? 'good' : b.st === 'Draft' ? 'mute' : 'warn'}">${b.st === 'CPO Approved' ? 'Rev ' + b.rev + ' approved' : b.st}</span>`)}
     ${it('ctterms', 'Baseline · Tier 1', `Invoicing &amp; run-rate <span class="b ${b.terms.payDays ? 'good' : 'mute'}">${b.terms.payDays ? b.terms.payDays + ' d terms' : 'not set'}</span>`)}
-    ${(() => { const O = (DB.ord || []).filter(o => o.cid === p.id), op = O.filter(oOpen).length; return it('orders', 'Tier 2 · Call-offs', `Order tracking <span class="b ${O.length ? (op ? 'warn' : 'good') : 'mute'}">${O.length ? (op ? op + ' open' : 'all closed') : 'no CFS'}</span>`); })()}
+    ${(() => { const O = (DB.ord || []).filter(o => o.cid === p.id && !o.arc), op = O.filter(oOpen).length; return it('orders', 'Tier 2 · Call-offs', `Order tracking <span class="b ${O.length ? (op ? 'warn' : 'good') : 'mute'}">${O.length ? (op ? op + ' open' : 'all closed') : 'no CFS'}</span>`); })()}
     ${it('cockpit', 'Overview', `Contract cockpit <span class="small muted">${m.util == null ? 'ceiling TBC' : pct(m.util, 0) + ' drawn'}</span>`)}</div>`;
 }
 const ctHead = (p, title, sub, cur) => `<div class="ph"><div><div class="crumb"><a href="#/budget">Project &amp; Contract Baseline</a> · Contract ${esc(p.code)}</div><h1>${title}</h1><div class="sub">${sub}</div></div></div>${headerStrip(p)}${ctBar(p, cur)}`;
@@ -5097,20 +5144,32 @@ function suPreview() {
   const R = SU.res, box = $('#suBody'); if (R.err) { box.insertAdjacentHTML('afterbegin', `<div class="errsum">${esc(R.err)}</div>`); return; }
   const cur = sorOf(SU.cid), curNo = new Set(cur.map(l => l.no.toLowerCase()));
   const upd = R.rows.filter(r => curNo.has(r.no.toLowerCase())), add = R.rows.filter(r => !curNo.has(r.no.toLowerCase()));
-  const gone = cur.filter(l => !R.rows.some(r => r.no.toLowerCase() === l.no.toLowerCase()));
+  /* Full refresh (CPO decision 2026-10-05): the file is the complete current rate schedule. A line it
+     carries overwrites the stored one, every field; a line it no longer carries is removed. Safe: the
+     schedule can only be imported while the revision is open (an approved revision is locked), and
+     PO lines already priced keep their own copy of rate / cost / ceiling. */
+  const inFile = new Set(R.rows.map(r => r.no.toLowerCase())), gone = cur.filter(l => !inFile.has(l.no.toLowerCase()));
+  const byNo = Object.fromEntries(cur.map(l => [l.no.toLowerCase(), l]));
+  const loses = upd.filter(r => { const l = byNo[r.no.toLowerCase()]; return (l.cost && !r.cost) || (l.ceil && !r.ceil); });
+  const wipesAll = gone.length && gone.length === cur.length;
   SU.plan = { upd, add, gone };
-  box.innerHTML = `<div class="kpis" style="margin-bottom:12px">${kpi('Rows read', R.rows.length, esc(SU.file))}${kpi('New items', add.length)}${kpi('Updated', upd.length)}${kpi('Rejected', R.rej.length, R.rej.length ? 'not imported' : '', R.rej.length ? 'bad' : '')}${kpi('Kept (not in file)', gone.length)}</div>
+  box.innerHTML = `<div class="kpis" style="margin-bottom:12px">${kpi('Rows read', R.rows.length, esc(SU.file))}${kpi('New items', add.length)}${kpi('Updated', upd.length)}${kpi('Rejected', R.rej.length, R.rej.length ? 'not imported' : '', R.rej.length ? 'bad' : '')}${kpi('Removed', gone.length, gone.length ? 'not in this file' : '', gone.length ? 'bad' : '')}</div>
+    ${wipesAll ? `<div class="warnline bad">This file matches none of the ${cur.length} rate line(s) already loaded — applying it would remove all of them. Check this is the right file and contract before continuing.</div>` : ''}
+    ${loses.length ? `<div class="warnline">${loses.length} line(s) have a base cost or ceiling in the hub that is blank in this file — the file wins, so those values will be cleared: ${loses.slice(0, 6).map(r => esc(r.no)).join(', ')}${loses.length > 6 ? ' …' : ''}</div>` : ''}
+    ${gone.length ? `<details style="margin-bottom:10px"><summary class="small"><b>${gone.length} line(s) will be removed</b> — not in this file</summary><ul class="small">${gone.slice(0, 30).map(l => `<li class="mono">${esc(l.no)} — ${esc((l.desc || '').slice(0, 70))}</li>`).join('')}</ul></details>` : ''}
     ${R.rej.length ? `<div class="errsum">${R.rej.length} row(s) rejected: ${R.rej.slice(0, 6).map(r => `row ${r.row} — ${esc(r.why)}`).join(' · ')}${R.rej.length > 6 ? ' …' : ''}</div>` : ''}
     ${R.nWarn ? `<div class="note-box" style="margin-bottom:10px"><b>${R.nWarn} check(s):</b><ul style="margin:4px 0 0 16px">${R.warn.slice(0, 8).map(w => `<li>${w}</li>`).join('')}</ul>${R.nWarn > 8 ? `<div class="small muted">…and ${R.nWarn - 8} more</div>` : ''}</div>` : ''}
     <div class="tw" style="max-height:300px;overflow:auto"><table class="t sorT"><thead><tr><th>Item</th><th>Description</th><th>Unit</th><th class="n">Client rate</th><th class="n">Base cost</th><th class="n">Cost ceiling</th><th class="n">Margin</th><th>Group</th></tr></thead><tbody>${R.rows.slice(0, 120).map(r => { const m = mgn(r.rate, r.cost); return `<tr><td class="mono">${esc(r.no)}</td><td class="d small">${esc(r.desc)}</td><td class="small">${esc(r.unit)}</td><td class="n">${RM(r.rate)}</td><td class="n ${r.cost ? '' : 'muted'}">${r.cost ? RM(r.cost) : 'blank'}</td><td class="n ${r.ceil ? '' : 'muted'}">${r.ceil ? RM(r.ceil) : '—'}</td><td class="n ${m == null ? 'muted' : m < 0 ? 'bad' : ''}">${m == null ? '—' : pct(m, 1)}</td><td class="small">${esc(r.grp)}</td></tr>`; }).join('')}</tbody></table>${R.rows.length > 120 ? `<div class="small muted" style="padding:6px">showing first 120 of ${R.rows.length}</div>` : ''}</div>`;
-  $('#suNote').textContent = `${add.length} added · ${upd.length} updated · ${gone.length} kept`; $('#suApply').disabled = !R.rows.length;
+  $('#suNote').textContent = `${add.length} added · ${upd.length} updated · ${gone.length} removed`; $('#suApply').disabled = !R.rows.length;
 }
 function suApply() {
   const R = SU.res, cid = SU.cid; if (!R || !R.rows.length) return;
   R.rows.forEach(r => { const ex = DB.sor.find(l => l.cid === cid && l.no.toLowerCase() === r.no.toLowerCase());
-    if (ex) Object.assign(ex, { desc: r.desc, unit: r.unit, rate: r.rate, cost: r.cost || ex.cost, ceil: r.ceil || ex.ceil, grp: r.grp || ex.grp });
+    if (ex) Object.assign(ex, { desc: r.desc, unit: r.unit, rate: r.rate, cost: r.cost, ceil: r.ceil, grp: r.grp });   /* file wins */
     else DB.sor.push({ cid, no: r.no, desc: r.desc, unit: r.unit, rate: r.rate, cost: r.cost, ceil: r.ceil, grp: r.grp }); });
-  cbLog(cid, `SOR import — ${SU.plan.add.length} added, ${SU.plan.upd.length} updated (${esc(SU.file)})`);
+  const goneNo = SU.plan.gone.map(l => l.no);
+  if (goneNo.length) DB.sor = DB.sor.filter(l => !(l.cid === cid && goneNo.includes(l.no)));
+  cbLog(cid, `SOR import — ${SU.plan.add.length} added, ${SU.plan.upd.length} updated, ${goneNo.length} removed (full refresh) (${esc(SU.file)})${goneNo.length ? ' — removed: ' + goneNo.slice(0, 20).join(', ') + (goneNo.length > 20 ? ` +${goneNo.length - 20} more` : '') : ''}`);
   persist(); closeModal(); toast(`${R.rows.length} line(s) imported`); planRender();
 }
 /* ---------- line edit + flow ---------- */
@@ -5412,7 +5471,11 @@ function oSt(o) {
   return 'PO Received';
 }
 const oById = id => DB.ord.find(o => o.id === id);
-const ordOf = cid => DB.ord.filter(o => o.cid === cid);
+/* Archived lines (arc) are PO lines a later CFS upload no longer carried — hidden from every list,
+   total and KPI, but never deleted (they hold priced SOR lines, progress and an audit log).
+   ordAllOf includes them: only the CFS importer needs that, to match and revive them. */
+const ordAllOf = cid => DB.ord.filter(o => o.cid === cid);
+const ordOf = cid => DB.ord.filter(o => o.cid === cid && !o.arc);
 const oKey = (po, seq) => String(po).trim().toLowerCase() + '|' + String(seq ?? '').trim();
 const oDue = o => o.expPay || (isDate(o.invDate) ? addDays(o.invDate, cbOf(o.cid).terms.payDays || 30) : null);
 const oLog = (o, a) => { o.log = o.log || []; o.log.push({ d: CFG.TODAY, by: actor(), a }); };
@@ -5483,29 +5546,37 @@ function cfsRead(file) {
 function cfsPasteRead() { const t = ($('#cfPaste').value || '').trim(); if (!t) return toast('Paste the rows first'); CF.res = cfsParse(t.split(/\r?\n/).map(l => l.split('\t'))); CF.file = 'pasted rows'; cfsPreview(); }
 function cfsPreview() {
   const R = CF.res, box = $('#cfBody'); if (R.err) { box.insertAdjacentHTML('afterbegin', `<div class="errsum">${esc(R.err)}</div>`); return; }
-  const cur = ordOf(CF.cid), curK = new Set(cur.map(o => oKey(o.po, o.seq)));
+  /* Full refresh (CPO decision 2026-10-05): the CFS workbook is the complete current register. A line it
+     carries overwrites the stored one (an archived line is revived); a line it no longer carries is
+     ARCHIVED, not deleted — it holds priced SOR lines, progress updates and a log that cannot be rebuilt. */
+  const all = ordAllOf(CF.cid), cur = all.filter(o => !o.arc), curK = new Set(all.map(o => oKey(o.po, o.seq))), fileK = new Set(R.rows.map(r => oKey(r.po, r.seq)));
   const upd = R.rows.filter(r => curK.has(oKey(r.po, r.seq))), add = R.rows.filter(r => !curK.has(oKey(r.po, r.seq)));
-  const gone = cur.filter(o => !R.rows.some(r => oKey(r.po, r.seq) === oKey(o.po, o.seq)));
-  CF.plan = { upd, add, gone };
+  const gone = cur.filter(o => !fileK.has(oKey(o.po, o.seq))), revive = all.filter(o => o.arc && fileK.has(oKey(o.po, o.seq)));
+  const wipesAll = gone.length && gone.length === cur.length;
+  CF.plan = { upd, add, gone, revive };
   const nPO = new Set(R.rows.map(r => r.po)).size, val = sum(R.rows, oVal);
-  box.innerHTML = `<div class="kpis" style="margin-bottom:12px">${kpi('Lines read', R.rows.length, `${nPO} PO(s) · ${esc(CF.file)}`)}${kpi('New', add.length)}${kpi('Updated', upd.length)}${kpi('Rejected', R.rej.length, R.rej.length ? 'not imported' : '', R.rej.length ? 'bad' : '')}${kpi('PO value in file', RM(val), '', 'fin')}</div>
+  box.innerHTML = `<div class="kpis" style="margin-bottom:12px">${kpi('Lines read', R.rows.length, `${nPO} PO(s) · ${esc(CF.file)}`)}${kpi('New', add.length)}${kpi('Updated', upd.length)}${kpi('Archived', gone.length, gone.length ? 'not in this file' : '', gone.length ? 'warn' : '')}${kpi('Rejected', R.rej.length, R.rej.length ? 'not imported' : '', R.rej.length ? 'bad' : '')}${kpi('PO value in file', RM(val), '', 'fin')}</div>
     ${R.rej.length ? `<div class="errsum">${R.rej.length} row(s) rejected: ${R.rej.slice(0, 6).map(r => `row ${r.row} — ${esc(r.why)}`).join(' · ')}${R.rej.length > 6 ? ' …' : ''}</div>` : ''}
     ${R.nWarn ? `<div class="note-box" style="margin-bottom:10px"><b>${R.nWarn} check(s):</b><ul style="margin:4px 0 0 16px">${R.warn.slice(0, 8).map(w => `<li>${esc(w)}</li>`).join('')}</ul>${R.nWarn > 8 ? `<div class="small muted">…and ${R.nWarn - 8} more</div>` : ''}</div>` : ''}
-    ${gone.length ? `<div class="info-box" style="margin-bottom:10px">${gone.length} line(s) already in the hub are not in this file — they are kept unchanged.</div>` : ''}
+    ${wipesAll ? `<div class="warnline bad">This file matches none of the ${cur.length} PO line(s) already in the hub — applying it would archive all of them. Check this is the right file and contract before continuing.</div>` : ''}
+    ${gone.length ? `<details style="margin-bottom:10px"><summary class="small"><b>${gone.length} line(s) will be archived</b> — in the hub but not in this file (hidden from the register and totals; progress, pricing and log kept)</summary><ul class="small">${gone.slice(0, 30).map(o => `<li>PO ${esc(o.po)} / ${esc(o.seq)} — ${esc((o.desc || '').slice(0, 60))} — ${RM(oVal(o))}</li>`).join('')}</ul></details>` : ''}
+    ${revive.length ? `<div class="info-box" style="margin-bottom:10px">${revive.length} previously archived line(s) are back in this file and will be restored.</div>` : ''}
     <div class="tw" style="max-height:290px;overflow:auto"><table class="t ordT"><thead><tr><th>PO No.</th><th>Line</th><th>PO date</th><th>Description</th><th class="n">Final value</th><th>Status</th><th>Invoice</th><th>Payment</th></tr></thead><tbody>
       ${R.rows.slice(0, 120).map(r => `<tr><td class="mono">${esc(r.po)}</td><td class="mono">${esc(r.seq)}</td><td class="small">${r.poDate ? fmtD(r.poDate) : '—'}</td><td class="small" style="max-width:280px">${esc((r.desc || '').slice(0, 90))}</td><td class="n">${RM(oVal(r))}</td><td><span class="b ${oSt(r) === 'Paid' ? 'good' : 'warn'}">${oSt(r)}</span></td><td class="small">${esc(r.invNo || '—')}</td><td class="small">${esc(r.payStatus || '—')}</td></tr>`).join('')}
     </tbody></table>${R.rows.length > 120 ? `<div class="small muted" style="padding:6px">showing first 120 of ${R.rows.length}</div>` : ''}</div>`;
-  $('#cfNote').textContent = `${add.length} added · ${upd.length} updated · ${gone.length} kept`; $('#cfApply').disabled = !R.rows.length;
+  $('#cfNote').textContent = `${add.length} added · ${upd.length} updated · ${gone.length} archived`; $('#cfApply').disabled = !R.rows.length;
 }
 function cfsApply() {
   const R = CF.res, cid = CF.cid; if (!R || !R.rows.length) return;
   R.rows.forEach(r => {
     const ex = DB.ord.find(o => o.cid === cid && oKey(o.po, o.seq) === oKey(r.po, r.seq));
     const data = Object.assign({}, r); delete data.row;
-    if (ex) { const before = oSt(ex); Object.assign(ex, data); if (oSt(ex) !== before) oLog(ex, `CFS import — status ${before} → ${oSt(ex)}`); }
+    if (ex) { const before = oSt(ex), wasArc = ex.arc; Object.assign(ex, data); if (wasArc) { ex.arc = false; oLog(ex, 'CFS import — restored (back in the file)'); } if (oSt(ex) !== before) oLog(ex, `CFS import — status ${before} → ${oSt(ex)}`); }
     else DB.ord.push(Object.assign({ id: 'OT-' + pById(cid).code + '-' + oKey(r.po, r.seq).replace(/[^a-z0-9.]/gi, ''), cid, lines: [], prog: [], log: [{ d: CFG.TODAY, by: actor(), a: 'imported from CFS' }], src: 'CFS' }, data));
   });
-  hist(cid, `Order tracking: CFS import — ${CF.plan.add.length} line(s) added, ${CF.plan.upd.length} updated (${CF.file})`);
+  /* lines the file no longer carries: archive (never delete) */
+  CF.plan.gone.forEach(o => { o.arc = true; oLog(o, 'CFS import — not in the latest file: archived'); });
+  hist(cid, `Order tracking: CFS import — ${CF.plan.add.length} line(s) added, ${CF.plan.upd.length} updated, ${CF.plan.gone.length} archived (full refresh) (${CF.file})${CF.plan.gone.length ? ' — archived: ' + CF.plan.gone.slice(0, 15).map(o => o.po + '/' + o.seq).join(', ') + (CF.plan.gone.length > 15 ? ` +${CF.plan.gone.length - 15} more` : '') : ''}`);
   DB.cb[cid] = Object.assign(cbOf(cid), { lastImp: CFG.TODAY, lastImpBy: role(), lastImpFile: CF.file });
   persist(); closeModal(); toast(`${R.rows.length} line(s) imported`); planRender();
 }
@@ -5795,8 +5866,8 @@ function ccParse(src, rows, cid) {
     let po = String(g('po') ?? '').trim();
     if (po && !POs.has(po.toLowerCase())) { unPO.add(po); po = ''; }
     if (src === 'ERP') {
-      const st0 = String(g('status') || '').trim(), st = /approv/i.test(st0) ? 'Approved' : /pend|open|await/i.test(st0) ? 'Pending' : /cancel|void/i.test(st0) ? 'Cancelled' : null;
-      if (!st) { rej.push({ row: i + 1, why: `status "${st0}" — use Approved / Pending / Cancelled` }); continue; }
+      const st0 = String(g('status') || '').trim(), st = /approv|complet/i.test(st0) ? 'Approved' : /pend|open|await/i.test(st0) ? 'Pending' : /cancel|void/i.test(st0) ? 'Cancelled' : null;
+      if (!st) { rej.push({ row: i + 1, why: `status "${st0}" — use Approved / Completed / Pending / Cancelled` }); continue; }
       const d = xDate(g('date'));
       out.push({ cid, src, supplier: String(g('supplier') || '').trim(), prNo: String(g('prNo') || '').trim(), poNo: String(g('poNo') || '').trim(), date: d && !String(d).startsWith('?') ? d : CFG.TODAY, month: ym(d && !String(d).startsWith('?') ? d : CFG.TODAY), cat: String(g('cat') || 'Others').trim() || 'Others', amt: Math.round(amt * 100) / 100, status: st, po, row: i + 1, desc: String(g('supplier') || '').trim() });
     } else {
@@ -5811,7 +5882,14 @@ function ccParse(src, rows, cid) {
   if (noPO) warn.push(`${noPO} line(s) carry no client PO — they go to the contract pool and are apportioned pro-rata by PO value in their month.`);
   return { rows: out, rej, warn, nWarn: warn.length };
 }
-const ccKey = c => (c.src === 'ERP' ? [c.poNo, c.prNo, c.supplier, c.cat, c.amt] : [c.month, c.name, c.pos]).map(x => String(x || '').toLowerCase()).join('|');
+/* Identity across uploads. The old ERP key included Category and Amount, so a corrected amount
+   (or a hand-corrected category) stopped matching its own row and was added as a DUPLICATE
+   instead of overwriting it. Identity is now PO + PR + Supplier, plus the occurrence number when
+   the same trio repeats in one file (two lines on one PO) — so nothing is merged away and
+   an amount change overwrites the row it belongs to. */
+const ccBase = c => (c.src === 'ERP' ? [c.poNo, c.prNo, c.supplier] : [c.month, c.name, c.pos]).map(x => String(x || '').toLowerCase()).join('|');
+function ccKeyed(rows) { const n = {}; return rows.map(r => { const b = ccBase(r); n[b] = (n[b] || 0) + 1; return { r, k: b + '#' + n[b] }; }); }
+const ccKey = ccBase;
 let CC = null;
 function ccOpen(cid, src) {
   if (!canEdit(CC_ENTRY)) return toast('Blocked: Project Control or the Project Engineer uploads contract cost');
@@ -5831,26 +5909,41 @@ function ccRead(file) { if (!file) return; if (!window.XLSX) return toast('Excel
 function ccPasteRead() { const t = ($('#ccPaste').value || '').trim(); if (!t) return toast('Paste the rows first'); CC.res = ccParse(CC.src, t.split(/\r?\n/).map(l => l.split('\t')), CC.cid); CC.file = 'pasted rows'; ccPreview(); }
 function ccPreview() {
   const R = CC.res, box = $('#ccBody'); if (R.err) { box.insertAdjacentHTML('afterbegin', `<div class="errsum">${esc(R.err)}</div>`); return; }
-  const cur = ccOf(CC.cid).filter(c => c.src === CC.src), curK = new Set(cur.map(ccKey));
-  const upd = R.rows.filter(r => curK.has(ccKey(r))), add = R.rows.filter(r => !curK.has(ccKey(r)));
-  CC.plan = { upd, add };
-  const tagged = R.rows.filter(r => r.po).length;
-  box.innerHTML = `<div class="kpis" style="margin-bottom:12px">${kpi('Rows read', R.rows.length, esc(CC.file))}${kpi('New', add.length)}${kpi('Updated', upd.length)}${kpi('Tagged to a PO', `${tagged} of ${R.rows.length}`, `${R.rows.length - tagged} to the contract pool`)}${kpi('Value', RM(sum(R.rows, r => r.amt)), '', 'fin')}</div>
+  /* Full refresh (CPO decision 2026-10-05): each upload is the complete current file for this
+     contract + source. A row the file carries overwrites its stored twin; a row the file no
+     longer carries is removed. Rows keyed in by hand (payroll "+ Add row") are never removed. */
+  const cur = ccOf(CC.cid).filter(c => c.src === CC.src), kc = ccKeyed(cur), curK = {}; kc.forEach(x => curK[x.k] = x.r);
+  const fk = ccKeyed(R.rows), seen = new Set(fk.map(x => x.k));
+  const add = fk.filter(x => !curK[x.k]).map(x => x.r), same = [], chg = [];
+  fk.filter(x => curK[x.k]).forEach(x => { const c = curK[x.k], f = ['amt', 'status', 'date', 'rate', 'days'].filter(k => k in x.r && x.r[k] != null && x.r[k] !== '' && String(x.r[k]) !== String(c[k] ?? '')); (f.length ? chg : same).push({ o: x.r, c, f }); });
+  const miss = kc.filter(x => !x.r.hand && !seen.has(x.k)).map(x => x.r);
+  const kept = cur.filter(c => c.hand).length;
+  CC.plan = { add, chg, same, miss };
+  const tagged = R.rows.filter(r => r.po).length, wipesAll = miss.length && miss.length === cur.filter(c => !c.hand).length;
+  box.innerHTML = `<div class="kpis" style="margin-bottom:12px">${kpi('Rows read', R.rows.length, esc(CC.file))}${kpi('New', add.length)}${kpi('Changed', chg.length, chg.length ? [...new Set(chg.flatMap(x => x.f))].join(', ') : '', chg.length ? 'warn' : '')}${kpi('Removed', miss.length, miss.length ? 'not in this file' : '', miss.length ? 'bad' : '')}${kpi('Tagged to a PO', `${tagged} of ${R.rows.length}`, `${R.rows.length - tagged} to the contract pool`)}${kpi('Value', RM(sum(R.rows, r => r.amt)), '', 'fin')}</div>
+    ${wipesAll ? `<div class="warnline bad">This file matches none of the ${miss.length} previously imported row(s) — applying it would remove all of them. Check this is the right file and contract before continuing.</div>` : ''}
+    ${kept ? `<div class="info-box" style="margin-bottom:10px">${kept} row(s) keyed in by hand are kept — they are never removed by an upload.</div>` : ''}
     ${R.rej.length ? `<div class="errsum">${R.rej.length} row(s) rejected: ${R.rej.slice(0, 5).map(r => `row ${r.row} — ${esc(r.why)}`).join(' · ')}</div>` : ''}
     ${R.nWarn ? `<div class="note-box" style="margin-bottom:10px"><ul style="margin:4px 0 0 16px">${R.warn.map(w => `<li>${esc(w)}</li>`).join('')}</ul></div>` : ''}
+    ${chg.length ? `<div class="tw" style="margin-top:10px;max-height:200px"><table class="t"><thead><tr><th>Changed</th><th>Field</th><th>Was</th><th>Now</th></tr></thead><tbody>${chg.flatMap(x => x.f.map(f => `<tr><td class="mono small">${esc(CC.src === 'ERP' ? x.o.poNo || x.o.prNo || x.o.supplier : x.o.name)}</td><td>${f}</td><td>${esc(f === 'amt' ? RM(x.c[f]) : x.c[f] ?? '')}</td><td><b>${esc(f === 'amt' ? RM(x.o[f]) : x.o[f])}</b></td></tr>`)).join('')}</tbody></table></div>` : ''}
+    ${miss.length ? `<details style="margin:10px 0"><summary class="small"><b>${miss.length} row(s) will be removed</b> — not in this file</summary><ul class="small">${miss.slice(0, 30).map(c => `<li>${esc(CC.src === 'ERP' ? (c.poNo || c.prNo || '') + ' · ' + (c.supplier || '') : c.month + ' · ' + c.name)} — ${RM(c.amt)}</li>`).join('')}</ul></details>` : ''}
     <div class="tw" style="max-height:280px;overflow:auto"><table class="t ccT"><thead><tr><th>${CC.src === 'ERP' ? 'Supplier / PO' : 'Name / position'}</th><th>${CC.src === 'ERP' ? 'Date' : 'Month'}</th><th>Client PO</th><th class="n">Amount</th><th>Status</th></tr></thead><tbody>
       ${R.rows.slice(0, 100).map(r => `<tr><td class="small">${esc(r.desc || '')}${r.poNo ? `<div class="small muted mono">${esc(r.poNo)}</div>` : ''}</td><td class="small">${CC.src === 'ERP' ? fmtD(r.date) : ymLabel(r.month)}</td><td class="small mono">${r.po ? esc(r.po) : '<span class="muted">pool</span>'}</td><td class="n">${RM(r.amt)}</td><td><span class="b ${r.status === 'Approved' || r.status === 'Paid' ? 'good' : 'warn'}">${r.status}</span></td></tr>`).join('')}
     </tbody></table></div>`;
-  $('#ccNote').textContent = `${add.length} added · ${upd.length} updated`; $('#ccApply').disabled = !R.rows.length;
+  $('#ccNote').textContent = `${add.length} added · ${chg.length} changed · ${miss.length} removed`; $('#ccApply').disabled = !R.rows.length;
 }
 function ccApply() {
   if (!canEdit(CC_ENTRY)) return toast('Blocked: Project Control or the Project Engineer uploads contract cost');
-  const R = CC.res, cid = CC.cid; if (!R || !R.rows.length) return;
-  R.rows.forEach(r => { const row = Object.assign({}, r); delete row.row;
-    const ex = DB.ccost.find(c => c.cid === cid && c.src === r.src && ccKey(c) === ccKey(r));
-    if (ex) Object.assign(ex, row, { po: r.po || ex.po }); else DB.ccost.push(Object.assign({ d: CFG.TODAY, by: actor() }, row)); });
-  hist(cid, `Contract cost: ${CC.src} upload — ${CC.plan.add.length} added, ${CC.plan.upd.length} updated (${CC.file})`);
-  cbOf(cid).lastCost = CFG.TODAY; persist(); closeModal(); toast(`${R.rows.length} cost line(s) imported`); planRender();
+  const R = CC.res, cid = CC.cid, P = CC.plan; if (!R || !R.rows.length || !P) return;
+  const T = CFG.TODAY, who = actor();
+  /* matched rows: the file overwrites them (Category and the client-PO tag are kept — both can be
+     corrected by hand after import, same rule as the project side) */
+  P.chg.forEach(({ o, c, f }) => { f.forEach(k => { c[k] = o[k]; }); if (f.includes('date')) c.month = o.month; if (o.po) c.po = o.po; c.upd = T; });
+  P.add.forEach(r => { const row = Object.assign({}, r); delete row.row; DB.ccost.push(Object.assign({ id: typeof recId === 'function' ? recId('ccost') : undefined, d: T, by: who }, row)); });
+  const removed = P.miss.map(c => CC.src === 'ERP' ? `${c.poNo || c.prNo || '—'} (${c.supplier || '—'})` : `${c.name} · ${ymLabel(c.month)}`);
+  P.miss.forEach(c => { const i = DB.ccost.indexOf(c); if (i >= 0) DB.ccost.splice(i, 1); });
+  hist(cid, `Contract cost: ${CC.src} upload — ${P.add.length} added, ${P.chg.length} changed, ${P.miss.length} removed (full refresh) (${CC.file})${removed.length ? ' — removed: ' + removed.slice(0, 15).join(', ') + (removed.length > 15 ? ` +${removed.length - 15} more` : '') : ''}`);
+  cbOf(cid).lastCost = T; persist(); closeModal(); toast(`${R.rows.length} cost line(s) read — ${P.add.length} new, ${P.chg.length} changed, ${P.miss.length} removed`); planRender();
 }
 /* ---------------- tabs ---------------- */
 S.otTab = 'register'; S.ccTab = 'ov';
@@ -7818,28 +7911,34 @@ function sqOpen(pid) {
       <div class="hdrs">${SQ_COLS.map(c => c[2]).join(' | ')}</div>
       <div class="grid g2" style="margin-top:12px"><div class="imp"><div style="font-weight:650;margin-bottom:6px">Choose the filled file (.xlsx / .csv)</div><input type="file" id="sqFile" accept=".xlsx,.xls,.csv" onchange="sqRead(this.files[0])"></div>
       <div><div style="font-weight:650;margin-bottom:6px;font-size:13px">…or paste from Excel</div><textarea class="paste" id="sqPaste" placeholder="Copy the rows including the header row, paste here"></textarea><button class="btn sm" style="margin-top:6px" onclick="sqPaste()">Read pasted rows</button></div></div>
-      <div class="info-box" style="margin-top:12px">Importing quotes moves each line to <b>Quoted</b> and notifies the engineer to select a supplier. Existing quotes on a line are replaced.</div></div>
+      <div class="info-box" style="margin-top:12px">Importing quotes moves each line to <b>Quoted</b> and notifies the engineer to select a supplier. Quotes already on a line are <b>overwritten</b> by the file. A line that has already reached <b>PR raised</b> or later is left alone (its supplier is committed) and listed in the preview.</div></div>
     <div class="mf"><span class="small muted" id="sqNote"></span><span class="sp"></span><button class="btn" onclick="closeModal()">Cancel</button><button class="btn pri" id="sqApply" disabled onclick="sqApply()">Apply quotes</button></div></div></div>`;
 }
 function sqRead(file) { if (!file) return; if (!window.XLSX) return toast('Excel reader not loaded — use paste instead');
   const rd = new FileReader(); rd.onload = e => { let wb; try { wb = XLSX.read(new Uint8Array(e.target.result), { type: 'array', cellDates: true }); } catch (x) { return toast('Could not read the file'); }
     SQ.res = sqParse(XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: null }), SQ.pid); SQ.file = file.name; sqPreview(); }; rd.readAsArrayBuffer(file); }
 function sqPaste() { const t = ($('#sqPaste').value || '').trim(); if (!t) return toast('Paste the rows first'); SQ.res = sqParse(t.split(/\r?\n/).map(l => l.split(/\t|,(?=(?:[^"]*"[^"]*")*[^"]*$)/).map(c => c.replace(/^"|"$/g, ''))), SQ.pid); SQ.file = 'pasted rows'; sqPreview(); }
+/* lines whose supplier is already committed (PR raised / PO / delivery) are never re-quoted by an upload */
+const sqLocked = x => SRC_FLOW.indexOf(srcSt(x)) >= SRC_FLOW.indexOf('PR raised');
 function sqPreview() {
   const R = SQ.res, box = $('#sqBody'); if (R.err) { box.insertAdjacentHTML('afterbegin', `<div class="errsum">${esc(R.err)}</div>`); return; }
+  const lockedRows = R.rows.filter(r => sqLocked(r.x)), repl = R.rows.filter(r => !sqLocked(r.x) && srcQ(r.x).length);
   box.innerHTML = `<div class="kpis" style="margin-bottom:12px">${kpi('Lines read', R.rows.length, esc(SQ.file || ''))}${kpi('Quotes captured', sum(R.rows, r => r.q.length), 'supplier + price + lead')}${kpi('Rejected', R.rej.length, R.rej.length ? 'not matched' : '', R.rej.length ? 'bad' : '')}</div>
+    ${lockedRows.length ? `<div class="note-box" style="margin-bottom:10px"><b>${lockedRows.length} line(s) skipped</b> — already at PR raised or later, so their quotes are locked: ${lockedRows.slice(0, 6).map(r => esc(r.x.item)).join(', ')}${lockedRows.length > 6 ? ' …' : ''}</div>` : ''}
+    ${repl.length ? `<div class="info-box" style="margin-bottom:10px">${repl.length} line(s) already had quotes — they are overwritten by this file.</div>` : ''}
     ${R.rej.length ? `<div class="errsum">${R.rej.length} row(s) rejected: ${R.rej.slice(0, 5).map(r => `row ${r.row} — ${esc(r.why)}`).join(' · ')}</div>` : ''}
     ${R.nWarn ? `<div class="note-box" style="margin-bottom:10px"><ul style="margin:4px 0 0 16px">${R.warn.slice(0, 8).map(w => `<li>${esc(w)}</li>`).join('')}</ul></div>` : ''}
     <div class="tw" style="max-height:280px;overflow:auto"><table class="t srcT"><thead><tr><th>Item</th><th class="n">Qty</th><th>Quotes</th><th class="n">Lowest</th></tr></thead><tbody>
       ${R.rows.map(r => `<tr><td>${esc(r.x.item)}</td><td class="n">${toBuy(r.x)}</td><td class="small">${r.q.map(q => `${esc(q.sup)} · ${RM(q.price)} · ${q.lead} d`).join('<br>')}</td><td class="n">${(r.q.some(q => q.price > 0) ? RM(Math.min(...r.q.filter(q => q.price > 0).map(q => q.price))) : '<span class="muted">no price</span>')}</td></tr>`).join('')}
     </tbody></table></div>`;
-  $('#sqNote').textContent = `${R.rows.length} line(s) ready`; $('#sqApply').disabled = !R.rows.length;
+  const nRdy = R.rows.length - lockedRows.length; $('#sqNote').textContent = `${nRdy} line(s) ready${lockedRows.length ? ` · ${lockedRows.length} skipped` : ''}`; $('#sqApply').disabled = !nRdy;
 }
 function sqApply() {
-  const R = SQ.res; if (!R || !R.rows.length) return;
+  const R0 = SQ.res; if (!R0 || !R0.rows.length) return;
+  const R = { rows: R0.rows.filter(r => !sqLocked(r.x)) }; if (!R.rows.length) return toast('Nothing to apply — every line is already past quoting');
   R.rows.forEach(r => { r.x.q = r.q; r.x.qrm = r.rm; r.x.qOn = CFG.TODAY; r.x.qBy = role(); if (r.x.pick != null) r.x.pick = null; srcSet(r.x, 'Quoted', `${r.q.length} quote(s)`); });
   if (typeof docAdd === 'function') docAdd(SQ.pid, 'other', SQ.file || 'sourcing quotes', `${R.rows.length} sourcing line(s) quoted`);
-  persist(); closeModal(); toast(`${R.rows.length} line(s) quoted`); planRender();
+  persist(); closeModal(); toast(`${R.rows.length} line(s) quoted${R0.rows.length > R.rows.length ? ` · ${R0.rows.length - R.rows.length} skipped (already ordered)` : ''}`); planRender();
 }
 /* ---------- sourcing page ---------- */
 S.srcF = 'open';
@@ -9265,16 +9364,19 @@ function siRender() {
   $('#modalRoot').innerHTML = `<div class="modal"><div class="sheet"><div class="hd"><h3>Import store items</h3>
     <button class="xbtn" onclick="closeModal()">×</button></div><div class="bd">
     <div class="small muted">Columns: <b>Code · Item · Category · UOM · On hand · Minimum · Location · Note</b>.
-      Matched on <b>Code</b> — an existing code is updated, a new one is added, and items missing from the file are left alone.
+      Matched on <b>Code</b> — an existing code is overwritten by the file, a new one is added, and an item missing from the file is <b>removed</b> (unless a project has stock allocated from it — that one is kept and flagged).
       Export first if you want the current list as a starting point.</div>
     <div class="btnrow" style="margin-top:10px"><button class="btn" onclick="exStore()">⇩ Export current list</button></div>
     <label style="margin-top:10px;display:block"><span class="small muted">Paste rows from Excel</span>
       <textarea id="siPaste" rows="7" placeholder="Code&#9;Item&#9;Category&#9;UOM&#9;On hand"></textarea></label>
     <div class="btnrow"><button class="btn" onclick="siRead()">Read rows</button></div>
     ${r ? (r.err ? `<div class="note-box mt">${esc(r.err)}</div>`
-      : `<div class="info-box mt"><b>${r.add.length}</b> new · <b>${r.chg.length}</b> updated · <b>${r.rej.length}</b> rejected</div>
+      : `<div class="info-box mt"><b>${r.add.length}</b> new · <b>${r.chg.length}</b> updated · <b>${r.gone.length}</b> removed · <b>${r.rej.length}</b> rejected</div>
+         ${r.gone.length && r.gone.length === DB.inv.length ? `<div class="note-box mt">This list matches none of the ${DB.inv.length} item(s) in the store — applying it would remove all of them. Check it is the right list.</div>` : ''}
+         ${r.gone.length ? `<details class="mt"><summary class="small"><b>${r.gone.length} item(s) will be removed</b> — not in this list</summary><ul class="small muted">${r.gone.slice(0, 30).map(i => `<li>${esc(i.code)} · ${esc(i.item)}</li>`).join('')}</ul></details>` : ''}
+         ${r.held.length ? `<div class="note-box mt">${r.held.length} item(s) are not in this list but stay, because a project has stock allocated from them: ${r.held.slice(0, 6).map(i => esc(i.code)).join(', ')}${r.held.length > 6 ? ' …' : ''}</div>` : ''}
          ${r.rej.length ? `<ul class="small muted">${r.rej.slice(0, 6).map(x => `<li>Row ${x.row}: ${esc(x.why)}</li>`).join('')}</ul>` : ''}
-         <div class="btnrow"><button class="btn pri" onclick="siApply()">Apply ${r.add.length + r.chg.length} row(s)</button></div>`) : ''}
+         <div class="btnrow"><button class="btn pri" onclick="siApply()">Apply ${r.add.length} new + ${r.chg.length} updated + ${r.gone.length} removed</button></div>`) : ''}
     </div></div></div>`;
 }
 function siRead() {
@@ -9296,15 +9398,21 @@ function siRead() {
     };
     (DB.inv.some(x => x.code === o.code) ? chg : add).push(o);
   }
-  SI.res = { add, chg, rej }; siRender();
+  /* Full refresh (CPO decision 2026-10-05): the pasted list is the complete current stock list. An item
+     it no longer carries is removed — unless a METC allocation still points at it, in which case it stays
+     (removing it would orphan the project's reservation) and is listed for a manual decision. */
+  const inFile = new Set(add.concat(chg).map(o => o.code)), missing = DB.inv.filter(i => !inFile.has(i.code));
+  const held = missing.filter(i => invAlloc(i.code) > 0), gone = missing.filter(i => !(invAlloc(i.code) > 0));
+  SI.res = { add, chg, rej, gone, held }; siRender();
 }
 function siApply() {
   if (!canEdit(STORE_EDIT)) return toast('Blocked: not your step');
   const r = SI.res; if (!r) return;
   r.add.forEach(o => { const c = Object.assign({}, o); delete c.row; DB.inv.push(c); });
   r.chg.forEach(o => { const i = DB.inv.find(x => x.code === o.code); ['item', 'cat', 'uom', 'onHand', 'min', 'loc', 'note'].forEach(k => i[k] = o[k]); });
-  hist(0, `Company store import: ${r.add.length} new, ${r.chg.length} updated`);
-  persist(); closeModal(); toast(`Store updated — ${r.add.length} new, ${r.chg.length} updated`); route();
+  r.gone.forEach(g => { const k = DB.inv.indexOf(DB.inv.find(i => i.code === g.code)); if (k >= 0) DB.inv.splice(k, 1); });
+  hist(0, `Company store import: ${r.add.length} new, ${r.chg.length} updated, ${r.gone.length} removed (full refresh)${r.gone.length ? ' — removed: ' + r.gone.slice(0, 15).map(i => i.code).join(', ') + (r.gone.length > 15 ? ` +${r.gone.length - 15} more` : '') : ''}${r.held.length ? ' — kept (allocated): ' + r.held.map(i => i.code).join(', ') : ''}`);
+  persist(); closeModal(); toast(`Store updated — ${r.add.length} new, ${r.chg.length} updated, ${r.gone.length} removed`); route();
 }
 
 ROUTES.store = () => {
@@ -9400,8 +9508,8 @@ function poSave() {
   const val = +String(v.poInit || '').replace(/[^0-9.]/g, '');
   if (!val) return toast('Blocked: enter the PO value');
   if (v.dStart && v.dEnd && v.dEnd < v.dStart) return toast('Blocked: date end is before date start');
-  if (ordOf(c.id).some(o => String(o.po) === po && String(o.seq) === seq))
-    return toast(`Blocked: ${po} line ${seq} already exists on this contract`);
+  if (ordAllOf(c.id).some(o => String(o.po) === po && String(o.seq) === seq))
+    return toast(`Blocked: ${po} line ${seq} already exists on this contract` + (ordAllOf(c.id).some(o => o.arc && String(o.po) === po && String(o.seq) === seq) ? ' (archived by a CFS upload — it returns if the next CFS carries it)' : ''));
   const o = {
     id: 'OT-' + c.code + '-' + (po + seq).replace(/[^a-z0-9.]/gi, ''), cid: c.id,
     po, seq, poInit: val, poFinal: val,
