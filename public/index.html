@@ -424,7 +424,7 @@ const CFG = {
      overdue alerts, update cadence, the S-curve as-of point, document ageing,
      the LAP week and every watch list — so it must be the real date, in Labuan
      time, not the machine's UTC date and not a frozen prototype constant. */
-  BUILD: '2026-10-05b',      /* shown in Setup and on the as-of badge — check this after a republish */
+  BUILD: '2026-10-05c',      /* shown in Setup and on the as-of badge — check this after a republish */
   TODAY: (() => {
     try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur' }).format(new Date()); }
     catch (e) { return new Date(Date.now() + 288e5).toISOString().slice(0, 10); }   /* UTC+8, no DST in Malaysia */
@@ -3324,7 +3324,7 @@ function cuParse(src, rows, pid) {
       if (catKnown && !catKnown.startsWith('?')) cat = catKnown;
       else { cat = (ERP_CAT_ALIAS[erpCatKey(catRaw)] || catRaw).trim() || 'Others'; if (cat !== 'Others') newCat.add(cat); }
       const d = xDate(g('date')), msm = cuMs(pid, g('wbs')); if (msm.miss) unMs.add(msm.miss);
-      const o = { src, supplier: String(g('supplier') || '').trim(), prNo: String(g('prNo') || '').trim(), poNo: String(g('poNo') || '').trim(), date: d && !String(d).startsWith('?') ? d : '', term: String(g('term') || '').trim(), status: st, cat, amt: Math.round(amt * 100) / 100, msId: msm.id, row: i + 1 };
+      const o = { src, supplier: String(g('supplier') || '').trim(), prNo: String(g('prNo') || '').trim(), poNo: String(g('poNo') || '').trim(), date: d && !String(d).startsWith('?') ? d : '', term: String(g('term') || '').trim(), status: st, cat, amt: Math.round(amt * 100) / 100, msId: msm.id, msMiss: !!msm.miss, row: i + 1 };
       o.key = cuKey(o); out.push(o);
     } else {
       /* The payroll sheet writes the month as a bare name — "May" — with the year
@@ -3355,7 +3355,7 @@ function cuParse(src, rows, pid) {
       const msm = cuMs(pid, g('wbs')); if (msm.miss) unMs.add(msm.miss);
       const o = { src, month: mo, name, pos, rate: cuNum(g('rate')) || null, days: hrs,
         h10: h10 || null, h15: h15 || null, h20: h20 || null,
-        sub: sub == null || isNaN(sub) ? null : sub, adj, amt: Math.round(amt * 100) / 100, msId: msm.id,
+        sub: sub == null || isNaN(sub) ? null : sub, adj, amt: Math.round(amt * 100) / 100, msId: msm.id, msMiss: !!msm.miss,
         rm: String(g('rm') || '').trim(), pic: String(g('pic') || '').trim(),
         pstat: String(g('pstat') || '').trim(), pdate: pd, row: i + 1,
         /* Every cost line must carry a date: the month charts and the financial
@@ -3392,7 +3392,7 @@ function cuOpen(pid, src) {
     <div class="mb" id="cuBody"><div class="small muted" style="margin-bottom:6px">Expected header row (order does not matter; extra columns are ignored):</div><div class="hdrs">${CU_HDR[src].cols.map(c => c[2]).join(' | ')}</div>
       <div class="grid g2" style="margin-top:12px"><div class="imp" id="cuDrop"><div style="font-weight:650;margin-bottom:6px">Choose file (.xlsx / .csv)</div><input type="file" id="cuFile" accept=".xlsx,.xls,.xlsm,.csv" onchange="cuRead(this.files[0])"><div class="small muted" style="margin-top:6px">first sheet is read</div></div>
       <div><div style="font-weight:650;margin-bottom:6px;font-size:13px">…or paste from Excel</div><textarea class="paste" id="cuPaste" placeholder="Copy the rows including the header row in Excel, paste here"></textarea><button class="btn sm" style="margin-top:6px" onclick="cuPasteRead()">Read pasted rows</button></div></div>
-      <div class="info-box" style="margin-top:12px">${src === 'ERP' ? 'Rows are matched on <b>PO No. + PR No. + Supplier</b>. Matching rows are updated (amount, status, date, term); new rows are added. <b>This file is treated as your full current extract</b> — any row that was imported before but is missing from this one is removed, not kept. Only ERP status <b>Approved</b> or <b>Completed</b> counts as spent; <b>Pending</b> shows as committed.' : 'Rows are matched on <b>Payment Month + Name + Position</b>. HR payroll is already paid, so every row counts as spent. Hours are read from the <b>1.0 / 1.5 / 2.0</b> bands and totalled; both <b>Deduction/Addition</b> columns are applied. <b>This file is treated as your full current list</b> — any row that was imported before but is missing from this one is removed, not kept. <b>NRIC, bank name and account number are never imported</b> — personal data stays in the HR system.'}</div></div>
+      <div class="info-box" style="margin-top:12px">${src === 'ERP' ? 'Rows are matched on <b>PO No. + PR No. + Supplier</b>. Matching rows are <b>overwritten by the file</b> — every column it carries, including <b>Category</b> and <b>Milestone</b>, so anything edited in the Hub since the last upload is replaced; new rows are added. <b>This file is treated as your full current extract</b> — any row that was imported before but is missing from this one is removed, not kept. Only ERP status <b>Approved</b> or <b>Completed</b> counts as spent; <b>Pending</b> shows as committed.' : 'Rows are matched on <b>Payment Month + Name + Position</b>. HR payroll is already paid, so every row counts as spent. Hours are read from the <b>1.0 / 1.5 / 2.0</b> bands and totalled; both <b>Deduction/Addition</b> columns are applied. <b>This file is treated as your full current list</b> — any row that was imported before but is missing from this one is removed, not kept. <b>NRIC, bank name and account number are never imported</b> — personal data stays in the HR system.'}</div></div>
     <div class="mf"><span class="sp"></span><button class="btn" onclick="closeModal()">Cancel</button><button class="btn pri" id="cuGo" disabled onclick="cuApply()">Apply</button></div></div></div>`;
   const dz = $('#cuDrop'); ['dragover', 'dragenter'].forEach(e => dz.addEventListener(e, ev => { ev.preventDefault(); dz.classList.add('drag'); })); ['dragleave', 'drop'].forEach(e => dz.addEventListener(e, ev => { ev.preventDefault(); dz.classList.remove('drag'); })); dz.addEventListener('drop', ev => ev.dataTransfer.files[0] && cuRead(ev.dataTransfer.files[0]));
 }
@@ -3402,12 +3402,26 @@ function cuRead(file) {
     const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: null }); CU.file = file.name; CU.res = cuParse(CU.src, rows, CU.pid); cuPreview(); }; rd.readAsArrayBuffer(file);
 }
 function cuPasteRead() { const t = ($('#cuPaste') || {}).value || ''; if (!t.trim()) return toast('Paste the rows first'); const rows = t.replace(/\r/g, '').split('\n').map(l => l.split('\t')); CU.file = 'pasted rows'; CU.res = cuParse(CU.src, rows, CU.pid); cuPreview(); }
+/* display value of a compared field (amount as RM, milestone id as its WBS code) */
+function cuShow(k, v) { if (v == null || v === '') return '—'; if (k === 'amt' || k === 'sub') return RM(v); if (k === 'msId') { const m = DB.ms.find(x => x.id === v); return m ? m.wbs + ' ' + m.name : '—'; } return String(v); }
 function cuPreview() {
   const r = CU.res, body = $('#cuBody');
   if (r.err) { body.insertAdjacentHTML('afterbegin', `<div class="errsum">${esc(r.err)}</div>`); return; }
   const ex = costOf(CU.pid, CU.src), byK = Object.fromEntries(ex.map(c => [cuKey(c), c])), last = {}; r.rows.forEach(o => last[o.key] = o);
   const rows = Object.values(last), add = rows.filter(o => !byK[o.key]), same = [], chg = [];
-  rows.filter(o => byK[o.key]).forEach(o => { const c = byK[o.key], f = ['amt', 'status', 'date', 'term', 'rate', 'days'].filter(k => k in o && o[k] != null && o[k] !== '' && String(o[k]) !== String(c[k] ?? '')); (f.length ? chg : same).push({ o, c, f }); });
+  /* THE EXCEL IS THE TRUTH (CPO decision 2026-10-05): a matched row is compared on EVERY field the file
+     carries — including Category and Milestone — so a value edited by hand in the Hub since the last
+     upload is detected and overwritten by the next one (before, only amount / status / date / term /
+     rate / days were compared, so a hub-edited category or milestone looked "unchanged" and the upload
+     stopped at "Nothing to apply"). A field is only compared when the file actually has that column,
+     so a sheet without a Milestone column never wipes the milestone tags kept in the Hub; a blank date
+     in the file never clears a date. */
+  const have = (...ks) => ks.some(k => r.map && k in r.map), blank = v => v == null || v === '';
+  const SPEC = CU.src === 'ERP'
+    ? [['amt', ['amt']], ['status', ['status']], ['date', ['date'], 1], ['term', ['term']], ['cat', ['cat']], ['msId', ['wbs']]]
+    : [['amt', ['amt', 'sub']], ['rate', ['rate']], ['days', ['days', 'h10', 'h15', 'h20']], ['h10', ['h10']], ['h15', ['h15']], ['h20', ['h20']], ['sub', ['sub']], ['adj', ['adj', 'adj2']], ['pdate', ['pdate'], 1], ['date', ['pdate', 'month'], 1], ['rm', ['rm']], ['pic', ['pic']], ['pstat', ['pstat']], ['msId', ['wbs']]];
+  const FLD = SPEC.filter(([, ks]) => have(...ks));
+  rows.filter(o => byK[o.key]).forEach(o => { const c = byK[o.key], f = FLD.filter(([k, , keepBlank]) => !(keepBlank && blank(o[k])) && !(k === 'msId' && o.msMiss) && String(blank(o[k]) ? '' : o[k]) !== String(blank(c[k]) ? '' : c[k])).map(x => x[0]); (f.length ? chg : same).push({ o, c, f }); });
   /* Full refresh (CPO decision 2026-10-03): each upload is treated as the complete current
      file, not a delta — an existing row this project's file no longer carries is removed on
      Apply, not kept. Safe under LENOG's actual export habit (each re-export only ever adds
@@ -3421,16 +3435,16 @@ function cuPreview() {
     ${wipesAll ? `<div class="warnline bad">This file matches none of the ${ex.length} previously imported row(s) — applying it would remove all of them. Check this is the right file and project before continuing.</div>` : ''}
     ${r.warn.map(w => `<div class="warnline">${esc(w)}</div>`).join('')}
     ${r.rej.length ? `<details open style="margin-top:10px"><summary class="small"><b>${r.rej.length} row(s) rejected</b> — not imported</summary><ul class="small">${r.rej.slice(0, 30).map(x => `<li>Row ${x.row}: ${esc(x.why)}</li>`).join('')}</ul></details>` : ''}
-    ${chg.length ? `<div class="tw" style="margin-top:10px;max-height:220px"><table class="t"><thead><tr><th>Changed</th><th>Field</th><th>Was</th><th>Now</th></tr></thead><tbody>${chg.flatMap(x => x.f.map(f => `<tr><td class="mono small">${esc(CU.src === 'ERP' ? x.o.poNo || x.o.prNo : x.o.name)}</td><td>${f}</td><td>${esc(f === 'amt' ? RM(x.c[f]) : x.c[f] ?? '')}</td><td><b>${esc(f === 'amt' ? RM(x.o[f]) : x.o[f])}</b></td></tr>`)).join('')}</tbody></table></div>` : ''}
+    ${chg.length ? `<div class="tw" style="margin-top:10px;max-height:220px"><table class="t"><thead><tr><th>Changed</th><th>Field</th><th>Was</th><th>Now</th></tr></thead><tbody>${chg.flatMap(x => x.f.map(f => `<tr><td class="mono small">${esc(CU.src === 'ERP' ? x.o.poNo || x.o.prNo : x.o.name)}</td><td>${f}</td><td>${esc(cuShow(f, x.c[f]))}</td><td><b>${esc(cuShow(f, x.o[f]))}</b></td></tr>`)).join('')}</tbody></table></div>` : ''}
     ${miss.length ? `<details style="margin-top:10px"><summary class="small"><b>${miss.length} row(s) will be removed</b> — not in this file</summary><ul class="small">${miss.slice(0, 30).map(c => `<li>${esc(CU.src === 'ERP' ? (c.poNo || c.prNo) + ' · ' + c.supplier : c.month + ' · ' + c.name)} — ${RM(c.amt)}</li>`).join('')}</ul></details>` : ''}`;
-  const n = add.length + chg.length + miss.length; $('#cuGo').disabled = !n; $('#cuGo').textContent = add.length || chg.length || miss.length ? `Apply ${add.length} new + ${chg.length} changed + ${miss.length} removed` : 'Nothing to apply';
+  const n = add.length + chg.length + miss.length; $('#cuGo').disabled = !n; $('#cuGo').textContent = add.length || chg.length || miss.length ? `Apply ${add.length} new + ${chg.length} changed + ${miss.length} removed` : 'Hub already matches this file';
 }
 function cuApply() {
   if (!canEdit(CU_ENTRY)) return toast('Blocked: Project Control or the Project Engineer uploads cost');
   const P = CU.plan, p = pById(CU.pid); if (!P) return; const bat = 'UP-' + String(DB.upl.length + 1).padStart(4, '0'), T = CFG.TODAY, who = role();
   let nid = Math.max(0, ...DB.cost.map(c => +String(c.id).slice(3) || 0));
-  P.add.forEach(o => { const c = Object.assign({}, o); delete c.row; delete c.key; c.id = 'CL-' + String(++nid).padStart(4, '0'); c.pid = p.id; c.bat = bat; c.ref = o.src === 'ERP' ? (o.poNo || o.prNo) : 'HR payroll ' + ymLabel(o.month); c.log = [{ d: T, by: who, a: 'imported (' + bat + ')' }]; DB.cost.push(c); });
-  P.chg.forEach(({ o, c, f }) => { c.log = c.log || []; f.forEach(k => { c.log.push({ d: T, by: who, a: `${k}: ${c[k] ?? '—'} → ${o[k]} (${bat})` }); c[k] = o[k]; }); if (o.msId && !c.msId) c.msId = o.msId; c.bat = bat; });
+  P.add.forEach(o => { const c = Object.assign({}, o); delete c.row; delete c.key; delete c.msMiss; c.id = 'CL-' + String(++nid).padStart(4, '0'); c.pid = p.id; c.bat = bat; c.ref = o.src === 'ERP' ? (o.poNo || o.prNo) : 'HR payroll ' + ymLabel(o.month); c.log = [{ d: T, by: who, a: 'imported (' + bat + ')' }]; DB.cost.push(c); });
+  P.chg.forEach(({ o, c, f }) => { c.log = c.log || []; f.forEach(k => { c.log.push({ d: T, by: who, a: `${k}: ${cuShow(k, c[k])} → ${cuShow(k, o[k])} (${bat}, Excel overwrites)` }); c[k] = o[k]; }); c.bat = bat; });
   /* Full refresh (CPO decision 2026-10-03): this upload is this project's complete current
      ERP extract / manpower list, so a row that existed before but isn't in it anymore is
      removed, not left to linger. Removed rows are listed individually in the history entry
@@ -5880,7 +5894,7 @@ function ccParse(src, rows, cid) {
   if (unPO.size) warn.push(`Client PO not found on this contract — those lines are imported as contract-level (pool) cost: ${[...unPO].slice(0, 6).join(', ')}`);
   const noPO = out.filter(o => !o.po).length;
   if (noPO) warn.push(`${noPO} line(s) carry no client PO — they go to the contract pool and are apportioned pro-rata by PO value in their month.`);
-  return { rows: out, rej, warn, nWarn: warn.length };
+  return { rows: out, rej, warn, nWarn: warn.length, map };
 }
 /* Identity across uploads. The old ERP key included Category and Amount, so a corrected amount
    (or a hand-corrected category) stopped matching its own row and was added as a DUPLICATE
@@ -5915,7 +5929,14 @@ function ccPreview() {
   const cur = ccOf(CC.cid).filter(c => c.src === CC.src), kc = ccKeyed(cur), curK = {}; kc.forEach(x => curK[x.k] = x.r);
   const fk = ccKeyed(R.rows), seen = new Set(fk.map(x => x.k));
   const add = fk.filter(x => !curK[x.k]).map(x => x.r), same = [], chg = [];
-  fk.filter(x => curK[x.k]).forEach(x => { const c = curK[x.k], f = ['amt', 'status', 'date', 'rate', 'days'].filter(k => k in x.r && x.r[k] != null && x.r[k] !== '' && String(x.r[k]) !== String(c[k] ?? '')); (f.length ? chg : same).push({ o: x.r, c, f }); });
+  /* THE EXCEL IS THE TRUTH (CPO decision 2026-10-05): every field the file carries is compared, including
+     Category, so a category corrected by hand since the last upload is overwritten by the next one. A field
+     is only compared when the file has that column; a blank date never clears a date; a client-PO tag is
+     replaced only when the file names one (the allocation is otherwise made in the Hub). */
+  const have = k => R.tpl || (R.map && k in R.map), blank = v => v == null || v === '';
+  const SPEC = CC.src === 'ERP' ? [['amt', 'amt'], ['status', 'status'], ['date', 'date', 1], ['cat', 'cat'], ['po', 'po', 1]] : [['amt', 'amt'], ['rate', 'rate'], ['days', 'days'], ['po', 'po', 1]];
+  const FLD = SPEC.filter(([, mk]) => have(mk));
+  fk.filter(x => curK[x.k]).forEach(x => { const c = curK[x.k], f = FLD.filter(([k, , keepBlank]) => !(keepBlank && blank(x.r[k])) && String(blank(x.r[k]) ? '' : x.r[k]) !== String(blank(c[k]) ? '' : c[k])).map(y => y[0]); (f.length ? chg : same).push({ o: x.r, c, f }); });
   const miss = kc.filter(x => !x.r.hand && !seen.has(x.k)).map(x => x.r);
   const kept = cur.filter(c => c.hand).length;
   CC.plan = { add, chg, same, miss };
@@ -5936,9 +5957,8 @@ function ccApply() {
   if (!canEdit(CC_ENTRY)) return toast('Blocked: Project Control or the Project Engineer uploads contract cost');
   const R = CC.res, cid = CC.cid, P = CC.plan; if (!R || !R.rows.length || !P) return;
   const T = CFG.TODAY, who = actor();
-  /* matched rows: the file overwrites them (Category and the client-PO tag are kept — both can be
-     corrected by hand after import, same rule as the project side) */
-  P.chg.forEach(({ o, c, f }) => { f.forEach(k => { c[k] = o[k]; }); if (f.includes('date')) c.month = o.month; if (o.po) c.po = o.po; c.upd = T; });
+  /* matched rows: the file overwrites every field it carries (see ccPreview) */
+  P.chg.forEach(({ o, c, f }) => { f.forEach(k => { c[k] = o[k]; }); if (f.includes('date')) c.month = o.month; c.upd = T; });
   P.add.forEach(r => { const row = Object.assign({}, r); delete row.row; DB.ccost.push(Object.assign({ id: typeof recId === 'function' ? recId('ccost') : undefined, d: T, by: who }, row)); });
   const removed = P.miss.map(c => CC.src === 'ERP' ? `${c.poNo || c.prNo || '—'} (${c.supplier || '—'})` : `${c.name} · ${ymLabel(c.month)}`);
   P.miss.forEach(c => { const i = DB.ccost.indexOf(c); if (i >= 0) DB.ccost.splice(i, 1); });
