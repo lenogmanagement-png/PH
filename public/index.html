@@ -116,6 +116,8 @@ button,select,input{font-family:inherit}
 .nav a .cnt.hot{background:#C62828;color:#fff}
 .nav a .soon{margin-left:auto;font-size:10px;color:var(--side-dim)}
 .side .foot{padding:12px 18px;font-size:11px;color:var(--side-dim);border-top:1px solid rgba(255,255,255,.08)}
+.side .asofLine{padding:0 18px 12px;font-size:10px;letter-spacing:.2px;color:var(--side-dim);opacity:.8}
+.side .asofLine.live{color:var(--side-dim)}
 /* top */
 .main{min-width:0;display:flex;flex-direction:column}
 .top{background:var(--surface);border-bottom:1px solid var(--line);padding:10px 22px;display:flex;align-items:center;gap:14px;position:sticky;top:env(safe-area-inset-top,0px);z-index:20;flex-wrap:wrap}
@@ -317,8 +319,8 @@ table.t tfoot td{font-weight:650;background:var(--surface-2)}
 @media (max-width:880px){
   .app{grid-template-columns:minmax(0,1fr)}
   .side{position:relative;height:auto}
-  .side .nav,.side .foot{display:none}
-  .side.open .nav,.side.open .foot{display:block}
+  .side .nav,.side .foot,.side .asofLine{display:none}
+  .side.open .nav,.side.open .foot,.side.open .asofLine{display:block}
   .mtoggle{display:inline-flex;margin-left:auto}
   .logo{display:flex;align-items:center}
   .g2{grid-template-columns:minmax(0,1fr)}
@@ -400,12 +402,12 @@ table.t tfoot td{font-weight:650;background:var(--surface-2)}
       <button class="btn sm mtoggle" id="mtog" aria-label="Toggle menu">Menu</button></div>
     <nav class="nav" id="nav"></nav>
     <div class="foot" id="acctFoot"></div>
+    <div class="asofLine" id="dataBadge"><span id="dataKind"></span>as of <span id="asof"></span></div>
   </aside>
   <div class="main">
     <header class="top">
       <div class="ctx"><b id="pgTitle">Portfolio Dashboard</b></div>
       <div class="sp"></div>
-      <span class="demo" id="dataBadge"><span id="dataKind"></span>as of <span id="asof"></span></span>
       <!-- Top "Project / Contract" filter removed from view (CPO request 2026-10-05). The element stays in the
            DOM, hidden: refreshProjSel(), pfFill(), c_views.js and e_boot.js all read/write #projSel, and deleting
            it would throw on every route. Records are picked from the Projects / Contracts tabs instead. -->
@@ -434,7 +436,7 @@ const CFG = {
      overdue alerts, update cadence, the S-curve as-of point, document ageing,
      the LAP week and every watch list — so it must be the real date, in Labuan
      time, not the machine's UTC date and not a frozen prototype constant. */
-  BUILD: '2026-10-06d',      /* shown in Setup and on the as-of badge — check this after a republish */
+  BUILD: '2026-10-06e',      /* shown in Setup and on the as-of badge — check this after a republish */
   TODAY: (() => {
     try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur' }).format(new Date()); }
     catch (e) { return new Date(Date.now() + 288e5).toISOString().slice(0, 10); }   /* UTC+8, no DST in Malaysia */
@@ -1872,7 +1874,7 @@ function planCtx(key, id) {
   if (!planable(p)) return { list: `<div class="note-box">Plan for <b>${p.code}</b> opens after its Project Baseline is locked (Gate 2). <a href="#/budget/${p.id}">Open baseline →</a></div>` };
   return { p };
 }
-const PLAN_SECS = [{ k: 'sched', t: 'Schedule', r: 'schedule', who: 'Project Control' }, { k: 'load', t: 'Loading', r: 'schedule', who: 'Project Control' }, { k: 'metc', t: 'METC', r: 'metc', who: 'Project Engineer' }, { k: 'mdrl', t: 'MDRL', r: 'mdrl', who: 'Project Engineer / PSC' }, { k: 'crew', t: 'Manpower', r: 'manpower', who: 'Project Services' }, { k: 'risk', t: 'Risk', r: 'risks', who: 'All sections' }];
+const PLAN_SECS = [{ k: 'sched', t: 'Schedule', r: 'schedule', who: 'Project Control' }, { k: 'load', t: 'Loading', r: 'loading', who: 'Project Control' }, { k: 'metc', t: 'METC', r: 'metc', who: 'Project Engineer' }, { k: 'mdrl', t: 'MDRL', r: 'mdrl', who: 'Project Engineer / PSC' }, { k: 'crew', t: 'Manpower', r: 'manpower', who: 'Project Services' }, { k: 'risk', t: 'Risk', r: 'risks', who: 'All sections' }];
 function planScore(p) {
   const st = k => wfObj(k, p).status, flowPct = k => { const W = WF[k], i = W.flow.indexOf(st(k)); return st(k) === 'Returned' ? 10 : Math.round(Math.max(0, i) / (W.flow.length - 1) * 100); };
   const mp = loadOf(p.id, 'mp'), m = metcSum(p), c = crewSum(p);
@@ -1906,7 +1908,7 @@ function schChecks(p) {
 function isDesc(x, a, A) { let q = x; while (q && q.parent) { if (q.parent === a.id) return true; q = A.find(y => y.id === q.parent); } return false; }
 function actMs(a, A) { let q = a; while (q && q.lvl > 4) q = A.find(y => y.id === q.parent); return q ? q.ms : null; }
 ROUTES.schedule = (id) => {
-  const c = planCtx('schedule', id); if (!c.p) return `<div class="ph"><div><div class="crumb">Plan · Project Control Section</div><h1>Schedule &amp; Loading</h1><div class="sub">Project Control Engineer builds the L4 / L5 / L6 schedule under the locked baseline milestones, then the manpower and equipment loading.</div></div></div>` + c.list;
+  const c = planCtx('schedule', id); if (!c.p) return `<div class="ph"><div><div class="crumb">Plan · Project Control Section</div><h1>Schedule</h1><div class="sub">Project Control Engineer builds the L4 / L5 / L6 schedule under the locked baseline milestones, then the manpower and equipment loading.</div></div></div>` + c.list;
   const p = c.p, ms = blMs(p.id), A = actOf(p.id), ed = editOpen('sched', p) && canEdit(['Project Control']) && wfObj('sched', p).status !== 'CPO Approved';
   const T0 = p.start, span = Math.max(1, days(p.start, p.end)), X = d => clamp(days(T0, d) / span) * 100;
   const bar = (s, e, cls = '') => `<div class="gb"><i class="${cls}" style="left:${X(s)}%;width:${Math.max(1, X(e) - X(s))}%"></i></div>`;
@@ -1917,14 +1919,50 @@ ROUTES.schedule = (id) => {
       ${ed ? inTd(`ac_${a.id}_pred`, a.pred, 'text', `actSet(${a.id},'pred',this.value)`, '', 'placeholder="e.g. A1010 FS"') : `<td class="small mono">${esc(a.pred || '')}</td>`}<td>${bar(a.s, a.e)}</td>
       <td style="white-space:nowrap">${ed ? `${a.lvl < 6 ? `<button class="btn sm" onclick="actOp('child',${a.id})" title="Add L${a.lvl + 1}">+L${a.lvl + 1}</button>` : ''}<button class="xbtn" title="Delete" onclick="actOp('del',${a.id})">×</button>` : ''}</td></tr>` + kids.map(row).join(''); };
   const sc = schChecks(p);
-  return planHead(p, 'Project Control Section', 'Schedule &amp; Loading', `Level 3 = baseline milestones (locked, Gate 2). Project Control builds <b>L4 activities</b> under each milestone, with <b>L5 / L6</b> breakdown where needed. Planned manhours by role generate the manpower loading that Project Services staffs against.`, 'schedule') +
+  return planHead(p, 'Project Control Section', 'Schedule', `Level 3 = baseline milestones (locked, Gate 2). Project Control builds <b>L4 activities</b> under each milestone, with <b>L5 / L6</b> breakdown where needed. Planned manhours by role generate the manpower loading that Project Services staffs against.`, 'schedule') +
     `<div class="grid g-32">${card('Schedule approval', wfBox('sched', p), { note: 'Project Control → PM' })}${card('Checks', chkList(sc))}</div>
     <div class="card mt"><div class="hd"><h3>L3 → L6 schedule</h3><span class="small muted">${A.length} activities · ${sum(A, a => +a.mh || 0).toLocaleString()} planned MH</span><span class="sp"></span>${ed ? `<button class="btn sm" onclick="p6Open(${p.id})">Import P6 (.xer)</button>` : ''}</div>
       ${ed ? '' : `<div class="bd" style="padding-bottom:0"><div class="lockbar">🔒 ${canEdit(['Project Control']) ? 'Schedule is ' + wfObj('sched', p).status.toLowerCase() + '.' : 'Only Project Control edits the schedule.'}</div></div>`}
       <div class="tw"><table class="t"><thead><tr><th>Code</th><th style="min-width:220px">Activity</th><th class="n">Lvl</th><th style="width:140px">Start</th><th style="width:140px">Finish</th><th class="n">Days</th><th style="width:140px">Role</th><th class="n" style="width:80px">MH</th><th class="n" style="width:74px">Wt %</th><th style="width:120px">Predecessor</th><th style="min-width:140px">${fmtD(p.start)} → ${fmtD(p.end)}</th><th></th></tr></thead><tbody>
       ${ms.map(m => { const L4 = A.filter(a => a.lvl === 4 && a.ms === m.id); return `<tr class="msrow"><td class="mono">${m.wbs}</td><td>🔒 ${esc(m.name)}</td><td class="n">L3</td><td>${fmtD(m.s)}</td><td>${fmtD(m.e)}</td><td class="n">${days(m.s, m.e) + 1}</td><td></td><td class="n">${sum(A.filter(a => actMs(a, A) === m.id), a => +a.mh || 0) || ''}</td><td class="n">${L4.length ? `<span class="b ${Math.abs(sum(L4, a => a.w) - 100) < .05 ? 'good' : 'bad'}">${pct(sum(L4, a => a.w), 0)}</span>` : ''}</td><td></td><td>${bar(m.s, m.e, 'ms')}</td><td>${ed ? `<button class="btn sm" onclick="actOp('l4',${m.id})">+L4</button>` : ''}</td></tr>` + L4.map(row).join(''); }).join('')}
       </tbody></table></div></div>
-    <div class="mt">${loadingCard(p, ed)}</div>`;
+    `;
+};
+/* ---- Plan Dashboard + Loading (split out of the old "Schedule & Loading" page, 2026-10-06e) ---- */
+const schEd = p => editOpen('sched', p) && canEdit(['Project Control']) && wfObj('sched', p).status !== 'CPO Approved';
+const PD_COL = ['var(--c1)', 'var(--c2)', 'var(--c3)', 'var(--c4)', 'var(--c5)', 'var(--c6)'];
+/* cumulative planned manhours % at each month-end, from the L4-L6 schedule (same activity set the loading is generated from) */
+function schedCurve(p, ks) {
+  const A = actOf(p.id).filter(a => a.mh && a.s && a.e && a.e >= a.s), tot = sum(A, a => +a.mh || 0);
+  if (!tot) return null;
+  return ks.map(k => { const d = monthEnd(k); return sum(A, a => (+a.mh || 0) * clamp((days(a.s, d) + 1) / (days(a.s, a.e) + 1))) / tot * 100; });
+}
+ROUTES.plandash = (id) => {
+  const c = planCtx('plandash', id); if (!c.p) return `<div class="ph"><div><div class="crumb">Plan · Project Control Section</div><h1>Plan Dashboard</h1><div class="sub">The planned S-curve and manpower loading once the schedule and loading are generated.</div></div></div>` + c.list;
+  const p = c.p, ks = months(p.start, p.end).slice(0, 120), A = actOf(p.id), mp = loadOf(p.id, 'mp'), eq = loadOf(p.id, 'eq'), sc = sCurve(p, 'month'), sd = schedCurve(p, ks);
+  const tot = ks.map(k => sum(mp, l => (l.plan || {})[k] || 0)), peak = Math.max(0, ...tot), peakK = ks[tot.indexOf(peak)], mh = sum(A, a => +a.mh || 0);
+  const L4 = A.filter(a => a.lvl === 4).length, st = wfObj('sched', p).status, ti = sc.ti;
+  const firstS = A.filter(a => a.s).map(a => a.s).sort()[0], lastE = A.filter(a => a.e).map(a => a.e).sort().pop();
+  const kp = `<div class="kpis">${kpi('Schedule', st, A.length + ' activities · ' + L4 + ' at L4', st === 'Approved' ? 'good' : 'warn')}${kpi('Planned manhours', mh ? mh.toLocaleString() : '—', mh ? 'from L4–L6 activities' : 'not entered yet', mh ? '' : 'warn')}${kpi('Peak headcount', peak || '—', peak ? ymLabel(peakK) : 'loading not generated', peak ? '' : 'warn')}${kpi('Schedule window', firstS ? fmtD(firstS) : '—', lastE ? 'to ' + fmtD(lastE) : '')}${kpi('Equipment lines', eq.length || '—', eq.length ? 'planned' : 'none yet')}</div>`;
+  const curve = card('Plan S-curve', legend([{ n: 'Baseline plan % (milestone-weighted, locked)', c: 'var(--c1)', line: 1 }].concat(sd ? [{ n: 'Schedule plan % (cumulative planned manhours)', c: 'var(--brand-2)', line: 1 }] : [])) +
+    combo({ labels: sc.labels.slice(0, 120), lines: [{ n: 'Baseline plan %', c: 'var(--c1)', v: sc.planned.slice(0, 120), dash: 1 }].concat(sd ? [{ n: 'Schedule plan %', c: 'var(--brand-2)', v: sd }] : []), fmtL: v => Math.round(v) + '%', h: 250, todayIdx: ti }) +
+    (sd ? '' : `<div class="small muted" style="margin-top:6px">The schedule line appears once L4–L6 activities carry planned manhours (Schedule tab).</div>`),
+    { note: 'planned only — actual progress is in Execute → Progress', src: 'baseline = Σ weight × elapsed share of each locked milestone · schedule = cumulative planned MH of the L4–L6 activities' });
+  const roleLines = mp.slice().sort((a, b) => Math.max(0, ...ks.map(k => b.plan[k] || 0)) - Math.max(0, ...ks.map(k => a.plan[k] || 0)));
+  const top = roleLines.slice(0, 6), rest = roleLines.slice(6);
+  const bars = top.map((l, i) => ({ n: l.name, c: PD_COL[i % 6], v: ks.map(k => l.plan[k] || 0) })).concat(rest.length ? [{ n: `Other (${rest.length})`, c: 'var(--ink-3)', v: ks.map(k => sum(rest, l => l.plan[k] || 0)) }] : []);
+  const load = card('Manpower loading', mp.length ? legend(bars.map(b => ({ n: b.n, c: b.c }))) + combo({ labels: ks.map(ymLabel), bars, stacked: true, fmtL: v => Math.round(v), h: 250 }) +
+    `<div class="tw" style="margin-top:10px"><table class="t"><thead><tr><th>Role</th><th class="n">Peak</th><th>Peak month</th><th class="n">Man-months</th></tr></thead><tbody>${roleLines.map(l => { const v = ks.map(k => l.plan[k] || 0), pk = Math.max(0, ...v); return `<tr><td>${esc(l.name)}</td><td class="n"><b>${pk}</b></td><td>${pk ? ymLabel(ks[v.indexOf(pk)]) : '—'}</td><td class="n">${sum(v, x => x)}</td></tr>`; }).join('')}</tbody><tfoot><tr><td>Total</td><td class="n">${peak}</td><td>${peak ? ymLabel(peakK) : '—'}</td><td class="n">${sum(tot, x => x)}</td></tr></tfoot></table></div>`
+    : `<div class="empty">No manpower loading yet — generate it in the <a href="#/project/${p.id}/plan/loading">Loading</a> tab after the schedule has planned manhours.</div>`, { note: `headcount per month · 1 person = ${CFG.mhPerMonth} MH`, src: 'manpower loading (Plan → Loading)' });
+  const eqTop = eq.slice().sort((a, b) => Math.max(0, ...ks.map(k => (b.plan || {})[k] || 0)) - Math.max(0, ...ks.map(k => (a.plan || {})[k] || 0))).slice(0, 8);
+  const eqCard = eq.length ? card('Equipment loading', `<div class="tw"><table class="t"><thead><tr><th>Equipment</th><th class="n">Peak qty</th><th>Peak month</th></tr></thead><tbody>${eqTop.map(l => { const v = ks.map(k => (l.plan || {})[k] || 0), pk = Math.max(0, ...v); return `<tr><td>${esc(l.name)}</td><td class="n"><b>${pk}</b></td><td>${pk ? ymLabel(ks[v.indexOf(pk)]) : '—'}</td></tr>`; }).join('')}</tbody></table></div>${eq.length > 8 ? `<div class="bd small muted">Top 8 of ${eq.length} by peak quantity — full list in <a href="#/project/${p.id}/plan/loading">Loading</a>.</div>` : ''}`, { np: true, note: 'peak planned quantity' }) : '';
+  return planHead(p, 'Project Control Section', 'Plan Dashboard', 'The planned S-curve and loading in one view — read-only. Edit the schedule in <b>Schedule</b> and the loading in <b>Loading</b>.', 'schedule') + kp + `<div class="grid g-32 mt" style="align-items:start">${curve}${load}</div>` + (eqCard ? `<div class="mt">${eqCard}</div>` : '');
+};
+ROUTES.loading = (id) => {
+  const c = planCtx('loading', id); if (!c.p) return `<div class="ph"><div><div class="crumb">Plan · Project Control Section</div><h1>Loading</h1><div class="sub">Manpower is generated from schedule manhours; equipment is planned by hand.</div></div></div>` + c.list;
+  const p = c.p, ed = schEd(p);
+  return planHead(p, 'Project Control Section', 'Loading', 'Manpower loading is generated from the schedule\'s planned manhours by role; equipment is planned by hand. Editing follows the schedule approval — once the schedule is approved, loading is locked with it.', 'schedule') +
+    (ed ? '' : `<div class="lockbar" style="margin-bottom:10px">🔒 ${canEdit(['Project Control']) ? 'Loading is locked with the ' + wfObj('sched', p).status.toLowerCase() + ' schedule.' : 'Only Project Control edits the loading.'}</div>`) + loadingCard(p, ed);
 };
 function actSet(id, k, v) { const a = DB.act.find(x => x.id === id), p = pById(a.pid); if (!(editOpen('sched', p) && canEdit(['Project Control']))) return toast('Blocked: read-only'); a[k] = ['mh', 'w'].includes(k) ? Math.max(0, +v || 0) : v; persist(); planRender(); }
 function actOp(op, id) {
@@ -2570,7 +2608,7 @@ alerts = function () {
       wfNext('sched', p).concat(wfNext('mdrl', p), wfNext('risk', p), wfNext('ready', p)).forEach(t => { const k = Object.keys(WF).find(k => WF[k].tr.includes(t)); const o = wfObj(k, p); if (['Draft', 'Open for input', 'Planning', 'Client Approved', 'Approved', 'CPO Approved'].includes(o.status) && t.k !== 'session') return; if (t.k === 'session' && !risksOf(p.id).some(r => r.st === 'Proposed')) return; if (/return|revise/.test(t.k)) return; add({ sev: k === 'ready' ? 'bad' : 'warn', mod: WF[k].mod, href: `#/${WF[k].mod}/${p.id}`, pid: p.id, roles: t.roles, t: `${WF[k].name}: ${t.l.toLowerCase()}`, d: `${p.code} · ${o.status}`, act: t.l }); });
       const m = metcSum(p); if (m.late) add({ sev: 'bad', mod: 'metc', href: `#/metc/${p.id}`, pid: p.id, roles: ['Project Engineer'], t: `${m.late} METC item(s) late vs need date`, d: `${p.code} · expedite or re-sequence with Project Control`, act: 'Expedite' });
       const ns = metcOf(p.id).filter(x => toBuy(x) > 0 && x.st === 'Not started'); if (ns.length) add({ sev: 'info', mod: 'metc', href: `#/metc/${p.id}`, pid: p.id, roles: ['Project Engineer'], t: `${ns.length} METC item(s) to source — not started`, d: p.code, act: 'Raise PR' });
-      if (!loadOf(p.id, 'mp').length) add({ sev: 'warn', mod: 'schedule', href: `#/schedule/${p.id}`, pid: p.id, roles: ['Project Control'], t: 'Manpower loading not prepared', d: `${p.code} · Project Services is waiting for it`, act: 'Prepare loading' });
+      if (!loadOf(p.id, 'mp').length) add({ sev: 'warn', mod: 'loading', href: `#/project/${p.id}/plan/loading`, pid: p.id, roles: ['Project Control'], t: 'Manpower loading not prepared', d: `${p.code} · Project Services is waiting for it`, act: 'Prepare loading' });
     }
     const cs = crewOf(p.id).filter(c => c.conf !== 'Pullout' && (p.reqDocs || []).some(d => ['bad', 'exp', 'none'].includes(docState((c.docs || {})[d], c)))); if (cs.length) add({ sev: 'warn', mod: 'manpower', href: `#/manpower/${p.id}`, pid: p.id, roles: ['Project Services Coordinator'], t: `${cs.length} person(s) with missing / expiring documents`, d: p.code, act: 'Renew documents' });
     blMs(p.id).filter(m => m.prog < 100 && m.e >= T && days(T, m.e) <= CFG.watchDays).forEach(m => add({ sev: 'info', mod: 'planhub', href: `#/planhub/${p.id}`, pid: p.id, roles: ['Project Services Coordinator', 'Project Manager'], t: `Milestone ${m.wbs} due in ${days(T, m.e)} d (${m.prog}% done)`, d: `${p.code} · ${m.name}`, act: 'Check status' }));
@@ -2586,8 +2624,8 @@ alerts = function () {
     issues: { g: 'Control', ic: '!', t: 'Issues', m: 4, flow: ['Open', 'In Progress', 'Closed'], gates: ['Critical issue escalates to CPO', 'Issue not in the risk register is flagged "unforeseen" for Lessons Learned'] },
     lessons: { g: 'Close', ic: '✦', t: 'Lessons Learned', m: 6, flow: ['Captured', 'Reviewed', 'Published'], gates: ['Sources: risks that occurred, unforeseen issues, NCRs, incidents', 'Published lessons appear as prompts when a new project registers the same type / discipline'] } };
   ['dashboard', 'actions', 'cockpit', 'register', 'budget', 'users', 'rules'].forEach(k => MOD[k] && (MOD[k].built = true)); Object.values(add).forEach(m => m.g === 'Plan' && (m.built = true));
-  Object.assign(MOD.schedule, { built: true, g: 'Plan', ic: '▤', t: 'Schedule & Loading', m: 3 }); Object.assign(MOD.manpower, { built: true, g: 'Plan', ic: '◷', t: 'Manpower Readiness', m: 3 }); Object.assign(MOD.risks, { built: true, g: 'Plan', ic: '⚑', t: 'Risk Management', m: 3 }); Object.assign(MOD.docs, { t: 'Document Control', m: 5 });
-  const order = ['dashboard', 'actions', 'cockpit', 'register', 'budget', 'planhub', 'schedule', 'metc', 'mdrl', 'manpower', 'risks', 'lap', 'dailylog', 'procurement', 'cost', 'vo', 'issues', 'meetings', 'hse', 'qaqc', 'docs', 'claims', 'lessons', 'master', 'users', 'rules', 'wbs'];
+  Object.assign(MOD.schedule, { built: true, g: 'Plan', ic: '▤', t: 'Schedule', m: 3 }); add.plandash = { g: 'Plan', ic: '◔', t: 'Plan Dashboard', m: 3, built: true }; add.loading = { g: 'Plan', ic: '▥', t: 'Loading', m: 3, built: true }; Object.assign(MOD.manpower, { built: true, g: 'Plan', ic: '◷', t: 'Manpower Readiness', m: 3 }); Object.assign(MOD.risks, { built: true, g: 'Plan', ic: '⚑', t: 'Risk Management', m: 3 }); Object.assign(MOD.docs, { t: 'Document Control', m: 5 });
+  const order = ['dashboard', 'actions', 'cockpit', 'register', 'budget', 'planhub', 'plandash', 'schedule', 'loading', 'metc', 'mdrl', 'manpower', 'risks', 'lap', 'dailylog', 'procurement', 'cost', 'vo', 'issues', 'meetings', 'hse', 'qaqc', 'docs', 'claims', 'lessons', 'master', 'users', 'rules', 'wbs'];
   const all = Object.assign({}, MOD, add); Object.keys(MOD).forEach(k => delete MOD[k]); order.forEach(k => { if (all[k]) MOD[k] = all[k]; }); Object.keys(all).forEach(k => { if (!MOD[k]) MOD[k] = all[k]; });
 })();
 
@@ -2993,7 +3031,7 @@ function seedMdrl() {
   const p1 = pById(P); p1.plan = p1.plan || {}; p1.plan.mdrl = { status: 'Client Approved', rev: 0, clientRef: 'PCMSB/P1/MDRL/0021', date: '2026-02-16' };
 }
 
-</script>\n<style>
+</script><style>
 .hbar{display:grid;grid-template-columns:minmax(110px,170px) minmax(0,1fr) auto;gap:8px;align-items:center;font-size:12px;padding:3px 0}
 .hbar .tr{height:12px;background:var(--line-2);border-radius:4px;overflow:hidden}
 .hbar .tr i{display:block;height:100%;border-radius:4px}
@@ -4495,7 +4533,7 @@ ROUTES.toolbox = (id) => {
     <div class="mt">${form}</div><div class="grid g-23 mt" style="align-items:start">${card('Meetings', `<div class="tw"><table class="t"><thead><tr><th>Ref</th><th>Date</th><th>Chair</th><th class="n">Pax</th><th>Status</th></tr></thead><tbody>${M.slice(0, 20).map(m => `<tr class="cl" onclick="S.tbOpen='${m.id}';planRender()"><td class="mono small">${m.id}</td><td>${fmtD(m.date)} ${esc(m.time)}</td><td class="small">${esc(m.chair)}</td><td class="n">${m.att.length}</td><td><span class="b ${m.st === 'Done' ? 'good' : 'warn'}">${m.st}</span></td></tr>`).join('') || '<tr><td colspan="5" class="empty">No meetings</td></tr>'}</tbody></table></div>`, { np: true })}${det}</div>`;
 };
 
-</script>\n<script>
+</script><script>
 /* ================================================================
    PROJECT SERVICES — MDRL Tracking (Document Control, execute stage)
    and Milestone Tracker (reached → compile → submit → kick-back → accepted)
@@ -4720,7 +4758,7 @@ alerts = function () {
 <style>
 .guide{border:1px solid var(--brand);border-radius:12px;background:var(--brand-50);padding:0}
 .guide summary{padding:10px 14px;cursor:pointer;font-weight:650;color:var(--brand-ink)}
-.guide .gb{padding:0 16px 14px;font-size:12.8px}
+.guide .gdBody{padding:0 16px 14px;font-size:12.8px}
 .guide ol{margin:6px 0 10px 18px;padding:0}.guide li{margin:4px 0}
 .gsteps{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;margin:8px 0}
 .gsteps div{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:12px}
@@ -4870,7 +4908,7 @@ function pmDo(pid, k) {
   const from = o.st; o.st = T[1]; if (k === 'session') o.session = { date: T_, note: n }; if (k === 'cpo') { o.closed = T_; lessonsOf(pid).filter(l => l.src.type !== 'Manual' || (o.verdict[l.id] || {}).v === 'Lesson').forEach(l => l.pub = true); }
   o.trail.push({ d: T_, by: actor(), a: `${from} → ${o.st}${n ? ' — ' + n : ''}` }); hist(pid, `Post mortem ${pmId(p)}: ${from} → ${o.st}${k === 'cpo' ? ' · lessons published to the Lessons Library' : ''}${n ? ' — ' + n : ''}`); persist(); refreshProjSel(); toast(`Post mortem → ${o.st}`); planRender();
 }
-const PM_GUIDE = `<details class="guide" ${''}><summary>How to run the post mortem — guide</summary><div class="gb">
+const PM_GUIDE = `<details class="guide" ${''}><summary>How to run the post mortem — guide</summary><div class="gdBody">
   <div class="gsteps"><div><b>1 · Capture (all project long)</b>Anyone adds a lesson the day it happens — what went well, what to improve. Issues, recovery plans, NCRs and incidents are captured automatically with their closure.</div>
   <div><b>2 · Prepare (at completion)</b>PM books a 60–90 min session within 2 weeks of the last milestone. Each section lead reviews the list for their area beforehand.</div>
   <div><b>3 · Review session</b>Go through every item: <i>lesson</i>, <i>not a lesson</i> or <i>duplicate</i>. For each kept "improve" lesson agree the root cause and a recommendation.</div>
@@ -10180,7 +10218,7 @@ const PROTO_TABS = {
     /* pdash (Project Dashboard) deliberately left out — moved to its own standalone
        "Dashboard Only" sidebar link (see renderNav), since it's slated to grow into a
        combined Project+Contract dashboard rather than live inside one project's tab shell. */
-    plan: ['planhub', 'schedule', 'metc', 'mdrl', 'manpower', 'risks'],
+    plan: ['planhub', 'plandash', 'schedule', 'loading', 'metc', 'mdrl', 'manpower', 'risks'],
     execute: ['meetings', 'issues', 'progress', 'recovery', 'cost', 'lap', 'vo', 'dailylog', 'toolbox', 'alloc', 'docs', 'mstrack', 'mhr', 'ucua', 'hse', 'qaqc'],
     closure: ['punch', 'lessons', 'closure']
   },
@@ -10211,7 +10249,7 @@ function protoVisible(k) {
    field exactly (h_plan.js), since Plan modules carry no MOD.g subdivision to read it from.
    Execute-phase cards don't need this map: MOD[k].g is already "Execute · Project Control"
    etc (n_sections.js), so protoWho() reads the section straight off that real data. ---------- */
-const PLAN_WHO = { planhub: 'Gate 3', schedule: 'Project Control', metc: 'Project Engineer', mdrl: 'Project Engineer / PSC', manpower: 'Project Services', risks: 'All sections' };
+const PLAN_WHO = { planhub: 'Gate 3', plandash: 'Project Control', schedule: 'Project Control', loading: 'Project Control', metc: 'Project Engineer', mdrl: 'Project Engineer / PSC', manpower: 'Project Services', risks: 'All sections' };
 function protoWho(kind, phase, k) {
   if (kind === 'Project' && phase === 'plan') return PLAN_WHO[k] || phase.toUpperCase();
   const parts = ((MOD[k] && MOD[k].g) || '').split(' · ');
@@ -10268,7 +10306,7 @@ function protoInitiateHtml(p) {
    Execute is read from EXSEC (n_sections.js); Plan follows PLAN_WHO; Closure is grouped by who runs each step. ---------- */
 const PROTO_DEPT_MAP = {
   plan: [{ k: 'All sections', s1: 'All sections & departments', title: 'Plan Readiness & Risks', mods: ['planhub', 'risks'] },
-    { k: 'Project Control', title: 'Project Control', mods: ['schedule'] },
+    { k: 'Project Control', title: 'Project Control', mods: ['plandash', 'schedule', 'loading'] },
     { k: 'Project Delivery', title: 'Project Delivery', mods: ['metc'] },
     { k: 'Project Services', title: 'Project Services', mods: ['mdrl', 'manpower'] }],
   closure: [{ k: 'All sections', s1: 'All sections & departments', title: 'Post Mortem & Closure', mods: ['lessons', 'closure'] },
@@ -10505,7 +10543,7 @@ window.addEventListener('hashchange', route);
    looking at a project (or the reverse) would fall through to the old 'orders' page instead
    of the new #/contract/<id>, and the dropdown would show the combined project+contract list
    instead of correctly scoping to one kind while inside the new tab shell. */
-if (typeof PF_PROJECT_ONLY !== 'undefined') { PF_PROJECT_ONLY.push('project'); PF_CONTRACT_ONLY.push('contract'); }
+if (typeof PF_PROJECT_ONLY !== 'undefined') { PF_PROJECT_ONLY.push('project', 'plandash', 'schedule', 'loading'); PF_CONTRACT_ONLY.push('contract'); }
 if (typeof PF_TO_CONTRACT !== 'undefined') { PF_TO_CONTRACT.project = 'contract'; PF_TO_CONTRACT.contract = 'contract'; }
 if (typeof PF_TO_PROJECT !== 'undefined') { PF_TO_PROJECT.project = 'project'; PF_TO_PROJECT.contract = 'project'; }
 </script>
