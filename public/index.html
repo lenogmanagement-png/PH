@@ -434,7 +434,7 @@ const CFG = {
      overdue alerts, update cadence, the S-curve as-of point, document ageing,
      the LAP week and every watch list — so it must be the real date, in Labuan
      time, not the machine's UTC date and not a frozen prototype constant. */
-  BUILD: '2026-10-06b',      /* shown in Setup and on the as-of badge — check this after a republish */
+  BUILD: '2026-10-06c',      /* shown in Setup and on the as-of badge — check this after a republish */
   TODAY: (() => {
     try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur' }).format(new Date()); }
     catch (e) { return new Date(Date.now() + 288e5).toISOString().slice(0, 10); }   /* UTC+8, no DST in Malaysia */
@@ -713,8 +713,8 @@ function alerts() {
   DB.vo.filter(v => v.status === 'Pending' && days(v.date, T) > CFG.voPendingDays).forEach(v => add({ sev: 'warn', mod: 'vo', pid: v.pid, roles: ['CPO', 'Project Manager'], t: `VO pending > ${CFG.voPendingDays} days`, d: `${v.id} · ${RM(v.amt)} · raised ${fmtD(v.date)}`, act: 'Decide VO' }));
   DB.ncr.filter(n => n.st !== 'Closed').forEach(n => add({ sev: 'warn', mod: 'qaqc', pid: n.pid, roles: ['QAQC Engineer'], t: `NCR open — ${n.st}`, d: `${n.id} · ${n.t}`, act: 'Disposition' }));
   DB.inc.filter(i => i.st !== 'Closed').forEach(i => add({ sev: 'bad', mod: 'hse', pid: i.pid, roles: ['HSE Officer'], t: `Incident under investigation`, d: `${i.id} · ${i.type} · ${i.desc}`, act: 'Close investigation' }));
-  DB.actions.filter(a => a.st !== 'Closed' && a.due < T).forEach(a => add({ sev: 'warn', mod: 'meetings', pid: a.pid, roles: [a.ownerRole], t: 'Action item overdue', d: `${a.id} · ${a.t}`, due: a.due, act: 'Close action' }));
-  DB.issues.filter(i => i.sev === 'Critical' && i.st !== 'Closed').forEach(i => add({ sev: 'bad', mod: 'issues', pid: i.pid, roles: [i.owner, 'CPO'], t: 'Critical issue open', d: `${i.id} · ${i.t}`, act: 'Resolve issue' }));
+  DB.actions.filter(a => a.st !== 'Closed' && a.due < T).forEach(a => add({ sev: 'warn', mod: 'meetings', pid: a.pid, roles: partyRoles(a), users: partyUsers(a), t: 'Action item overdue', d: `${a.id} · ${a.t}`, due: a.due, act: 'Close action' }));
+  DB.issues.filter(i => i.sev === 'Critical' && i.st !== 'Closed').forEach(i => add({ sev: 'bad', mod: 'issues', pid: i.pid, roles: [...new Set([...partyRoles(i), 'CPO'])], users: partyUsers(i), t: 'Critical issue open', d: `${i.id} · ${i.t}`, act: 'Resolve issue' }));
   proj.filter(p => p.kind === 'Contract').forEach(p => { const m = computeMetrics(p); if (m.util >= CFG.poUtilWarnPct) add({ sev: 'bad', mod: 'claims', pid: p.id, roles: ['CPO'], t: `PO utilisation ${pct(m.util, 0)} of contract ceiling — top-up request due`, d: `${p.code} · ${RM(m.poVal)} of ${RM(p.ceiling)}`, act: 'Raise top-up' }); });
   const rank = { bad: 0, warn: 1, info: 2 };
   return A.sort((a, b) => rank[a.sev] - rank[b.sev]);
@@ -798,7 +798,7 @@ const MOD = {
 const GROUPS = ['Overview', 'Initiate', 'Plan', 'Execute', 'Control', 'Compliance', 'Close', 'Setup'];
 const S = { pid: 'all', dashTab: 'projects' };
 
-function myAlerts(all) { const r = role(); return (all || alerts()).filter(a => r === 'CPO' ? true : a.roles.includes(r)).filter(a => S.pid === 'all' || a.pid == S.pid); }
+function myAlerts(all) { const r = role(), uid = (typeof meId === 'function') ? meId() : ''; return (all || alerts()).filter(a => r === 'CPO' ? true : a.roles.includes(r) || (uid && (a.users || []).includes(uid))).filter(a => S.pid === 'all' || a.pid == S.pid); }
 function renderNav() {
   const h = (location.hash || '#/dashboard').slice(2).split('/')[0];
   const mine = myAlerts();
@@ -3612,6 +3612,29 @@ ROUTES.cost = (id, tab) => {
   return exHead(p, 'Project Control Section', 'Cost Control', `<b>Spent = ERP Approved + Manpower + MISC Approved.</b> Project Control uploads the ERP extract (copy from ERP into Excel) and the HR manpower list; MISC is keyed in and approved by the PM. Utilisation is against the <b>approved budget</b> (locked baseline + contingency), never the award value.`, 'cost') + kp + `<div class="mt">${tabs}</div>` + body;
 };
 </script>
+<style>
+.apty{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--line);background:var(--surface-2);border-radius:999px;padding:2px 4px 2px 3px;font-size:12px;max-width:100%}
+.apty.lead{border-color:var(--brand);background:var(--brand-bg,var(--surface-2))}
+.apty b{font-weight:650}.apty i{font-style:normal;color:var(--ink-3);font-size:11px}
+.apty button{border:0;background:none;cursor:pointer;color:var(--ink-3);padding:0 3px;font-size:13px;line-height:1}
+.apty button:hover{color:var(--brand-ink)}.apty.lead .apL{color:var(--brand-ink)}
+.aptyRow{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.form .apAdd{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;align-items:center}
+.form .apAdd select,.form .apAdd input{width:auto;flex:1 1 150px;min-width:0}
+.apAdd{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;align-items:center}
+.apAdd select,.apAdd input{font-size:12px;padding:5px 8px;border:1px solid var(--line);border-radius:8px;background:var(--surface-2);color:var(--ink);flex:1 1 140px;min-width:0}
+.form .fpty{grid-column:1/-1;display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--ink-2);font-weight:550;min-width:0}
+.aiTabs{display:flex;gap:2px;border-bottom:1px solid var(--line);margin:0 0 14px;overflow-x:auto}
+.aiTabs button{border:0;background:none;padding:9px 14px;font-size:13px;color:var(--ink-2);cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px;white-space:nowrap}
+.aiTabs button.on{color:var(--brand-ink);border-bottom-color:var(--brand);font-weight:600}
+.aiTabs .b{margin-left:6px}
+.dept{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 12px}
+.dept a{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--line);background:var(--surface);color:var(--ink-2);border-radius:999px;padding:6px 13px;font-size:13px;font-weight:550;text-decoration:none}
+.dept a:hover{border-color:var(--brand);color:var(--ink)}
+.dept a.on{background:var(--sec-on);border-color:var(--sec-on);color:#fff}
+.dept a .b{font-size:10.5px}.dept a.on .b{background:rgba(255,255,255,.22);color:#fff}
+.aiRaise{margin:0 0 12px;padding:12px 14px;border:1px solid var(--brand);border-radius:10px;background:var(--surface)}
+</style>
 <script>
 /* ================================================================
    PROJECT ACTION TRACKER + WEEKLY MEETING (MOM)
@@ -3621,21 +3644,73 @@ ROUTES.cost = (id, tab) => {
    a record inside the system (MOM, recovery plan, risk, issue, NCR,
    incident) or an outside-the-system reference (client letter, email).
    ================================================================ */
-const ACT_SRC = ['Weekly meeting', 'Recovery plan', 'Risk', 'Issue', 'NCR', 'Incident', 'Client instruction', 'Outside system'];
+const ACT_SRC = ['General project action', 'Weekly meeting', 'Recovery plan', 'Risk', 'Issue', 'NCR', 'Incident', 'Client instruction', 'Outside system'];
 const ACT_PRI = ['High', 'Medium', 'Low'];
 const ACT_ST = ['Open', 'In Progress', 'Closed'];
 const ACT_UPD = ['Project Manager', 'Project Control'];   // tracker keepers (besides the owner)
-LISTS.push({ k: 'actSrc', g: 'Execute · Action Tracker', t: 'Action source types', arr: ACT_SRC, lock: ['Weekly meeting', 'Recovery plan', 'Risk', 'Issue', 'NCR', 'Incident', 'Outside system'], where: 'Action Tracker "Source" · link to the originating record', use: v => DB.actions.filter(a => a.src && a.src.type === v).length, ren: (o, n) => DB.actions.forEach(a => a.src && a.src.type === o && (a.src.type = n)) });
+LISTS.push({ k: 'actSrc', g: 'Execute · Action Tracker', t: 'Action source types', arr: ACT_SRC, lock: ['General project action', 'Weekly meeting', 'Recovery plan', 'Risk', 'Issue', 'NCR', 'Incident', 'Outside system'], where: 'Action Tracker "Source" · link to the originating record', use: v => DB.actions.filter(a => a.src && a.src.type === v).length, ren: (o, n) => DB.actions.forEach(a => a.src && a.src.type === o && (a.src.type = n)) });
 const actsOf = pid => DB.actions.filter(a => a.pid === pid);
 const actLate = a => a.st !== 'Closed' && a.due < CFG.TODAY;
 const canTouch = a => true;   // all sections & departments may update / close (closing needs evidence)
 function isoWeek(d) { const t = D(d); const day = (t.getUTCDay() + 6) % 7; t.setUTCDate(t.getUTCDate() - day + 3); const f = new Date(Date.UTC(t.getUTCFullYear(), 0, 4)); return 1 + Math.round(((t - f) / 864e5 - 3 + ((f.getUTCDay() + 6) % 7)) / 7); }
+/* ---------- ACTION PARTIES — one Lead (accountable, closes) + any number of Support.
+   A party is a role (everyone in that role is tagged), a registered user (tagged by name) or a typed
+   name (not registered in the Hub; optional company / note). ownerRole is kept, derived from the Lead,
+   because filters / alerts / KPIs / dashboards still read it. No schema change: `parties` is a new
+   property on the existing action record; older actions without it are read as one role Lead. ---------- */
+const legacyRole = o => o.ownerRole || o.owner || 'Project Manager';
+const partiesOf = o => Array.isArray(o.parties) && o.parties.length ? o.parties : [{ k: 'role', v: legacyRole(o), lead: true }];
+const partyUser = pt => pt.k === 'user' ? (typeof uById === 'function' ? uById(pt.v) : null) : null;
+const partyLabel = pt => pt.k === 'user' ? ((partyUser(pt) || {}).name || '(removed user)') : pt.v;
+const partyRole = pt => pt.k === 'role' ? pt.v : pt.k === 'user' ? ((partyUser(pt) || {}).role || null) : null;
+const leadOf = o => { const P = partiesOf(o); return P.find(x => x.lead) || P[0]; };
+const leadRole = o => partyRole(leadOf(o)) || 'Project Manager';   /* external (typed) Lead → tracked by the PM */
+const leadLabel = o => partyLabel(leadOf(o));
+const partyRoles = o => { const r = partiesOf(o).filter(x => x.k === 'role').map(x => x.v); if (leadOf(o).k === 'name') r.push('Project Manager'); return [...new Set(r)]; };   /* roles that see it in My Actions */
+const partyUsers = o => [...new Set(partiesOf(o).filter(x => x.k === 'user').map(x => x.v))];
+const meUid = () => { try { return typeof meId === 'function' ? meId() : ''; } catch (e) { return ''; } };
+const isParty = o => partyRoles(o).includes(role()) || (meUid() && partyUsers(o).includes(meUid()));
+const isLeadNow = o => { const l = leadOf(o); return l.k === 'role' ? l.v === role() : l.k === 'user' ? l.v === meUid() || partyRole(l) === role() : false; };
+function ptNorm(P) {   /* de-duplicate, exactly one Lead */
+  const seen = new Set(), out = P.filter(x => { const key = x.k + '|' + String(x.v).toLowerCase(); if (!x.v || seen.has(key)) return false; seen.add(key); return true; });
+  P.length = 0; out.forEach(x => P.push(x));
+  const li = P.findIndex(x => x.lead); P.forEach((x, i) => x.lead = li < 0 ? i === 0 : i === li); return P;
+}
+function ptSync(o) { if (!o.parties || !o.parties.length) return; ptNorm(o.parties); o.ownerRole = leadRole(o); const l = leadOf(o); o.owner = l.k === 'role' ? '' : partyLabel(l); }
+const ptSummary = o => partiesOf(o).map(x => (x.lead ? 'Lead ' : '') + partyLabel(x)).join(', ');
+const anParties = () => { if (!S.an.parties) S.an.parties = [{ k: 'role', v: role(), lead: true }]; return S.an.parties; };
+function ptTarget(ctx) {   /* ctx: 'an' (raise form) · 'iss' (issue raise form) · 'isd:<id>' (issue detail) · else action id */
+  if (ctx === 'an') return { P: anParties(), save: () => planRender() };
+  if (ctx === 'iss') { S.rg.issues = S.rg.issues || {}; const P = S.rg.issues.parties = S.rg.issues.parties || [{ k: 'role', v: 'Project Manager', lead: true }]; return { P, save: () => planRender() }; }
+  if (ctx.startsWith('isd:')) { const x = DB.issues.find(q => q.id === ctx.slice(4)); if (!x) return null; if (![...issEditors(x)].includes(role())) { toast('Blocked: PM, Project Control or the issue owner change the parties'); return null; } return { P: x.parties = x.parties || partiesOf(x).map(y => Object.assign({}, y)), save: () => { ptNorm(x.parties); x.owner = leadRole(x); x.log.push({ d: CFG.TODAY, by: actor(), a: 'Parties: ' + ptSummary(x) }); persist(); planRender(); } }; }
+  const a = DB.actions.find(q => q.id === ctx); if (!a) return null;
+  if (a.st === 'Closed') { toast('Blocked: reopen the action first'); return null; }
+  if (!(ACT_UPD.includes(role()) || isLeadNow(a))) { toast('Blocked: PM, Project Control or the Lead change the parties'); return null; }
+  return { P: a.parties = a.parties || partiesOf(a).map(y => Object.assign({}, y)), save: () => { ptSync(a); a.log.push({ d: CFG.TODAY, by: actor(), a: 'Action parties: ' + ptSummary(a) }); hist(a.pid, `Action ${a.id} parties: ${ptSummary(a)}`); persist(); planRender(); } };
+}
+function ptAdd(ctx, k, v, co) {
+  v = (v || '').trim(); if (!v) return; const T = ptTarget(ctx); if (!T) return;
+  if (T.P.some(x => x.k === k && String(x.v).toLowerCase() === v.toLowerCase())) return toast('Already tagged');
+  const pt = { k, v, lead: !T.P.length }; if (k === 'name' && (co || '').trim()) pt.co = co.trim(); T.P.push(pt); ptNorm(T.P); T.save();
+}
+function ptAddName(ctx) { const n = document.getElementById('ptN_' + ctx), c = document.getElementById('ptC_' + ctx); if (!n || !n.value.trim()) return toast('Type the person’s name first'); ptAdd(ctx, 'name', n.value, c ? c.value : ''); }
+function ptRm(ctx, i) { const T = ptTarget(ctx); if (!T) return; if (T.P.length <= 1) return toast('Blocked: an action needs at least one party (the Lead)'); T.P.splice(i, 1); ptNorm(T.P); T.save(); }
+function ptLead(ctx, i) { const T = ptTarget(ctx); if (!T) return; T.P.forEach((x, j) => x.lead = j === i); T.save(); }
+function ptWidget(ctx, P, edit) {
+  const chip = (x, i) => { const sub = x.k === 'role' ? 'role' : x.k === 'user' ? (partyRole(x) || '') : (x.co || 'not registered');
+    return `<span class="apty ${x.lead ? 'lead' : ''}"><button class="apL" type="button" ${edit ? `title="${x.lead ? 'Lead' : 'Make Lead'}" onclick="ptLead('${ctx}',${i})"` : 'disabled'}>${x.lead ? '★' : '☆'}</button><b>${esc(partyLabel(x))}</b><i>${esc(sub)}</i>${x.lead ? '<span class="b info">Lead</span>' : ''}${edit ? `<button type="button" title="Remove" onclick="ptRm('${ctx}',${i})">×</button>` : ''}</span>`; };
+  const users = (DB.users || []).filter(u => u.st === 'Active').sort((a, b) => a.name.localeCompare(b.name));
+  return `<div class="aptyRow">${P.map(chip).join('') || '<span class="small muted">no party yet</span>'}</div>${edit ? `<div class="apAdd"><select onchange="ptAdd('${ctx}','role',this.value);this.selectedIndex=0"><option value="">+ Role…</option>${ROLES.map(x => `<option>${x}</option>`).join('')}</select><select onchange="ptAdd('${ctx}','user',this.value);this.selectedIndex=0"><option value="">+ Registered user…</option>${users.map(u => `<option value="${esc(u.id)}">${esc(u.name)} · ${esc(u.role)}</option>`).join('')}</select><input id="ptN_${ctx}" placeholder="Not registered — name" onkeydown="if(event.key==='Enter'){event.preventDefault();ptAddName('${ctx}')}"><input id="ptC_${ctx}" placeholder="Company / note (optional)"><button class="btn sm" type="button" onclick="ptAddName('${ctx}')">+ Add</button></div><div class="hint small muted" style="margin-top:3px">★ = Lead — accountable and closes the action; the rest are Support. A role tags everyone in it; a registered user is tagged by name; a typed name is outside the Hub (the PM tracks it).</div>` : ''}`;
+}
 function newAction(o) {
   const p = pById(o.pid), n = actsOf(o.pid).length + 1;
   const a = Object.assign({ id: `AI-${codeN(p)}-${String(n).padStart(3, '0')}`, desc: '', owner: '', pri: 'Medium', st: 'Open', raised: CFG.TODAY, raisedBy: role(), log: [] }, o);
+  if (!a.src) a.src = { type: 'General project action', ref: '', href: '' };
+  if (!a.parties || !a.parties.length) a.parties = [{ k: 'role', v: o.ownerRole || o.owner || 'Project Manager', lead: true }];
+  ptSync(a);
   while (DB.actions.some(x => x.id === a.id && x !== a)) a.id = a.id.replace(/(\d+)$/, x => String(+x + 1).padStart(3, '0'));
-  a.log.push({ d: CFG.TODAY, by: a.raisedBy, a: `raised · source ${a.src.type}${a.src.ref ? ' ' + a.src.ref : ''} · owner ${a.ownerRole} · due ${fmtD(a.due)}` });
-  DB.actions.push(a); hist(o.pid, `Action ${a.id} raised (${a.src.type}${a.src.ref ? ' ' + a.src.ref : ''}) → ${a.ownerRole}, due ${fmtD(a.due)}`); return a;
+  a.log.push({ d: CFG.TODAY, by: a.raisedBy, a: `raised · source ${a.src.type}${a.src.ref ? ' ' + a.src.ref : ''} · ${ptSummary(a)} · due ${fmtD(a.due)}` });
+  DB.actions.push(a); hist(o.pid, `Action ${a.id} raised (${a.src.type}${a.src.ref ? ' ' + a.src.ref : ''}) → ${ptSummary(a)}, due ${fmtD(a.due)}`); return a;
 }
 function srcRecords(pid, type) {
   const R = { 'Weekly meeting': () => DB.meet.filter(m => m.pid === pid).map(m => [m.id, `${m.id} · ${fmtD(m.date)}`, `#/meetings/${pid}/mom`]),
@@ -3652,23 +3727,28 @@ function atDo(id, op) {
   const a = DB.actions.find(x => x.id === id), n = (($('#an_' + id) || {}).value || '').trim(), r = role();
   if (!canTouch(a)) return toast('Blocked: read-only');
   if (op === 'start') { a.st = 'In Progress'; a.log.push({ d: CFG.TODAY, by: actor(), a: 'In Progress' + (n ? ' — ' + n : '') }); }
-  if (op === 'close') { if (!n) return toast('Blocked: enter the closing note (what was done / evidence) in the box'); a.st = 'Closed'; a.closed = CFG.TODAY; a.closeNote = n; a.log.push({ d: CFG.TODAY, by: actor(), a: 'Closed — ' + n }); }
+  if (op === 'close') { if (!n) return toast('Blocked: enter the closing note (what was done / evidence) in the box');
+    if (a.plan) { const cor = DB.actions.filter(x => x !== a && x.src && x.src.ref === a.plan && !x.plan).length; if (!cor && !/^no further action/i.test(n)) return toast(`Blocked: raise at least one corrective action from ${a.plan} — or type "No further action — <reason>" as the closing note`); }
+    a.st = 'Closed'; a.closed = CFG.TODAY; a.closeNote = n; a.log.push({ d: CFG.TODAY, by: actor(), a: 'Closed — ' + n }); }
   if (op === 'reopen') { if (!ACT_UPD.includes(r)) return toast('Blocked: PM or Project Control reopens'); if (!n) return toast('Blocked: enter the reason in the box'); a.st = 'Open'; a.closed = null; a.log.push({ d: CFG.TODAY, by: actor(), a: 'Reopened — ' + n }); }
   if (op === 'note') { if (!n) return toast('Type the progress note first'); a.log.push({ d: CFG.TODAY, by: actor(), a: 'Note — ' + n }); }
   hist(a.pid, `Action ${a.id}: ${a.log[a.log.length - 1].a}`); persist(); toast(`${a.id} · ${a.st}`); planRender();
 }
 function atDue(id, v) { const a = DB.actions.find(x => x.id === id); if (!ACT_UPD.includes(role())) return toast('Blocked: PM or Project Control re-dates actions'); if (!v) return; a.log.push({ d: CFG.TODAY, by: actor(), a: `due moved ${fmtD(a.due)} → ${fmtD(v)}` }); hist(a.pid, `Action ${a.id} due moved ${fmtD(a.due)} → ${fmtD(v)}`); a.due = v; persist(); planRender(); }
-S.an = { type: 'Weekly meeting', pri: 'Medium', ownerRole: 'Project Engineer' }; S.atF = { st: 'open', own: '', src: '', mine: false }; S.atView = 'list'; S.atOpen = null; S.momOpen = null;
+S.an = { type: 'General project action', pri: 'Medium' }; S.anOpen = false; S.atF = { st: 'open', own: '', src: '', mine: false }; S.atView = 'list'; S.atOpen = null; S.momOpen = null;
+const ACT_NEEDREF = ['Outside system', 'Client instruction'];   /* only these must carry a reference — every other link is optional */
 function anSet(k, v, re) { S.an[k] = v; if (k === 'type') S.an.ref = ''; if (re) planRender(); }
+function anToggle(open) { S.anOpen = open === undefined ? !S.anOpen : open; planRender(); }
 function anSave(pid, meetId) {
-    const n = meetId ? Object.assign({}, S.an, { type: 'Weekly meeting', ref: meetId }) : S.an, recs = srcRecords(pid, n.type);
-  const t = (meetId ? ($('#mnT') || {}).value : n.t || '').trim(), due = meetId ? ($('#mnD') || {}).value : n.due, own = meetId ? ($('#mnO') || {}).value : n.ownerRole;
-  if (!t) return toast('Blocked: enter the action'); if (!due) return toast('Blocked: enter the due date'); if (!own) return toast('Blocked: choose the owner');
-  if (recs && recs.length && !n.ref) return toast(`Blocked: pick the ${n.type.toLowerCase()} this action comes from`);
-  if (!recs && !(n.ref || '').trim()) return toast('Blocked: enter the outside reference (letter / email / verbal — who, when)');
-  const rec = recs ? recs.find(x => x[0] === n.ref) : null;
-  const a = newAction({ pid, t, desc: meetId ? '' : n.desc || '', ownerRole: own, owner: meetId ? '' : n.owner || '', due, pri: meetId ? ($('#mnP') || {}).value || 'Medium' : n.pri, src: { type: n.type, ref: n.ref || '', href: rec ? rec[2] : '' } });
-  if (!meetId) S.an = { type: n.type, pri: 'Medium', ownerRole: n.ownerRole }; persist(); toast(`${a.id} raised → ${a.ownerRole}`); planRender();
+  const n = meetId ? Object.assign({}, S.an, { type: 'Weekly meeting', ref: meetId }) : S.an, recs = srcRecords(pid, n.type);
+  const t = (meetId ? ($('#mnT') || {}).value : n.t || '').trim(), due = meetId ? ($('#mnD') || {}).value : n.due;
+  const P = meetId ? [{ k: 'role', v: ($('#mnO') || {}).value, lead: true }] : anParties().map(x => Object.assign({}, x));
+  if (!t) return toast('Blocked: enter the action'); if (!due) return toast('Blocked: enter the due date'); if (!P.length || !P[0].v) return toast('Blocked: tag at least one action party (the Lead)');
+  if (!P.some(x => x.lead)) P[0].lead = true;
+  if (ACT_NEEDREF.includes(n.type) && !(n.ref || '').trim()) return toast('Blocked: enter the outside reference (letter / email / verbal — who, when)');
+  const rec = recs && n.ref ? recs.find(x => x[0] === n.ref) : null;
+  const a = newAction({ pid, t, desc: meetId ? '' : n.desc || '', parties: P, due, pri: meetId ? ($('#mnP') || {}).value || 'Medium' : n.pri, src: { type: n.type, ref: n.ref || '', href: rec ? rec[2] : '' } });
+  if (!meetId) { S.an = { type: 'General project action', pri: 'Medium' }; S.anOpen = false; } persist(); toast(`${a.id} raised → ${leadLabel(a)}`); planRender();
 }
 /* ---------- weekly meeting ---------- */
 function momNew(pid) {
@@ -3689,31 +3769,34 @@ function atRow(a, compact) {
   const ctl = t ? `<div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center"><input class="ti" id="an_${a.id}" placeholder="${a.st === 'Closed' ? 'reason to reopen' : 'note / closing evidence'}" style="width:${compact ? 120 : 150}px">${a.st === 'Open' ? `<button class="btn sm" onclick="atDo('${a.id}','start')">Start</button>` : ''}${a.st !== 'Closed' ? `<button class="btn sm pri" onclick="atDo('${a.id}','close')">Close</button><button class="btn sm" title="Add progress note" onclick="atDo('${a.id}','note')">Note</button>` : ACT_UPD.includes(role()) ? `<button class="btn sm" onclick="atDo('${a.id}','reopen')">Reopen</button>` : ''}</div>` : '';
   return { late, ctl };
 }
+const ptCell = a => { const P = partiesOf(a), l = P.find(x => x.lead) || P[0], rest = P.filter(x => x !== l);
+  return `<div><b>${esc(partyLabel(l))}</b> <span class="b info">Lead</span>${l.k !== 'role' ? `<div class="small muted">${esc(l.k === 'user' ? (partyRole(l) || '') : (l.co || 'not registered'))}</div>` : ''}</div>${rest.map(x => `<div class="small">${esc(partyLabel(x))}<span class="muted"> · ${x.k === 'role' ? 'role' : x.k === 'user' ? esc(partyRole(x) || 'user') : esc(x.co || 'not registered')}</span></div>`).join('')}${!a.parties && a.owner ? `<div class="small muted">${esc(a.owner)}</div>` : ''}`; };
 function atTable(xs, pid) {
-  return `<div class="tw"><table class="t"><thead><tr><th>ID</th>${pid ? '' : '<th>Project</th>'}<th style="min-width:220px">Action</th><th>Source</th><th>Owner</th><th>Priority</th><th>Raised</th><th>Due</th><th>Status</th><th style="min-width:250px"></th></tr></thead><tbody>${xs.map(a => { const { late, ctl } = atRow(a); return `<tr><td class="mono small"><a href="javascript:void(0)" onclick="S.atOpen=S.atOpen==='${a.id}'?null:'${a.id}';planRender()">${a.id}</a></td>${pid ? '' : `<td class="mono"><a href="#/meetings/${a.pid}">${pcode(a.pid)}</a></td>`}<td>${esc(a.t)}${a.desc ? `<div class="small muted">${esc(a.desc)}</div>` : ''}${a.closeNote ? `<div class="small" style="color:var(--good-ink)">✓ ${esc(a.closeNote)}</div>` : ''}</td><td>${srcCell(a)}</td><td>${esc(a.ownerRole)}${a.owner ? `<div class="small muted">${esc(a.owner)}</div>` : ''}</td><td><span class="b ${a.pri === 'High' ? 'bad' : a.pri === 'Medium' ? 'warn' : 'mute'}">${a.pri}</span></td><td class="small">${fmtD(a.raised)}<div class="muted">${esc(a.raisedBy)}</div></td>
-      <td style="white-space:nowrap">${ACT_UPD.includes(role()) && a.st !== 'Closed' && pid ? `<input type="date" class="ti" style="width:130px" value="${a.due}" onchange="atDue('${a.id}',this.value)">` : fmtD(a.due)}${late ? `<div><span class="b bad">${days(a.due, CFG.TODAY)} d late</span></div>` : a.st !== 'Closed' && days(CFG.TODAY, a.due) <= 3 ? '<div><span class="b warn">due soon</span></div>' : ''}</td><td><span class="b ${a.st === 'Closed' ? 'good' : a.st === 'In Progress' ? 'info' : 'mute'}">${a.st}</span></td><td>${ctl}</td></tr>${S.atOpen === a.id ? `<tr><td colspan="${pid ? 9 : 10}" style="background:var(--surface-2)"><ul class="tl" style="margin:0">${a.log.slice().reverse().map(l => `<li><div class="when">${fmtD(l.d)} · ${esc(l.by)}</div>${esc(l.a)}</li>`).join('')}</ul></td></tr>` : ''}`; }).join('') || `<tr><td colspan="${pid ? 9 : 10}" class="empty">No actions match the filter</td></tr>`}</tbody></table></div>`;
+  return `<div class="tw"><table class="t"><thead><tr><th>ID</th>${pid ? '' : '<th>Project</th>'}<th style="min-width:220px">Action</th><th>Source</th><th>Action party</th><th>Priority</th><th>Raised</th><th>Due</th><th>Status</th><th style="min-width:250px"></th></tr></thead><tbody>${xs.map(a => { const { late, ctl } = atRow(a); return `<tr><td class="mono small"><a href="javascript:void(0)" onclick="S.atOpen=S.atOpen==='${a.id}'?null:'${a.id}';planRender()">${a.id}</a></td>${pid ? '' : `<td class="mono"><a href="#/meetings/${a.pid}">${pcode(a.pid)}</a></td>`}<td>${esc(a.t)}${a.desc ? `<div class="small muted">${esc(a.desc)}</div>` : ''}${a.closeNote ? `<div class="small" style="color:var(--good-ink)">✓ ${esc(a.closeNote)}</div>` : ''}</td><td>${srcCell(a)}</td><td>${ptCell(a)}</td><td><span class="b ${a.pri === 'High' ? 'bad' : a.pri === 'Medium' ? 'warn' : 'mute'}">${a.pri}</span></td><td class="small">${fmtD(a.raised)}<div class="muted">${esc(a.raisedBy)}</div></td>
+      <td style="white-space:nowrap">${ACT_UPD.includes(role()) && a.st !== 'Closed' && pid ? `<input type="date" class="ti" style="width:130px" value="${a.due}" onchange="atDue('${a.id}',this.value)">` : fmtD(a.due)}${late ? `<div><span class="b bad">${days(a.due, CFG.TODAY)} d late</span></div>` : a.st !== 'Closed' && days(CFG.TODAY, a.due) <= 3 ? '<div><span class="b warn">due soon</span></div>' : ''}</td><td><span class="b ${a.st === 'Closed' ? 'good' : a.st === 'In Progress' ? 'info' : 'mute'}">${a.st}</span></td><td>${ctl}</td></tr>${S.atOpen === a.id ? `<tr><td colspan="${pid ? 9 : 10}" style="background:var(--surface-2)"><div style="margin:0 0 8px"><div class="small muted" style="margin-bottom:3px">Action party</div>${ptWidget(a.id, partiesOf(a), a.st !== 'Closed' && (ACT_UPD.includes(role()) || isLeadNow(a)))}</div><ul class="tl" style="margin:0">${a.log.slice().reverse().map(l => `<li><div class="when">${fmtD(l.d)} · ${esc(l.by)}</div>${esc(l.a)}</li>`).join('')}</ul></td></tr>` : ''}`; }).join('') || `<tr><td colspan="${pid ? 9 : 10}" class="empty">No actions match the filter</td></tr>`}</tbody></table></div>`;
 }
 function atBoard(xs) {
   const cols = [['Open', 'Open'], ['In Progress', 'In progress'], ['Closed', 'Closed']];
-  return `<div class="kanban">${cols.map(([k, l]) => { const cs = xs.filter(a => a.st === k).sort((a, b) => (actLate(b) - actLate(a)) || a.due.localeCompare(b.due)); return `<div class="kcol ${k === 'Open' ? 'warn' : k === 'Closed' ? '' : 'info'}"><div class="kh"><span>${l}</span><b>${cs.length}</b></div><div class="kbody">${cs.map(a => { const { late, ctl } = atRow(a, 1); return `<div class="kcard ${late ? 'bad' : a.pri === 'High' ? 'warn' : ''}"><div class="t1">${esc(a.t)}</div><div class="t3"><span class="tag">${pcode(a.pid)}</span><span class="mono">${a.id}</span><span>${esc(a.src.type)}${a.src.ref ? ' · ' + esc(a.src.ref) : ''}</span></div><div class="t3"><span>Owner: ${esc(a.ownerRole)}</span><span>Due ${fmtD(a.due)}${late ? ` · <b style="color:var(--bad-ink)">${days(a.due, CFG.TODAY)} d late</b>` : ''}</span></div>${a.closeNote ? `<div class="t2">✓ ${esc(a.closeNote)}</div>` : ''}${ctl ? `<div style="margin-top:6px">${ctl}</div>` : ''}</div>`; }).join('') || '<div class="kempty">Nothing here</div>'}</div></div>`; }).join('')}</div>`;
+  return `<div class="kanban">${cols.map(([k, l]) => { const cs = xs.filter(a => a.st === k).sort((a, b) => (actLate(b) - actLate(a)) || a.due.localeCompare(b.due)); return `<div class="kcol ${k === 'Open' ? 'warn' : k === 'Closed' ? '' : 'info'}"><div class="kh"><span>${l}</span><b>${cs.length}</b></div><div class="kbody">${cs.map(a => { const { late, ctl } = atRow(a, 1); return `<div class="kcard ${late ? 'bad' : a.pri === 'High' ? 'warn' : ''}"><div class="t1">${esc(a.t)}</div><div class="t3"><span class="tag">${pcode(a.pid)}</span><span class="mono">${a.id}</span><span>${esc(a.src.type)}${a.src.ref ? ' · ' + esc(a.src.ref) : ''}</span></div><div class="t3"><span>Lead: ${esc(leadLabel(a))}${partiesOf(a).length > 1 ? ' +' + (partiesOf(a).length - 1) : ''}</span><span>Due ${fmtD(a.due)}${late ? ` · <b style="color:var(--bad-ink)">${days(a.due, CFG.TODAY)} d late</b>` : ''}</span></div>${a.closeNote ? `<div class="t2">✓ ${esc(a.closeNote)}</div>` : ''}${ctl ? `<div style="margin-top:6px">${ctl}</div>` : ''}</div>`; }).join('') || '<div class="kempty">Nothing here</div>'}</div></div>`; }).join('')}</div>`;
 }
-function atFilter(xs) { const F = S.atF, r = role(); return xs.filter(a => (F.st === 'all' || (F.st === 'open' ? a.st !== 'Closed' : F.st === 'late' ? actLate(a) : a.st === 'Closed')) && (!F.own || a.ownerRole === F.own) && (!F.src || a.src.type === F.src) && (!F.mine || a.ownerRole === r)).sort((a, b) => (actLate(b) - actLate(a)) || String(a.due).localeCompare(String(b.due))); }
+function atFilter(xs) { const F = S.atF, r = role(); return xs.filter(a => (F.st === 'all' || (F.st === 'open' ? a.st !== 'Closed' : F.st === 'late' ? actLate(a) : a.st === 'Closed')) && (!F.own || partyRoles(a).includes(F.own) || leadRole(a) === F.own) && (!F.src || a.src.type === F.src) && (!F.mine || isParty(a))).sort((a, b) => (actLate(b) - actLate(a)) || String(a.due).localeCompare(String(b.due))); }
 function atFSet(k, v) { S.atF[k] = v; planRender(); }
 function atFilters(board) {
   const F = S.atF;
   return `<div class="btnrow" style="margin:0 0 10px;align-items:center"><div class="vtog"><button class="${S.atView === 'list' ? 'on' : ''}" onclick="S.atView='list';planRender()">☰ List</button><button class="${S.atView === 'board' ? 'on' : ''}" onclick="S.atView='board';planRender()">▥ Board</button></div><span style="flex:1"></span>
     ${board ? '' : `<select class="ti" style="width:auto" onchange="atFSet('st',this.value)">${[['open', 'Open + in progress'], ['late', 'Overdue'], ['closed', 'Closed'], ['all', 'All']].map(([v, l]) => `<option value="${v}" ${F.st === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`}
-    <select class="ti" style="width:auto" onchange="atFSet('own',this.value)"><option value="">All owners</option>${ROLES.slice().map(x => `<option ${F.own === x ? 'selected' : ''}>${x}</option>`).join('')}</select>
+    <select class="ti" style="width:auto" onchange="atFSet('own',this.value)"><option value="">All action parties</option>${ROLES.slice().map(x => `<option ${F.own === x ? 'selected' : ''}>${x}</option>`).join('')}</select>
     <select class="ti" style="width:auto" onchange="atFSet('src',this.value)"><option value="">All sources</option>${ACT_SRC.map(x => `<option ${F.src === x ? 'selected' : ''}>${x}</option>`).join('')}</select>
-    <label class="small" style="display:flex;gap:4px;align-items:center"><input type="checkbox" ${F.mine ? 'checked' : ''} onchange="atFSet('mine',this.checked)"> mine only (${esc(role())})</label></div>`;
+    <label class="small" style="display:flex;gap:4px;align-items:center"><input type="checkbox" ${F.mine ? 'checked' : ''} onchange="atFSet('mine',this.checked)"> mine only (${esc(role())}${meUid() ? ' · me' : ''})</label></div>`;
 }
 function anForm(pid) {
-  const n = S.an, recs = srcRecords(pid, n.type), rs = ROLES.slice();
+  const n = S.an, recs = srcRecords(pid, n.type), P = anParties(), need = ACT_NEEDREF.includes(n.type);
   return `<div class="form"><label class="s4">Action <i>*</i><input value="${esc(n.t || '')}" onchange="anSet('t',this.value)" placeholder="What must be done"></label><label class="s2">Priority <select onchange="anSet('pri',this.value)">${ACT_PRI.map(x => `<option ${n.pri === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
-    <label class="s2">Source <i>*</i><select onchange="anSet('type',this.value,1)">${ACT_SRC.map(x => `<option ${n.type === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
-    <label class="s4">${recs ? `Linked ${n.type.toLowerCase()} <i>*</i><select onchange="anSet('ref',this.value)"><option value="">— select —</option>${recs.map(([v, l]) => `<option value="${esc(v)}" ${n.ref === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>${recs.length ? '' : `<span class="hint">No ${n.type.toLowerCase()} records on this project yet.</span>`}` : `Outside reference <i>*</i><input value="${esc(n.ref || '')}" onchange="anSet('ref',this.value)" placeholder="e.g. PCMSB letter LTR-0412 · email 18 Sep (J. Tan) · verbal at site walk"><span class="hint">Task outside the system — the reference keeps it traceable.</span>`}</label>
-    <label class="s2">Owner (role) <i>*</i><select onchange="anSet('ownerRole',this.value)">${rs.map(x => `<option ${n.ownerRole === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label><label class="s2">Owner name <input value="${esc(n.owner || '')}" onchange="anSet('owner',this.value)" placeholder="optional"></label><label class="s2">Due <i>*</i><input type="date" value="${n.due || ''}" onchange="anSet('due',this.value)"></label>
-    <label class="s4">Description <input value="${esc(n.desc || '')}" onchange="anSet('desc',this.value)" placeholder="optional detail / acceptance"></label><label class="s2">&nbsp;<button class="btn pri" onclick="anSave(${pid})">Raise action</button></label></div>`;
+    <label class="s2">Source <select onchange="anSet('type',this.value,1)">${ACT_SRC.map(x => `<option ${n.type === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
+    ${n.type === 'General project action' ? '<label class="s4">Linked record<span class="hint">General project action — no link needed. Pick another source above only if it comes from a meeting, issue, risk, NCR…</span></label>' : `<label class="s4">${recs ? `Linked ${n.type.toLowerCase()} <span class="hint" style="display:inline">(optional)</span><select onchange="anSet('ref',this.value)"><option value="">— none —</option>${recs.map(([v, l]) => `<option value="${esc(v)}" ${n.ref === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>` : `Outside reference ${need ? '<i>*</i>' : ''}<input value="${esc(n.ref || '')}" onchange="anSet('ref',this.value)" placeholder="e.g. PCMSB letter LTR-0412 · email 18 Sep (J. Tan) · verbal at site walk"><span class="hint">Task outside the system — the reference keeps it traceable.</span>`}</label>`}
+    <label class="s2">Due <i>*</i><input type="date" value="${n.due || ''}" onchange="anSet('due',this.value)"></label>
+    <div class="fpty">Action party <i style="color:var(--bad-ink);font-style:normal">*</i>${ptWidget('an', P, true)}</div>
+    <label class="s4">Description <input value="${esc(n.desc || '')}" onchange="anSet('desc',this.value)" placeholder="optional detail / acceptance"></label><label class="s2">&nbsp;<span style="display:flex;gap:6px"><button class="btn pri" onclick="anSave(${pid})">Raise action</button><button class="btn" onclick="anToggle(false)">Cancel</button></span></label></div>`;
 }
 function momView(p) {
   const M = DB.meet.filter(m => m.pid === p.id).sort((a, b) => b.date.localeCompare(a.date)), cur = M.find(m => m.id === S.momOpen) || M[0], ed = cur && cur.st === 'Draft' && ACT_UPD.includes(role());
@@ -3723,30 +3806,42 @@ function momView(p) {
   const detail = card(`${cur.id} · ${esc(cur.type)}`, `<div class="form"><label class="s2">Date <b>${fmtD(cur.date)}</b></label><label class="s4">Attendees ${ed ? `<input value="${esc(cur.att)}" onchange="momSet('${cur.id}','att',this.value)" placeholder="LENOG: PM, PC, PE… · Client: …">` : `<b>${esc(cur.att || '—')}</b>`}</label></div>
     <h4 style="margin:14px 0 6px;font-size:12px;color:var(--ink-2);text-transform:uppercase;letter-spacing:.5px">A · Review of open actions (carried forward) — ${open.length}</h4>${atTable(open, p.id)}
     <h4 style="margin:14px 0 6px;font-size:12px;color:var(--ink-2);text-transform:uppercase;letter-spacing:.5px">B · New actions raised — ${raised.length}</h4>${raised.length ? atTable(raised, p.id) : ''}
-    ${ed ? `<div class="form" style="margin-top:8px"><label class="s6" style="grid-column:span 3">Action<input id="mnT" placeholder="New action from this meeting"></label><label class="s2" style="grid-column:span 1">Owner<select id="mnO">${rs.map(x => `<option>${x}</option>`).join('')}</select></label><label style="grid-column:span 1">Due<input id="mnD" type="date" value="${addDays(CFG.TODAY, 7)}"></label><label style="grid-column:span 1">Priority<select id="mnP">${ACT_PRI.map(x => `<option ${x === 'Medium' ? 'selected' : ''}>${x}</option>`).join('')}</select></label><label class="s6"><button class="btn pri sm" style="justify-self:start" onclick="anSave(${p.id},'${cur.id}')">+ Add action to MOM</button></label></div>` : ''}
+    ${ed ? `<div class="form" style="margin-top:8px"><label class="s6" style="grid-column:span 3">Action<input id="mnT" placeholder="New action from this meeting"></label><label class="s2" style="grid-column:span 1">Action party (Lead)<select id="mnO">${rs.map(x => `<option>${x}</option>`).join('')}</select></label><label style="grid-column:span 1">Due<input id="mnD" type="date" value="${addDays(CFG.TODAY, 7)}"></label><label style="grid-column:span 1">Priority<select id="mnP">${ACT_PRI.map(x => `<option ${x === 'Medium' ? 'selected' : ''}>${x}</option>`).join('')}</select></label><label class="s6"><button class="btn pri sm" style="justify-self:start" onclick="anSave(${p.id},'${cur.id}')">+ Add action to MOM</button></label></div>` : ''}
     <h4 style="margin:14px 0 6px;font-size:12px;color:var(--ink-2);text-transform:uppercase;letter-spacing:.5px">C · Discussion / decisions</h4>${ed ? `<div class="actbox"><textarea onchange="momSet('${cur.id}','notes',this.value)" placeholder="Key discussion points and decisions">${esc(cur.notes)}</textarea></div>` : `<div class="small">${esc(cur.notes || '—')}</div>`}
     <div class="btnrow">${cur.st === 'Draft' ? (role() === 'Project Manager' ? `<button class="btn pri" onclick="momIssue('${cur.id}')">Issue MOM</button>` : '<span class="small muted">Draft · the <b>PM</b> issues the MOM.</span>') : `<span class="small muted">Issued ${fmtD(cur.issued)} · ${cur.snap.raised} new · ${cur.snap.closed} closed · ${cur.snap.late} overdue carried forward.</span>`}</div>`, { note: cur.st });
   return `${list}<div class="mt">${detail}</div>`;
 }
 ROUTES.meetings = (id, tab) => {
   const pid = +(id || (S.pid !== 'all' ? S.pid : 0)), p = pid ? pById(pid) : null;
-  if (tab) S.atTab = tab; const tb = S.atTab || 'tracker';
+  if (tab) S.atTab = tab; if (tab === 'new') { S.atTab = 'tracker'; S.anOpen = true; } const tb = S.atTab || 'tracker';
   if (!p || p.kind !== 'Project') {
     const P = DB.projects.filter(q => q.kind === 'Project' && actsOf(q.id).length), all = DB.actions.filter(a => P.some(q => q.id === a.pid)), xs = atFilter(all);
     return `<div class="ph"><div><div class="crumb">Execute · all sections</div><h1>Action Tracker</h1><div class="sub">One register per project — every action from the weekly meeting, recovery plans, risks, issues, NCRs, incidents, or outside the system. <b>My Actions</b> is your personal lens on it. Pick a project to raise actions and run the weekly meeting.</div></div></div>
       <div class="kpis">${kpi('Open', all.filter(a => a.st !== 'Closed').length, P.length + ' projects')}${kpi('Overdue', all.filter(actLate).length, 'past due', all.some(actLate) ? 'bad' : 'good')}${kpi('Due in 7 days', all.filter(a => a.st !== 'Closed' && !actLate(a) && days(CFG.TODAY, a.due) <= 7).length, '')}${kpi('Closed', all.filter(a => a.st === 'Closed').length, '')}</div>
-      <div class="card mt"><div class="hd"><h3>Projects</h3></div><div class="tw"><table class="t"><thead><tr><th>Code</th><th>Project</th><th class="n">Open</th><th class="n">Overdue</th><th class="n">Closed</th><th>Last MOM</th></tr></thead><tbody>${P.map(q => { const A = actsOf(q.id), lm = DB.meet.filter(m => m.pid === q.id).sort((a, b) => b.date.localeCompare(a.date))[0]; return `<tr class="cl" onclick="go('#/meetings/${q.id}')"><td class="mono"><b>${q.code}</b></td><td>${esc(q.name)}</td><td class="n">${A.filter(a => a.st !== 'Closed').length}</td><td class="n ${A.some(actLate) ? 'bad' : ''}">${A.filter(actLate).length}</td><td class="n">${A.filter(a => a.st === 'Closed').length}</td><td>${lm ? `${lm.id} · ${fmtD(lm.date)}` : '—'}</td></tr>`; }).join('')}</tbody></table></div></div>
+      <div class="card mt"><div class="hd"><h3>Projects</h3></div><div class="tw"><table class="t"><thead><tr><th>Code</th><th>Project</th><th class="n">Open</th><th class="n">Overdue</th><th class="n">Closed</th><th>Last MOM</th></tr></thead><tbody>${P.map(q => { const A = actsOf(q.id), lm = DB.meet.filter(m => m.pid === q.id).sort((a, b) => b.date.localeCompare(a.date))[0]; return `<tr class="cl" onclick="go('#/project/${q.id}/execute/meetings')"><td class="mono"><b>${q.code}</b></td><td>${esc(q.name)}</td><td class="n">${A.filter(a => a.st !== 'Closed').length}</td><td class="n ${A.some(actLate) ? 'bad' : ''}">${A.filter(actLate).length}</td><td class="n">${A.filter(a => a.st === 'Closed').length}</td><td>${lm ? `${lm.id} · ${fmtD(lm.date)}` : '—'}</td></tr>`; }).join('')}</tbody></table></div></div>
       <div class="mt">${card('All actions', atFilters(S.atView === 'board') + (S.atView === 'board' ? atBoard(atFilter(all).concat(S.atF.st === 'open' ? all.filter(a => a.st === 'Closed' && days(a.closed, CFG.TODAY) <= 30) : [])) : atTable(xs)), { np: false })}</div>`;
   }
-  const A = actsOf(p.id), tabs = `<div class="tabs">${[['tracker', `Action tracker (${A.filter(a => a.st !== 'Closed').length} open)`], ['mom', `Weekly meeting (${DB.meet.filter(m => m.pid === p.id).length})`], ['new', '+ Raise action']].map(([k, l]) => `<button class="${tb === k ? 'on' : ''}" onclick="go('#/meetings/${p.id}/${k}')">${l}</button>`).join('')}</div>`;
-  const kp = `<div class="kpis">${kpi('Open', A.filter(a => a.st === 'Open').length, '')}${kpi('In progress', A.filter(a => a.st === 'In Progress').length, '')}${kpi('Overdue', A.filter(actLate).length, A.filter(actLate).map(a => a.ownerRole).filter((v, i, s) => s.indexOf(v) === i).map(r => RK[r]).join(' · '), A.some(actLate) ? 'bad' : 'good')}${kpi('Closed', A.filter(a => a.st === 'Closed').length, A.length ? pct(A.filter(a => a.st === 'Closed').length / A.length * 100, 0) + ' of all' : '')}${kpi('Outside system', A.filter(a => ['Outside system', 'Client instruction'].includes(a.src.type) && a.st !== 'Closed').length, 'open, with reference')}</div>`;
-  const hd = execable(p) ? exHead(p, 'All sections', 'Action Tracker', 'The project’s single action register. Weekly meeting actions, recovery-plan actions and actions from risks, issues, NCRs and incidents keep a link to their source; tasks outside the system carry a reference. Owners update and close with evidence; overdue items surface in <b>My Actions</b>.', 'meetings') : `<div class="ph"><div><div class="crumb">Execute · All sections</div><h1>Action Tracker</h1><div class="sub">The project’s single action register.</div></div></div>${headerStrip(p)}`;
+  const A = actsOf(p.id), emb = !!window.__EMB, tabs = emb ? '' : aiTabsHtml(p, tb);
+  const kp = `<div class="kpis">${kpi('Open', A.filter(a => a.st === 'Open').length, '')}${kpi('In progress', A.filter(a => a.st === 'In Progress').length, '')}${kpi('Overdue', A.filter(actLate).length, A.filter(actLate).map(leadRole).filter((v, i, s) => s.indexOf(v) === i).map(r => RK[r]).join(' · '), A.some(actLate) ? 'bad' : 'good')}${kpi('Closed', A.filter(a => a.st === 'Closed').length, A.length ? pct(A.filter(a => a.st === 'Closed').length / A.length * 100, 0) + ' of all' : '')}${kpi('Outside system', A.filter(a => ['Outside system', 'Client instruction'].includes(a.src.type) && a.st !== 'Closed').length, 'open, with reference')}</div>`;
+  const hd = emb ? '' : execable(p) ? exHead(p, 'All sections', 'Action Tracker', 'The project’s single action register. Every action has one <b>Lead</b> (accountable, closes with evidence) and any Support parties — roles, registered users or outside names. Overdue items surface in <b>My Actions</b> for everyone tagged.', 'meetings') : `<div class="ph"><div><div class="crumb">Execute · All sections</div><h1>Action Tracker</h1><div class="sub">The project’s single action register.</div></div></div>${headerStrip(p)}`;
   let body = '';
-  if (tb === 'tracker') { const xs = atFilter(A); body = card('Actions', atFilters(S.atView === 'board') + (S.atView === 'board' ? atBoard(atFilter(A).concat(S.atF.st === 'open' ? A.filter(a => a.st === 'Closed' && days(a.closed, CFG.TODAY) <= 30) : [])) : atTable(xs, p.id)), { note: 'click an ID for its history', src: 'action_items · one owner role + due date each · every change logged (status, re-date, notes)' }); }
-  if (tb === 'new') body = false ? '<div class="info-box">Client view is read-only.</div>' : card('Raise an action', anForm(p.id), { note: 'links to a record in the system, or an outside reference' });
+  if (tb === 'tracker' || tb === 'new') {
+    const xs = atFilter(A), raiseBar = `<div class="btnrow" style="margin:0 0 10px"><button class="btn pri" onclick="anToggle()">${S.anOpen ? '× Close' : '+ Raise action'}</button><span class="small muted">General project actions need no link — pick a source only when it comes from a meeting, issue, risk, NCR…</span></div>${S.anOpen ? `<div class="aiRaise"><h4 style="margin:0 0 10px;font-size:13px">Raise an action</h4>${anForm(p.id)}</div>` : ''}`;
+    body = card('Actions', raiseBar + atFilters(S.atView === 'board') + (S.atView === 'board' ? atBoard(atFilter(A).concat(S.atF.st === 'open' ? A.filter(a => a.st === 'Closed' && days(a.closed, CFG.TODAY) <= 30) : [])) : atTable(xs, p.id)), { note: 'click an ID for its history and parties', src: 'action_items · one Lead + support parties · every change logged (status, re-date, parties, notes)' });
+  }
   if (tb === 'mom') body = momView(p);
-  return hd + kp + `<div class="mt">${tabs}</div>` + body;
+  return hd + kp + (emb ? '' : `<div class="mt">${tabs}</div>`) + (emb ? '<div class="mt"></div>' : '') + body;
 };
+/* Actions & Issues — one card, three tabs. Used by the Execute shell (embedded) and by the old full-page routes. */
+const aiOpenIss = pid => DB.issues.filter(i => i.pid === pid && !['Resolved', 'Closed'].includes(i.st)).length;
+function aiTabsHtml(p, cur) {
+  const A = actsOf(p.id), T = [['tracker', `Action tracker`, A.filter(a => a.st !== 'Closed').length], ['mom', 'Weekly meeting', DB.meet.filter(m => m.pid === p.id).length], ['issues', 'Issue register', aiOpenIss(p.id)]];
+  return `<div class="aiTabs" role="tablist">${T.map(([k, l, n]) => `<button role="tab" class="${(cur === 'new' ? 'tracker' : cur) === k ? 'on' : ''}" onclick="aiGo(${p.id},'${k}')">${l}<span class="b ${n ? (k === 'issues' ? 'warn' : 'mute') : 'good'}">${n}</span></button>`).join('')}</div>`;
+}
+function aiGo(pid, tab) {
+  if (tab === 'issues') return go(`#/project/${pid}/execute/issues`);
+  S.atTab = tab; const h = `#/project/${pid}/execute/meetings`; if (location.hash === h) planRender(); else go(h);
+}
 </script>
 <script>
 /* ================================================================
@@ -3961,8 +4056,9 @@ function rgDo(k, id, tk) {
   const from = rec.st; rec.st = t.to; t.set && t.set(rec, n); rec.log.push({ d: CFG.TODAY, by: actor(), a: `${from} → ${t.to}${n ? ' — ' + n : ''}` }); d.after && d.after(rec, tk);
   hist(rec.pid, `${d.one} ${rec.id}: ${from} → ${t.to}${n ? ' — ' + n : ''}`); persist(); refreshProjSel(); toast(`${rec.id} → ${t.to}`); planRender();
 }
-function rgAction(k, id) { const d = REG[k], rec = DB[d.db].find(x => x.id === id); S.an = { type: d.actType, ref: rec.id, pri: 'High', ownerRole: rec.owner || rec.resp || 'Project Engineer', t: '' }; go(`#/meetings/${rec.pid}/new`); }
-function regInput(k, f, v, onch) {
+function rgAction(k, id) { const d = REG[k], rec = DB[d.db].find(x => x.id === id); S.an = { type: d.actType, ref: rec.id, pri: 'High', t: '', parties: [{ k: 'role', v: partyRole(leadOf(rec)) || rec.resp || 'Project Engineer', lead: true }] }; S.atTab = 'tracker'; S.anOpen = true; S.pid = rec.pid; go(`#/project/${rec.pid}/execute/meetings`); }
+function regInput(k, f, v, onch, ctx) {
+  if (f.type === 'parties') return ptWidget(ctx || 'iss', ctx && ctx.startsWith('isd:') ? partiesOf(DB.issues.find(q => q.id === ctx.slice(4))) : ((S.rg.issues || {}).parties || [{ k: 'role', v: 'Project Manager', lead: true }]), true);
   const o = f.opts ? (typeof f.opts === 'function' ? f.opts() : f.opts) : null;
   if (o) return `<select onchange="${onch}"><option value="">— select —</option>${o.map(x => Array.isArray(x) ? `<option value="${esc(x[0])}" ${String(x[0]) === String(v ?? '') ? 'selected' : ''}>${esc(x[1])}</option>` : `<option ${x === v ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>`;
   if (f.type === 'textarea') return `<textarea onchange="${onch}">${esc(v ?? '')}</textarea>`;
@@ -3973,12 +4069,12 @@ function regView(k, id) {
   const p = c.p, all = regRows(k, p.id), r = role(), F = S.rgF[k] || 'open', closed = d.closed || [d.flow[d.flow.length - 1]];
   const xs = all.filter(x => F === 'all' ? true : F === 'open' ? !closed.includes(x.st) : x.st === F);
   const v = Object.assign({}, d.defaults ? d.defaults(p) : {}, S.rg[k] || {});
-  const form = d.raise.includes(r) ? `<details class="card" ${S.rgNew === k ? 'open' : ''} ontoggle="S.rgNew=this.open?'${k}':null"><summary class="hd" style="cursor:pointer"><h3>+ ${esc(d.raiseLbl || 'Raise ' + d.one.toLowerCase())}</h3><span class="small muted">${esc(d.raiseNote || 'anyone on the project team can raise')}</span></summary><div class="bd"><div class="form">${d.fields.filter(f => !f.later).map(f => `<label class="${f.span || 's2'}">${esc(f.l)}${f.req ? ' <i>*</i>' : ''}${regInput(k, f, v[f.k], `rgSet('${k}','${f.k}',this.value)`)}${f.hint ? `<span class="hint">${esc(f.hint)}</span>` : ''}</label>`).join('')}<label class="s2">&nbsp;<button class="btn pri" onclick="rgSave('${k}',${p.id})">${esc(d.raiseBtn || 'Raise')}</button></label></div></div></details>` : `<div class="info-box">${esc(r)} views this register${false ? ' read-only' : ''}.</div>`;
+  const form = d.raise.includes(r) ? `<details class="card" ${S.rgNew === k ? 'open' : ''} ontoggle="S.rgNew=this.open?'${k}':null"><summary class="hd" style="cursor:pointer"><h3>+ ${esc(d.raiseLbl || 'Raise ' + d.one.toLowerCase())}</h3><span class="small muted">${esc(d.raiseNote || 'anyone on the project team can raise')}</span></summary><div class="bd"><div class="form">${d.fields.filter(f => !f.later).map(f => f.type === 'parties' ? `<div class="fpty">${esc(f.l)} <i style="color:var(--bad-ink);font-style:normal">*</i>${regInput(k, f, v[f.k], '', 'iss')}${f.hint ? `<span class="hint">${esc(f.hint)}</span>` : ''}</div>` : `<label class="${f.span || 's2'}">${esc(f.l)}${f.req ? ' <i>*</i>' : ''}${regInput(k, f, v[f.k], `rgSet('${k}','${f.k}',this.value)`)}${f.hint ? `<span class="hint">${esc(f.hint)}</span>` : ''}</label>`).join('')}<label class="s2">&nbsp;<button class="btn pri" onclick="rgSave('${k}',${p.id})">${esc(d.raiseBtn || 'Raise')}</button></label></div></div></details>` : `<div class="info-box">${esc(r)} views this register${false ? ' read-only' : ''}.</div>`;
   const row = x => { const op = S.rgOpen === x.id, nx = d.tr.filter(t => t.from.includes(x.st)), mine = nx.filter(t => (typeof t.roles === 'function' ? t.roles(x) : t.roles).includes(r)), er = d.edit ? d.edit(x) : [];
-    const det = op ? `<tr class="open"><td colspan="${d.cols.length + 2}"><div class="rgD"><div><dl>${d.fields.map(f => `<dt>${esc(f.l)}</dt><dd>${er.includes(r) && f.editable !== false ? regInput(k, f, x[f.k], `rgFld('${k}','${f.k}',this.value,DB['${d.db}'].find(q=>q.id==='${x.id}'))`) : esc(f.show ? f.show(x[f.k], x) : x[f.k] ?? '—')}</dd>`).join('')}${(d.extra || []).map(([l, fn]) => `<dt>${esc(l)}</dt><dd>${fn(x)}</dd>`).join('')}</dl>
+    const det = op ? `<tr class="open"><td colspan="${d.cols.length + 2}"><div class="rgD"><div><dl>${d.fields.map(f => `<dt>${esc(f.l)}</dt><dd>${f.type === 'parties' ? (er.includes(r) ? regInput(k, f, null, '', 'isd:' + x.id) : ptWidget('isd:' + x.id, partiesOf(x), false)) : er.includes(r) && f.editable !== false ? regInput(k, f, x[f.k], `rgFld('${k}','${f.k}',this.value,DB['${d.db}'].find(q=>q.id==='${x.id}'))`) : esc(f.show ? f.show(x[f.k], x) : x[f.k] ?? '—')}</dd>`).join('')}${(d.extra || []).map(([l, fn]) => `<dt>${esc(l)}</dt><dd>${fn(x)}</dd>`).join('')}</dl>
         ${d.detail ? `<div style="margin-top:10px">${d.detail(x)}</div>` : ''}</div>
         <div>${stepper(d.flowShow ? d.flowShow(x) : d.flow, x.st)}<div class="actbox" style="margin-top:8px">${mine.length ? `${mine.some(t => t.note) ? `<textarea id="rgN_${x.id}" placeholder="${esc(mine.filter(t => t.note).map(t => t.note).join(' / '))}"></textarea>` : ''}<div class="btnrow">${mine.map(t => `<button class="btn sm ${/reject|return|reopen|kick/.test(t.k) ? 'warnb' : 'pri'}" onclick="rgDo('${k}','${x.id}','${t.k}')">${esc(t.l)}</button>`).join('')}</div>` : `<div class="small muted">${nx.length ? `Waiting for <b>${[...new Set(nx.flatMap(t => typeof t.roles === 'function' ? t.roles(x) : t.roles))].join(' / ')}</b>.` : 'Closed.'}</div>`}
-          ${d.actType && !closed.includes(x.st) ? `<div class="btnrow"><button class="btn sm" onclick="rgAction('${k}','${x.id}')">+ Raise action from ${x.id}</button></div>` : ''}${d.actType ? (() => { const A = DB.actions.filter(a => a.src && a.src.ref === x.id); return A.length ? `<div class="small" style="margin-top:8px"><b>Linked actions</b><ul class="acts">${A.map(a => `<li><a class="mono" href="#/meetings/${a.pid}">${a.id}</a> ${esc(a.t)} <span class="b ${a.st === 'Closed' ? 'good' : actLate(a) ? 'bad' : 'info'}">${a.st}</span></li>`).join('')}</ul></div>` : ''; })() : ''}</div>
+          ${d.actType && !closed.includes(x.st) ? `<div class="btnrow"><button class="btn sm" onclick="rgAction('${k}','${x.id}')">+ Raise action from ${x.id}</button></div>` : ''}${d.actType ? (() => { const A = DB.actions.filter(a => a.src && a.src.ref === x.id); return A.length ? `<div class="small" style="margin-top:8px"><b>Linked actions</b><ul class="acts">${A.map(a => `<li style="flex-wrap:wrap"><a class="mono" href="#/project/${a.pid}/execute/meetings">${a.id}</a> ${a.plan ? '<span class="b mute">plan</span> ' : ''}${esc(a.t)} · <span class="muted">Lead ${esc(leadLabel(a))} · due ${fmtD(a.due)}</span> <span class="b ${a.st === 'Closed' ? 'good' : actLate(a) ? 'bad' : 'info'}">${a.st}</span></li>`).join('')}</ul></div>` : ''; })() : ''}</div>
           <ul class="tl" style="margin-top:10px">${x.log.slice().reverse().map(l => `<li><div class="when">${fmtD(l.d)} · ${esc(l.by)}</div>${esc(l.a)}</li>`).join('')}</ul></div></div></td></tr>` : '';
     return `<tr class="cl ${op ? 'open' : ''}" onclick="if(event.target.closest('input,select,textarea,button,a'))return;S.rgOpen=S.rgOpen==='${x.id}'?null:'${x.id}';planRender()"><td class="mono small">${x.id}</td>${d.cols.map(([, fn]) => `<td>${fn(x)}</td>`).join('')}<td><span class="b ${d.stCls ? d.stCls(x) : closed.includes(x.st) ? 'good' : 'warn'}">${esc(x.st)}</span></td></tr>${det}`; };
   const tbl = `<div class="btnrow" style="margin:0 0 10px;align-items:center"><select class="ti" style="width:auto" onchange="S.rgF['${k}']=this.value;planRender()">${[['open', 'Open (not ' + closed.join(' / ').toLowerCase() + ')'], ['all', 'All'], ...d.flow.map(s => [s, s])].map(([a, b]) => `<option value="${esc(a)}" ${F === a ? 'selected' : ''}>${esc(b)}</option>`).join('')}</select><span class="small muted">${xs.length} of ${all.length} · click a row for detail, flow and history</span></div>
@@ -3991,17 +4087,47 @@ const msOpts = pidFn => () => { const p = pById(pidFn()); return p ? blMs(p.id).
 const curPid = () => +((location.hash.split('/')[2]) || S.pid);
 const msName = v => { const m = DB.ms.find(x => x.id === +v); return m ? m.wbs + ' ' + m.name : '—'; };
 
-/* ---------- Issue Register (all sections & departments) ---------- */
+/* ---------- Issue Register (all sections & departments) ----------
+   Owner = the Lead; involved parties = Support (same multi-tag as actions: role / registered user / typed name).
+   Raising an issue auto-raises ONE action "Propose resolution plan" to the owner + involved parties, due by severity.
+   Involved parties then raise corrective actions from inside the issue. The plan action cannot close with no corrective
+   action unless a "No further action" note is given; the issue cannot be Resolved while any linked action is open. */
+const ISS_PLAN_D = { Critical: 1, High: 3, Medium: 7, Low: 14 };   /* days to propose the plan, by severity */
+const issEditors = x => ['Project Manager', 'Project Control', leadRole(x)];
+const issRoles = x => [...new Set([leadRole(x), ...partyRoles(x), 'Project Manager'])];
+const issPri = x => x.sev === 'Critical' || x.sev === 'High' ? 'High' : x.sev === 'Low' ? 'Low' : 'Medium';
+function issAfter(x, tk) {
+  if (tk !== 'raise') return;
+  x.parties = (x.parties && x.parties.length ? x.parties : [{ k: 'role', v: 'Project Manager', lead: true }]).map(y => Object.assign({}, y)); ptNorm(x.parties); x.owner = leadRole(x);
+  let due = addDays(CFG.TODAY, ISS_PLAN_D[x.sev] || 7); if (x.due && x.due < due) due = x.due < CFG.TODAY ? CFG.TODAY : x.due;   /* never later than the issue target close */
+  const a = newAction({ pid: x.pid, t: `Propose resolution plan for ${x.id}`, desc: `${x.t} — raise the corrective actions needed to close this issue (each with its own Lead and due date) from the issue, then close this action. No corrective action needed? Close with "No further action — <reason>".`, parties: x.parties.map(y => Object.assign({}, y)), due, pri: issPri(x), plan: x.id, src: { type: 'Issue', ref: x.id, href: `#/project/${x.pid}/execute/issues` }, raisedBy: role() });
+  x.planAct = a.id; x.log.push({ d: CFG.TODAY, by: actor(), a: `${a.id} raised — propose resolution plan by ${fmtD(due)} (${x.sev}) → ${ptSummary(x)}` });
+}
+function issActNew(id) {
+  const x = DB.issues.find(q => q.id === id); if (!x) return; if (['Resolved', 'Closed'].includes(x.st)) return toast('Blocked: issue is ' + x.st.toLowerCase() + ' — reopen it first');
+  const t = (($('#ia_t_' + id) || {}).value || '').trim(), lv = ($('#ia_l_' + id) || {}).value || '', due = ($('#ia_d_' + id) || {}).value;
+  if (!t) return toast('Blocked: enter the corrective action'); if (!lv) return toast('Blocked: choose the Lead for this action'); if (!due) return toast('Blocked: enter the due date');
+  const lead = lv.startsWith('p:') ? Object.assign({}, partiesOf(x)[+lv.slice(2)], { lead: true }) : { k: 'role', v: lv.slice(2), lead: true };
+  const a = newAction({ pid: x.pid, t, parties: [lead], due, pri: issPri(x), src: { type: 'Issue', ref: id, href: `#/project/${x.pid}/execute/issues` } });
+  x.log.push({ d: CFG.TODAY, by: actor(), a: `corrective action ${a.id} → ${leadLabel(a)}, due ${fmtD(due)}` }); persist(); toast(`${a.id} raised → ${leadLabel(a)}`); planRender();
+}
+function issDetail(x) {
+  const pl = x.planAct ? DB.actions.find(a => a.id === x.planAct) : null, P = partiesOf(x), open = !['Resolved', 'Closed'].includes(x.st);
+  const dflt = (() => { let d = addDays(CFG.TODAY, 7); if (x.due && x.due < d) d = x.due < CFG.TODAY ? CFG.TODAY : x.due; return d; })();
+  return `${pl ? `<div class="small" style="margin-bottom:8px"><b>Resolution plan</b> — <a class="mono" href="#/project/${x.pid}/execute/meetings">${pl.id}</a> <span class="b ${pl.st === 'Closed' ? 'good' : actLate(pl) ? 'bad' : 'info'}">${pl.st}</span> · Lead ${esc(leadLabel(pl))} · due ${fmtD(pl.due)}</div>` : ''}
+    ${open ? `<div class="small"><b>Corrective actions</b> — the Lead and every involved party raise what must be done to close this issue.</div><div class="apAdd"><input id="ia_t_${x.id}" placeholder="Corrective action" style="flex:3 1 220px"><select id="ia_l_${x.id}"><option value="">Lead…</option>${P.map((y, i) => `<option value="p:${i}">${esc(partyLabel(y))}${y.lead ? ' (issue owner)' : ''}</option>`).join('')}<optgroup label="Other role">${ROLES.map(r => `<option value="r:${r}">${r}</option>`).join('')}</optgroup></select><input id="ia_d_${x.id}" type="date" value="${dflt}" style="flex:0 1 140px"><button class="btn sm pri" type="button" onclick="issActNew('${x.id}')">+ Raise</button></div>` : ''}`;
+}
 REG.issues = { db: 'issues', pfx: 'ISS', one: 'Issue', t: 'Issue Register', title: 't', actType: 'Issue',
-  sub: 'Any section or department raises a site / project issue. The owner resolves it; the PM closes it. Critical issues escalate to the CPO automatically. Actions to fix an issue go to the Action Tracker with a link back.',
+  sub: 'Any section or department raises a site / project issue and tags the owner (Lead) and involved parties. A <b>resolution-plan action</b> is raised to them automatically; they raise corrective actions from the issue. It can be resolved only when every linked action is closed; the PM closes it. Critical issues escalate to the CPO automatically.',
   raise: ALLROLES(), raiseNote: 'everyone on the project team — all sections & departments',
-  defaults: p => ({ sec: roleSec(role()), sev: 'Medium', owner: 'Project Manager', raisedOn: CFG.TODAY }),
-  fields: [{ k: 't', l: 'Issue', req: 1, span: 's4' }, { k: 'sev', l: 'Severity', opts: SEV4, req: 1 }, { k: 'sec', l: 'Raised by section', opts: SECS5, req: 1 }, { k: 'owner', l: 'Owner (to resolve)', opts: ALLROLES(), req: 1 }, { k: 'due', l: 'Target close', type: 'date', req: 1 }, { k: 'desc', l: 'Description / impact', type: 'textarea', span: 's6' }, { k: 'res', l: 'Resolution', later: 1, editable: false }],
-  cols: [['Issue', x => `${esc(x.t)}${x.desc ? `<div class="small muted">${esc(x.desc).slice(0, 90)}</div>` : ''}`], ['Severity', x => `<span class="b ${x.sev === 'Critical' ? 'bad' : x.sev === 'High' ? 'warn' : 'mute'}">${x.sev}</span>`], ['Section', x => `<span class="small">${esc(x.sec || '—')}</span>`], ['Owner', x => esc(x.owner)], ['Raised', x => `<span class="small">${fmtD(x.raised)}<br>${esc(x.raisedBy || '')}</span>`], ['Target', x => `${fmtD(x.due)}${x.due && x.due < CFG.TODAY && !['Resolved', 'Closed'].includes(x.st) ? ' <span class="b bad">late</span>' : ''}`]],
+  defaults: p => ({ sec: roleSec(role()), sev: 'Medium', raisedOn: CFG.TODAY, parties: [{ k: 'role', v: 'Project Manager', lead: true }] }),
+  valid: v => v.due && v.due < CFG.TODAY ? 'target close date is in the past' : null, after: issAfter, detail: issDetail,
+  fields: [{ k: 't', l: 'Issue', req: 1, span: 's4' }, { k: 'sev', l: 'Severity', opts: SEV4, req: 1 }, { k: 'sec', l: 'Raised by section', opts: SECS5, req: 1 }, { k: 'due', l: 'Target close', type: 'date', req: 1 }, { k: 'parties', l: 'Owner (Lead) & involved parties', type: 'parties', hint: 'The Lead owns the resolution; every involved party is asked to propose corrective actions. Role, registered user, or a typed name.' }, { k: 'desc', l: 'Description / impact', type: 'textarea', span: 's6' }, { k: 'res', l: 'Resolution', later: 1, editable: false }],
+  cols: [['Issue', x => `${esc(x.t)}${x.desc ? `<div class="small muted">${esc(x.desc).slice(0, 90)}</div>` : ''}`], ['Severity', x => `<span class="b ${x.sev === 'Critical' ? 'bad' : x.sev === 'High' ? 'warn' : 'mute'}">${x.sev}</span>`], ['Section', x => `<span class="small">${esc(x.sec || '—')}</span>`], ['Owner (Lead)', x => `<b>${esc(leadLabel(x))}</b>${partiesOf(x).length > 1 ? `<div class="small muted">+${partiesOf(x).length - 1} involved: ${esc(partiesOf(x).filter(y => !y.lead).map(partyLabel).join(', '))}</div>` : ''}`], ['Raised', x => `<span class="small">${fmtD(x.raised)}<br>${esc(x.raisedBy || '')}</span>`], ['Target', x => `${fmtD(x.due)}${x.due && x.due < CFG.TODAY && !['Resolved', 'Closed'].includes(x.st) ? ' <span class="b bad">late</span>' : ''}`]],
   flow: ['Open', 'In Progress', 'Resolved', 'Closed'], closed: ['Closed'],
-  edit: x => ['Open', 'In Progress'].includes(x.st) ? ['Project Manager', 'Project Control', x.owner] : [],
-  tr: [{ k: 'start', l: 'Start working on it', from: ['Open'], to: 'In Progress', roles: x => [x.owner, 'Project Manager'] },
-    { k: 'resolve', l: 'Mark resolved', from: ['Open', 'In Progress'], to: 'Resolved', roles: x => [x.owner, 'Project Manager', 'Project Control'], note: 'Resolution (what was done)', chk: x => { const o = DB.actions.filter(a => a.src && a.src.ref === x.id && a.st !== 'Closed'); return o.length ? `${o.length} linked action(s) still open` : null; }, set: (x, n) => { x.res = n; x.resolved = CFG.TODAY; } },
+  edit: x => ['Open', 'In Progress'].includes(x.st) ? issEditors(x) : [],
+  tr: [{ k: 'start', l: 'Start working on it', from: ['Open'], to: 'In Progress', roles: x => issRoles(x) },
+    { k: 'resolve', l: 'Mark resolved', from: ['Open', 'In Progress'], to: 'Resolved', roles: x => [leadRole(x), 'Project Manager', 'Project Control'], note: 'Resolution (what was done)', chk: x => { const o = DB.actions.filter(a => a.src && a.src.ref === x.id && a.st !== 'Closed'); return o.length ? `${o.length} linked action(s) still open (${o.map(a => a.id).join(', ')})` : null; }, set: (x, n) => { x.res = n; x.resolved = CFG.TODAY; } },
     { k: 'close', l: 'Close issue', from: ['Resolved'], to: 'Closed', roles: ['Project Manager'] },
     { k: 'reopen', l: 'Reopen', from: ['Resolved', 'Closed'], to: 'Open', roles: ['Project Manager', 'Project Control'], note: 'Reason to reopen' }],
   stCls: x => x.st === 'Closed' || x.st === 'Resolved' ? 'good' : x.sev === 'Critical' ? 'bad' : 'warn',
@@ -4534,9 +4660,9 @@ alerts = function () {
   let A = __alertsSec(); const T = CFG.TODAY, add = o => A.push(o);
   A = A.filter(a => !(a.mod === 'dailylog' && /No daily log/.test(a.t)) && !(a.mod === 'lap' && /LAP awaiting/.test(a.t)) && !(a.mod === 'qaqc' && /^NCR open/.test(a.t)) && !(a.mod === 'hse' && /Incident under investigation/.test(a.t)) && !(a.mod === 'meetings' && /^Action (overdue|due)/.test(a.t)) && !(a.mod === 'issues' && a.t === 'Critical issue open'));
   // Action Tracker — every open action sits in the owner's My Actions until it is closed
-  DB.actions.filter(a => a.st !== 'Closed').forEach(a => { const d = days(T, a.due), base = { mod: 'meetings', pid: a.pid, href: `#/meetings/${a.pid}`, roles: [a.ownerRole], due: a.due, act: 'Update action' };
+  DB.actions.filter(a => a.st !== 'Closed').forEach(a => { const d = days(T, a.due), base = { mod: 'meetings', pid: a.pid, href: `#/meetings/${a.pid}`, roles: partyRoles(a), users: partyUsers(a), due: a.due, act: 'Update action' };
     add(Object.assign({}, base, d < 0 ? { sev: 'warn', t: 'Action overdue', d: `${a.id} · ${a.t} · ${a.src.type}${a.src.ref ? ' ' + a.src.ref : ''}` } : { sev: 'info', t: d <= CFG.actDueSoon ? `Action due ${d === 0 ? 'today' : 'in ' + d + ' d'}` : 'Open action', d: `${a.id} · ${a.t}${d > CFG.actDueSoon ? ' · due ' + fmtD(a.due) : ''}` })); });
-  DB.issues.filter(i => !['Resolved', 'Closed'].includes(i.st)).forEach(i => { if (i.sev === 'Critical') add({ sev: 'bad', mod: 'issues', pid: i.pid, href: `#/issues/${i.pid}`, roles: [i.owner, 'CPO'], t: 'Critical issue open', d: `${i.id} · ${i.t}`, act: 'Resolve issue' }); else if (i.due && i.due < T) add({ sev: 'warn', mod: 'issues', pid: i.pid, href: `#/issues/${i.pid}`, roles: [i.owner], t: 'Issue past target date', d: `${i.id} · ${i.t}`, due: i.due, act: 'Resolve issue' }); });
+  DB.issues.filter(i => !['Resolved', 'Closed'].includes(i.st)).forEach(i => { if (i.sev === 'Critical') add({ sev: 'bad', mod: 'issues', pid: i.pid, href: `#/issues/${i.pid}`, roles: [...new Set([...partyRoles(i), 'CPO'])], users: partyUsers(i), t: 'Critical issue open', d: `${i.id} · ${i.t}`, act: 'Resolve issue' }); else if (i.due && i.due < T) add({ sev: 'warn', mod: 'issues', pid: i.pid, href: `#/issues/${i.pid}`, roles: partyRoles(i), users: partyUsers(i), t: 'Issue past target date', d: `${i.id} · ${i.t}`, due: i.due, act: 'Resolve issue' }); });
   DB.issues.filter(i => i.st === 'Resolved').forEach(i => add({ sev: 'info', mod: 'issues', pid: i.pid, href: `#/issues/${i.pid}`, roles: ['Project Manager'], t: 'Resolved issue to close', d: `${i.id} · ${i.res || ''}`, act: 'Close issue' }));
   DB.vo.filter(v => v.st === 'Pending').forEach(v => add({ sev: 'info', mod: 'vo', pid: v.pid, href: `#/vo/${v.pid}`, roles: ['CPO'], t: 'VO awaiting CPO endorsement', d: `${v.id} · ${RM(v.amt)} · ${v.title}`, act: 'Endorse VO' }));
   DB.vo.filter(v => v.st === 'Endorsed').forEach(v => add({ sev: 'info', mod: 'vo', pid: v.pid, href: `#/vo/${v.pid}`, roles: ['Project Manager', 'Project Control'], t: 'Endorsed VO — submit to client', d: `${v.id} · ${RM(v.amt)}`, act: 'Submit VO' }));
@@ -10096,8 +10222,10 @@ function protoWho(kind, phase, k) {
    Same technique ag_pdash.js's own pdPrint() uses to strip chrome for the printed sheet. ---------- */
 function protoEmbed(key, pid) {
   let html = '';
+  window.__EMB = true;   /* tells a module it is inside the tab shell (e.g. the Action Tracker drops its own tab row) */
   try { html = ROUTES[key] ? ROUTES[key](pid) : `<div class="note-box bad">No route for "${esc(key)}".</div>`; }
   catch (e) { html = `<div class="note-box bad">Could not render "${esc(key)}": ${esc(String((e && e.message) || e))}</div>`; }
+  finally { window.__EMB = false; }
   const tmp = document.createElement('div'); tmp.innerHTML = html;
   for (let i = 0; i < 3; i++) {
     const first = tmp.firstElementChild;
@@ -10142,6 +10270,7 @@ function protoDetailHtml(p, phase, sub) {
   const phases = ['plan', 'execute', 'closure'];
   if (!phases.includes(phase)) phase = protoPhase(p);
   let subs = (PROTO_TABS[kind][phase] || []).filter(protoVisible);
+  const subReq = sub;   /* what the URL asked for, before the default is applied */
   if (!subs.includes(sub)) sub = subs[0];
 
   const head = `<div class="ph"><div><div class="crumb"><a href="#/${root}">← All ${root === 'project' ? 'projects' : 'contracts'}</a> · ${kind}</div><h1>${esc(p.name)}</h1><div class="sub"><b>${esc(p.code)}</b>${p.client ? ' · ' + esc(p.client) : ''}</div></div></div>`;
@@ -10154,11 +10283,34 @@ function protoDetailHtml(p, phase, sub) {
     return `<button class="${ph === phase ? 'on' : ''}" onclick="go('#/${root}/${p.id}/${ph}')">${ph[0].toUpperCase() + ph.slice(1)}${c.length ? ` <span class="n">${c.length}</span>` : ''}</button>`;
   }).join('')}</div>`;
 
+  /* Execute (Projects): department chips → that department's cards. 'All sections' is ONE card, "Actions & Issues", with tabs inside.
+     Default department = the signed-in role's own; an explicit module in the URL always wins. */
+  let deptBar = '', aiCard = false, byDept = null;
+  if (kind === 'Project' && phase === 'execute' && typeof EXSEC !== 'undefined') {
+    const deptOfMod = k => EXSEC.find(x => x.mods.includes(k)), vis = x => x.mods.filter(m => subs.includes(m));
+    byDept = EXSEC.filter(x => vis(x).length);
+    const own = { 'Project Control': 'Project Control', 'Project Delivery': 'Project Delivery', 'Project Services': 'Project Services', HSE: 'HSE', QAQC: 'QAQC' }[typeof roleSec === 'function' ? roleSec(role()) : ''] || 'All sections';
+    const ownG = (byDept.find(x => x.t === own || x.t.startsWith(own)) || byDept[0]);
+    const explicit = !!subReq && subs.includes(subReq);
+    let cur = explicit ? deptOfMod(sub) : ownG;
+    if (!cur) cur = byDept[0];
+    if (cur) {
+      if (!explicit || !vis(cur).includes(sub)) sub = vis(cur)[0];
+      const lbl = x => x.t === 'All sections & departments' ? 'All sections' : x.t;
+      deptBar = `<div class="dept" role="tablist" aria-label="Department">${byDept.map(x => { const xs = al.filter(a => vis(x).includes(a.mod)), bad = xs.some(a => a.sev === 'bad'); return `<a role="tab" aria-selected="${x === cur}" href="#/${root}/${p.id}/${phase}/${vis(x)[0]}" class="${x === cur ? 'on' : ''}">${esc(lbl(x))}<span class="b ${xs.length ? (bad ? 'bad' : 'warn') : 'good'}">${xs.length ? xs.length + ' open' : 'OK'}</span></a>`; }).join('')}</div>`;
+      aiCard = cur.mods.includes('meetings') && cur.mods.includes('issues');
+      subs = vis(cur);
+    }
+  }
   let subBar = '', body;
-  if (subs.length) {
+  if (subs.length && aiCard) {
+    const xs = al.filter(a => ['meetings', 'issues'].includes(a.mod)), bad = xs.some(a => a.sev === 'bad'), tb = sub === 'issues' ? 'issues' : (S.atTab === 'mom' ? 'mom' : 'tracker');
+    subBar = `<div class="secbar"><a href="javascript:void(0)" class="on"><span class="s1">All sections &amp; departments</span><span class="s2">Actions &amp; Issues<span class="b ${xs.length ? (bad ? 'bad' : 'warn') : 'good'}">${xs.length ? xs.length + ' open' : 'OK'}</span></span></a></div>` + aiTabsHtml(p, tb);
+    body = protoEmbed(sub, p.id);
+  } else if (subs.length) {
     subBar = `<div class="secbar">${subs.map(k => {
       const m = MOD[k] || { t: k, ic: '' }, xs = al.filter(a => a.mod === k), bad = xs.some(a => a.sev === 'bad');
-      return `<a href="#/${root}/${p.id}/${phase}/${k}" class="${k === sub ? 'on' : ''}"><span class="s1">${esc(protoWho(kind, phase, k))}</span><span class="s2">${esc(m.t)}<span class="b ${xs.length ? (bad ? 'bad' : 'warn') : 'good'}">${xs.length ? xs.length + ' open' : 'OK'}</span></span></a>`;
+      return `<a href="#/${root}/${p.id}/${phase}/${k}" class="${k === sub ? 'on' : ''}">${deptBar ? '' : `<span class="s1">${esc(protoWho(kind, phase, k))}</span>`}<span class="s2">${esc(m.t)}<span class="b ${xs.length ? (bad ? 'bad' : 'warn') : 'good'}">${xs.length ? xs.length + ' open' : 'OK'}</span></span></a>`;
     }).join('')}</div>`;
     body = protoEmbed(sub, p.id);
   } else if ((PROTO_TABS[kind][phase] || []).length) {
@@ -10166,7 +10318,7 @@ function protoDetailHtml(p, phase, sub) {
   } else {
     body = `<div class="note-box">Contract close-out has no built module yet — open item, not silently skipped. Punchlist / post-mortem / closure exist for Projects only today.</div>`;
   }
-  return head + strip + phaseTabs + subBar + `<div class="mt">${body}</div>`;
+  return head + strip + phaseTabs + deptBar + subBar + `<div class="mt">${body}</div>`;
 }
 
 function protoRoute(kind, h) {
