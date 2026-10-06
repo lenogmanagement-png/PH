@@ -434,7 +434,7 @@ const CFG = {
      overdue alerts, update cadence, the S-curve as-of point, document ageing,
      the LAP week and every watch list — so it must be the real date, in Labuan
      time, not the machine's UTC date and not a frozen prototype constant. */
-  BUILD: '2026-10-06c',      /* shown in Setup and on the as-of badge — check this after a republish */
+  BUILD: '2026-10-06d',      /* shown in Setup and on the as-of badge — check this after a republish */
   TODAY: (() => {
     try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur' }).format(new Date()); }
     catch (e) { return new Date(Date.now() + 288e5).toISOString().slice(0, 10); }   /* UTC+8, no DST in Malaysia */
@@ -10264,6 +10264,22 @@ function protoInitiateHtml(p) {
   return ROUTES.budget(p.id);
 }
 
+/* ---------- department grouping per phase (Projects). One table — edit here to move a module between departments.
+   Execute is read from EXSEC (n_sections.js); Plan follows PLAN_WHO; Closure is grouped by who runs each step. ---------- */
+const PROTO_DEPT_MAP = {
+  plan: [{ k: 'All sections', s1: 'All sections & departments', title: 'Plan Readiness & Risks', mods: ['planhub', 'risks'] },
+    { k: 'Project Control', title: 'Project Control', mods: ['schedule'] },
+    { k: 'Project Delivery', title: 'Project Delivery', mods: ['metc'] },
+    { k: 'Project Services', title: 'Project Services', mods: ['mdrl', 'manpower'] }],
+  closure: [{ k: 'All sections', s1: 'All sections & departments', title: 'Post Mortem & Closure', mods: ['lessons', 'closure'] },
+    { k: 'Project Delivery', title: 'Project Delivery', mods: ['punch'] }]
+};
+function protoDepts(phase) {
+  const cap = phase[0].toUpperCase() + phase.slice(1);
+  if (phase === 'execute' && typeof EXSEC !== 'undefined') return EXSEC.map(x => { const all = x.t === 'All sections & departments'; return { k: all ? 'All sections' : x.t, s1: all ? 'All sections & departments' : cap, title: all ? 'Actions & Issues' : x.t, mods: x.mods }; });
+  return (PROTO_DEPT_MAP[phase] || []).map(x => Object.assign({ s1: cap }, x));
+}
+
 /* ---------- Gate-2+ record: Plan / Execute / Closure tab shell over real module output ---------- */
 function protoDetailHtml(p, phase, sub) {
   const kind = p.kind, root = kind === 'Project' ? 'project' : 'contract';
@@ -10283,23 +10299,26 @@ function protoDetailHtml(p, phase, sub) {
     return `<button class="${ph === phase ? 'on' : ''}" onclick="go('#/${root}/${p.id}/${ph}')">${ph[0].toUpperCase() + ph.slice(1)}${c.length ? ` <span class="n">${c.length}</span>` : ''}</button>`;
   }).join('')}</div>`;
 
-  /* Execute (Projects): department chips → that department's cards. 'All sections' is ONE card, "Actions & Issues", with tabs inside.
-     Default department = the signed-in role's own; an explicit module in the URL always wins. */
-  let deptBar = '', aiCard = false, byDept = null;
-  if (kind === 'Project' && phase === 'execute' && typeof EXSEC !== 'undefined') {
-    const deptOfMod = k => EXSEC.find(x => x.mods.includes(k)), vis = x => x.mods.filter(m => subs.includes(m));
-    byDept = EXSEC.filter(x => vis(x).length);
+  /* Projects, every phase (Plan / Execute / Closure): department chips → ONE card for that department with its modules as tabs.
+     Default department = the signed-in role's own (falls back to the first department that has something); an explicit
+     module in the URL always wins. Execute's "All sections" card is "Actions & Issues" (tracker · meeting · issues). */
+  let deptBar = '', aiCard = false, dTabs = '', cur = null;
+  if (kind === 'Project') {
+    const D = protoDepts(phase), vis = x => x.mods.filter(m => subs.includes(m)), byDept = D.filter(x => vis(x).length);
     const own = { 'Project Control': 'Project Control', 'Project Delivery': 'Project Delivery', 'Project Services': 'Project Services', HSE: 'HSE', QAQC: 'QAQC' }[typeof roleSec === 'function' ? roleSec(role()) : ''] || 'All sections';
-    const ownG = (byDept.find(x => x.t === own || x.t.startsWith(own)) || byDept[0]);
     const explicit = !!subReq && subs.includes(subReq);
-    let cur = explicit ? deptOfMod(sub) : ownG;
+    cur = explicit ? byDept.find(x => x.mods.includes(subReq)) : (byDept.find(x => x.k === own) || byDept[0]);
     if (!cur) cur = byDept[0];
     if (cur) {
       if (!explicit || !vis(cur).includes(sub)) sub = vis(cur)[0];
-      const lbl = x => x.t === 'All sections & departments' ? 'All sections' : x.t;
-      deptBar = `<div class="dept" role="tablist" aria-label="Department">${byDept.map(x => { const xs = al.filter(a => vis(x).includes(a.mod)), bad = xs.some(a => a.sev === 'bad'); return `<a role="tab" aria-selected="${x === cur}" href="#/${root}/${p.id}/${phase}/${vis(x)[0]}" class="${x === cur ? 'on' : ''}">${esc(lbl(x))}<span class="b ${xs.length ? (bad ? 'bad' : 'warn') : 'good'}">${xs.length ? xs.length + ' open' : 'OK'}</span></a>`; }).join('')}</div>`;
-      aiCard = cur.mods.includes('meetings') && cur.mods.includes('issues');
+      deptBar = `<div class="dept" role="tablist" aria-label="Department">${byDept.map(x => { const xs = al.filter(a => vis(x).includes(a.mod)), bad = xs.some(a => a.sev === 'bad'); return `<a role="tab" aria-selected="${x === cur}" href="#/${root}/${p.id}/${phase}/${vis(x)[0]}" class="${x === cur ? 'on' : ''}">${esc(x.k)}<span class="b ${xs.length ? (bad ? 'bad' : 'warn') : 'good'}">${xs.length ? xs.length + ' open' : 'OK'}</span></a>`; }).join('')}</div>`;
+      aiCard = phase === 'execute' && cur.mods.includes('meetings') && cur.mods.includes('issues');
       subs = vis(cur);
+      if (!aiCard) {
+        const xs = al.filter(a => subs.includes(a.mod)), bad = xs.some(a => a.sev === 'bad');
+        dTabs = `<div class="secbar"><a href="javascript:void(0)" class="on"><span class="s1">${esc(cur.s1)}</span><span class="s2">${esc(cur.title)}<span class="b ${xs.length ? (bad ? 'bad' : 'warn') : 'good'}">${xs.length ? xs.length + ' open' : 'OK'}</span></span></a></div>` +
+          `<div class="aiTabs" role="tablist">${subs.map(k => { const n = al.filter(a => a.mod === k), bd = n.some(a => a.sev === 'bad'); return `<button role="tab" class="${k === sub ? 'on' : ''}" onclick="go('#/${root}/${p.id}/${phase}/${k}')">${esc((MOD[k] || { t: k }).t)}<span class="b ${n.length ? (bd ? 'bad' : 'warn') : 'good'}">${n.length}</span></button>`; }).join('')}</div>`;
+      }
     }
   }
   let subBar = '', body;
@@ -10307,10 +10326,13 @@ function protoDetailHtml(p, phase, sub) {
     const xs = al.filter(a => ['meetings', 'issues'].includes(a.mod)), bad = xs.some(a => a.sev === 'bad'), tb = sub === 'issues' ? 'issues' : (S.atTab === 'mom' ? 'mom' : 'tracker');
     subBar = `<div class="secbar"><a href="javascript:void(0)" class="on"><span class="s1">All sections &amp; departments</span><span class="s2">Actions &amp; Issues<span class="b ${xs.length ? (bad ? 'bad' : 'warn') : 'good'}">${xs.length ? xs.length + ' open' : 'OK'}</span></span></a></div>` + aiTabsHtml(p, tb);
     body = protoEmbed(sub, p.id);
+  } else if (subs.length && dTabs) {
+    subBar = dTabs;
+    body = protoEmbed(sub, p.id);
   } else if (subs.length) {
     subBar = `<div class="secbar">${subs.map(k => {
       const m = MOD[k] || { t: k, ic: '' }, xs = al.filter(a => a.mod === k), bad = xs.some(a => a.sev === 'bad');
-      return `<a href="#/${root}/${p.id}/${phase}/${k}" class="${k === sub ? 'on' : ''}">${deptBar ? '' : `<span class="s1">${esc(protoWho(kind, phase, k))}</span>`}<span class="s2">${esc(m.t)}<span class="b ${xs.length ? (bad ? 'bad' : 'warn') : 'good'}">${xs.length ? xs.length + ' open' : 'OK'}</span></span></a>`;
+      return `<a href="#/${root}/${p.id}/${phase}/${k}" class="${k === sub ? 'on' : ''}"><span class="s1">${esc(protoWho(kind, phase, k))}</span><span class="s2">${esc(m.t)}<span class="b ${xs.length ? (bad ? 'bad' : 'warn') : 'good'}">${xs.length ? xs.length + ' open' : 'OK'}</span></span></a>`;
     }).join('')}</div>`;
     body = protoEmbed(sub, p.id);
   } else if ((PROTO_TABS[kind][phase] || []).length) {
