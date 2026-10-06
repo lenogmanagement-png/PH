@@ -434,7 +434,7 @@ const CFG = {
      overdue alerts, update cadence, the S-curve as-of point, document ageing,
      the LAP week and every watch list — so it must be the real date, in Labuan
      time, not the machine's UTC date and not a frozen prototype constant. */
-  BUILD: '2026-10-05f',      /* shown in Setup and on the as-of badge — check this after a republish */
+  BUILD: '2026-10-06b',      /* shown in Setup and on the as-of badge — check this after a republish */
   TODAY: (() => {
     try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur' }).format(new Date()); }
     catch (e) { return new Date(Date.now() + 288e5).toISOString().slice(0, 10); }   /* UTC+8, no DST in Malaysia */
@@ -697,8 +697,8 @@ function alerts() {
   const blAge = p => days(p.awarded, T);
   proj.filter(p => p.kind === 'Project' && p.register === 'CPO Approved' && p.status === 'active' && p.budget && ['Not Submitted', 'Draft'].includes(p.budget.status) && blAge(p) > CFG.budgetDueDays).forEach(p => add({ sev: 'warn', mod: 'budget', pid: p.id, href: '#/budget/' + p.id, roles: ['Project Manager', 'Project Control'], t: `Project baseline not submitted ${blAge(p)} days after award`, d: `${p.code} · ${p.budget.status} · cost cannot be controlled without a baseline`, act: 'Build baseline' }));
   proj.filter(p => p.budget && p.budget.status === 'Returned').forEach(p => add({ sev: 'info', mod: 'budget', pid: p.id, href: '#/budget/' + p.id, roles: ['Project Manager', 'Project Control'], t: 'Baseline returned — revise and resubmit', d: `${p.code} · ${p.budget.note || ''}`, act: 'Revise baseline' }));
-  proj.filter(p => p.budget && p.budget.status === 'Submitted').forEach(p => add({ sev: 'warn', mod: 'budget', pid: p.id, href: '#/budget/' + p.id, roles: ['Project Control'], t: 'Baseline awaiting Project Control review', d: `${p.code} · ${RMc(p.budget.lumpsum)} · Rev ${p.budget.rev || 0}`, act: 'Review baseline' }));
-  proj.filter(p => p.budget && p.budget.status === 'PC Reviewed').forEach(p => add({ sev: 'warn', mod: 'budget', pid: p.id, href: '#/budget/' + p.id, roles: ['Project Manager', 'HOD'], t: 'Baseline awaiting PM / HOD endorsement', d: `${p.code} · ${RMc(p.budget.lumpsum)} · reviewed by Project Control`, act: 'Endorse baseline' }));
+  proj.filter(p => p.budget && p.budget.status === 'Submitted' && !p.budget.pcDone).forEach(p => add({ sev: 'warn', mod: 'budget', pid: p.id, href: '#/budget/' + p.id, roles: ['Project Control'], t: 'Baseline awaiting Project Control review (submitted under the old flow)', d: `${p.code} · ${RMc(p.budget.lumpsum)} · Rev ${p.budget.rev || 0}`, act: 'Review baseline' }));
+  proj.filter(p => p.budget && (p.budget.status === 'PC Reviewed' || (p.budget.status === 'Submitted' && p.budget.pcDone))).forEach(p => add({ sev: 'warn', mod: 'budget', pid: p.id, href: '#/budget/' + p.id, roles: ['HOD'], t: 'Baseline awaiting HOD endorsement', d: `${p.code} · ${RMc(p.budget.lumpsum)} · reviewed and submitted by Project Control`, act: 'Endorse baseline' }));
   proj.filter(p => p.budget && p.budget.status === 'Endorsed').forEach(p => add({ sev: 'bad', mod: 'budget', pid: p.id, href: '#/budget/' + p.id, roles: ['CPO'], t: 'Project baseline awaiting CPO approval', d: `${p.code} · ${RMc(p.budget.lumpsum)} + ${p.budget.contPct || 0}% contingency · costs are being booked without a locked baseline`, act: 'Approve & lock' }));
   DB.lap.filter(l => l.st === 'Submitted to PSC').forEach(l => add({ sev: 'warn', mod: 'lap', pid: l.pid, roles: ['Project Control'], t: 'LAP awaiting PSC review', d: `${l.id} · ${l.week}`, due: '2026-09-22', act: 'Review LAP' }));
   DB.lap.filter(l => l.st === 'PSC Reviewed').forEach(l => add({ sev: 'warn', mod: 'lap', pid: l.pid, roles: ['HOD'], t: 'LAP awaiting HOD final approval', d: `${l.id} · ${l.week} · reviewed by PSC`, due: '2026-09-21', act: 'Approve LAP' }));
@@ -1357,12 +1357,19 @@ table.t td.ed{padding:4px 6px}
    MODULE 2B · INITIATE — Project Baseline (Gate 2)
    One package: WBS phases → milestones (dates, weight, claim value)
    → milestone budget (5 cost elements) → monthly phasing.
-   Flow: Draft → Submitted → PC Reviewed → Endorsed (PM/HOD) → Baseline Locked (CPO)
+   Flow (4 steps, from 2026-10-06b): Draft (Project Control) → Review & Submit (Project Control) → Endorsed (HOD) → Locked (CPO)
+   Stored statuses: Draft · Submitted (= PC reviewed & submitted, awaiting HOD) · Endorsed · Baseline Locked · Returned.
+   LEGACY records are honoured so nothing strands: a stored 'PC Reviewed' is read as Submitted/awaiting HOD, and a 'Submitted' with no
+   b.pcDone (submitted under the old 5-step flow) still gets its Project Control review once (blLegacyPC).
    Returned at any review step · Re-baseline opens Rev n+1 (previous revs kept)
    ================================================================ */
 DB.wbs = DB.wbs || [];
-const BL_FLOW = ['Draft', 'Submitted', 'PC Reviewed', 'Endorsed', 'Baseline Locked'];
-const BL_LABEL = { 'Not Submitted': 'Not started', Draft: 'Draft', Returned: 'Returned', Submitted: 'Awaiting PC review', 'PC Reviewed': 'Awaiting PM / HOD endorsement', Endorsed: 'Awaiting CPO approval', 'Baseline Locked': 'Locked' };
+const BL_FLOW = ['Draft · PC', 'Review & Submit · PC', 'Endorsed · HOD', 'Locked · CPO'];
+const BL_STEP = { 'Not Submitted': BL_FLOW[0], Draft: BL_FLOW[0], Returned: BL_FLOW[0], Submitted: BL_FLOW[1], 'PC Reviewed': BL_FLOW[1], Endorsed: BL_FLOW[2], 'Baseline Locked': BL_FLOW[3] };
+const blLegacyPC = b => !!b && b.status === 'Submitted' && !b.pcDone;                         /* submitted under the old flow, PC review still owed */
+const blHod = b => !!b && (b.status === 'PC Reviewed' || (b.status === 'Submitted' && !!b.pcDone));   /* reviewed + submitted, waiting for HOD */
+const BL_LABEL = { 'Not Submitted': 'Not started', Draft: 'Draft', Returned: 'Returned', Submitted: 'Awaiting HOD endorsement', 'PC Reviewed': 'Awaiting HOD endorsement', Endorsed: 'Awaiting CPO approval', 'Baseline Locked': 'Locked' };
+const blLbl = b => blLegacyPC(b) ? 'Awaiting PC review (legacy)' : BL_LABEL[b.status];
 const BL_BADGE = { 'Not Submitted': 'mute', Draft: 'mute', Returned: 'warn', Submitted: 'info', 'PC Reviewed': 'info', Endorsed: 'info', 'Baseline Locked': 'good' };
 const BL_EDIT = ['Project Manager', 'Project Engineer', 'Project Control'];
 const ELEM = [['mp', 'Manpower'], ['mat', 'Material'], ['sub', 'Subcon'], ['eqp', 'Equipment'], ['misc', 'MISC']];
@@ -1376,7 +1383,7 @@ const WBS_TPL = {
   Services: ['Mobilisation', 'Service Delivery', 'Close-out']
 };
 const tplFor = t => WBS_TPL[t] ? t : ['EPC', 'Engineering'].includes(t) ? 'EPCC' : 'Services';
-Object.assign(MOD.budget, { t: 'Project Baseline', m: 2, g: 'Initiate', ic: '▭', flow: BL_FLOW, gates: ['Opens only after the Project Register is CPO Approved (projects only — contracts run on POs)', 'Build in order: WBS phases → milestones → claim schedule → milestone budget → phasing', 'Weights total 100 % · claim schedule (from LOA / PO) totals the contract value · every milestone has a budget', 'Lumpsum = Σ milestone budgets (never typed) · contingency held separately', 'Review chain: Project Control → PM / HOD → CPO; nobody endorses their own submission', 'Locked baseline changes only by re-baseline (Rev n+1); earlier revisions are kept'] });
+Object.assign(MOD.budget, { t: 'Project Baseline', m: 2, g: 'Initiate', ic: '▭', flow: BL_FLOW, gates: ['Opens only after the Project Register is CPO Approved (projects only — contracts run on POs)', 'Build in order: WBS phases → milestones → claim schedule → milestone budget → phasing', 'Weights total 100 % · claim schedule (from LOA / PO) totals the contract value · every milestone has a budget', 'Lumpsum = Σ milestone budgets (never typed) · contingency held separately', 'Review chain: Project Control drafts, reviews and submits → HOD endorses → CPO approves and locks', 'Locked baseline changes only by re-baseline (Rev n+1); earlier revisions are kept'] });
 MOD.wbs.hide = true;
 
 /* ---------- baseline maths ---------- */
@@ -1423,7 +1430,7 @@ function blStamps(p) {
   const st = {}; DB.hist.filter(h => h.pid === p.id && /^Baseline|^Re-baseline/.test(h.a)).sort((a, b) => a.d.localeCompare(b.d)).forEach(h => {
     const s = `${fmtD(h.d)} · ${h.by}`;
     if (/→ Returned|^Re-baseline/.test(h.a)) { Object.keys(st).forEach(k => delete st[k]); }
-    if (/→ Submitted/.test(h.a)) st.Submitted = s; if (/→ PC Reviewed/.test(h.a)) st['PC Reviewed'] = s; if (/→ Endorsed/.test(h.a)) st.Endorsed = s; if (/→ Baseline Locked/.test(h.a)) st['Baseline Locked'] = s;
+    if (/→ Submitted|→ PC Reviewed/.test(h.a)) st[BL_FLOW[1]] = s; if (/→ Endorsed/.test(h.a)) st[BL_FLOW[2]] = s; if (/→ Baseline Locked/.test(h.a)) st[BL_FLOW[3]] = s;
   }); return st;
 }
 function blChecks(p) {
@@ -1454,18 +1461,18 @@ ROUTES.budget = (id) => {
   const st = p => p.budget ? p.budget.status : 'Not Submitted';
   const legacy = p => st(p) === 'Baseline Locked' && !blMs(p.id).length;
   const cnt = f => P.filter(f).length;
-  const nextFor = p => { const s = st(p), r = role();
-    if (['Not Submitted', 'Draft', 'Returned'].includes(s)) return BL_EDIT.includes(r) ? '<span class="b info">Build &amp; submit</span>' : '<span class="muted small">With project team</span>';
-    if (s === 'Submitted') return r === 'Project Control' ? '<span class="b warn">Your review</span>' : '<span class="muted small">With Project Control</span>';
-    if (s === 'PC Reviewed') return ['Project Manager', 'HOD'].includes(r) ? '<span class="b warn">Your endorsement</span>' : '<span class="muted small">With PM / HOD</span>';
+  const nextFor = p => { const s = st(p), r = role(), b = p.budget;
+    if (['Not Submitted', 'Draft', 'Returned'].includes(s)) return r === 'Project Control' ? '<span class="b info">Draft, review &amp; submit</span>' : BL_EDIT.includes(r) ? '<span class="b info">Draft</span>' : '<span class="muted small">With Project Control</span>';
+    if (blLegacyPC(b)) return r === 'Project Control' ? '<span class="b warn">Your review</span>' : '<span class="muted small">With Project Control</span>';
+    if (blHod(b)) return r === 'HOD' ? '<span class="b warn">Your endorsement</span>' : '<span class="muted small">With HOD</span>';
     if (s === 'Endorsed') return r === 'CPO' ? '<span class="b warn">Your approval</span>' : '<span class="muted small">With CPO</span>';
     return legacy(p) ? '<span class="muted small">Legacy (pre-v2, no WBS)</span>' : '<span class="b good">Locked</span>'; };
-  return `<div class="ph"><div><div class="crumb">Initiate · Gate 2</div><h1>Project Baseline</h1><div class="sub">After the register is approved, the project team builds one baseline package: WBS phases → milestones → milestone budget → monthly phasing. Project Control reviews, PM / HOD endorse, CPO approves and locks it. Contracts do not need a baseline.</div></div></div>
-    <div class="kpis">${kpi('Not started', cnt(p => st(p) === 'Not Submitted'), 'approved, no baseline yet', cnt(p => st(p) === 'Not Submitted') ? 'warn' : '')}${kpi('Draft / returned', cnt(p => ['Draft', 'Returned'].includes(st(p))), 'with project team')}${kpi('In review', cnt(p => ['Submitted', 'PC Reviewed', 'Endorsed'].includes(st(p))), 'PC → PM/HOD → CPO')}${kpi('Locked', cnt(p => st(p) === 'Baseline Locked'), `${cnt(legacy)} legacy without WBS`, 'good')}${kpi('Overdue', cnt(p => st(p) !== 'Baseline Locked' && p.status === 'active' && days(p.awarded, CFG.TODAY) > CFG.budgetDueDays), `> ${CFG.budgetDueDays} d after award`, 'bad')}</div>
+  return `<div class="ph"><div><div class="crumb">Initiate · Gate 2</div><h1>Project Baseline</h1><div class="sub">After the register is approved, the project team builds one baseline package: WBS phases → milestones → milestone budget → monthly phasing. Project Control drafts, reviews and submits it, the HOD endorses, and the CPO approves and locks it. Contracts do not need a baseline.</div></div></div>
+    <div class="kpis">${kpi('Not started', cnt(p => st(p) === 'Not Submitted'), 'approved, no baseline yet', cnt(p => st(p) === 'Not Submitted') ? 'warn' : '')}${kpi('Draft / returned', cnt(p => ['Draft', 'Returned'].includes(st(p))), 'with project team')}${kpi('In review', cnt(p => ['Submitted', 'PC Reviewed', 'Endorsed'].includes(st(p))), 'PC → HOD → CPO')}${kpi('Locked', cnt(p => st(p) === 'Baseline Locked'), `${cnt(legacy)} legacy without WBS`, 'good')}${kpi('Overdue', cnt(p => st(p) !== 'Baseline Locked' && p.status === 'active' && days(p.awarded, CFG.TODAY) > CFG.budgetDueDays), `> ${CFG.budgetDueDays} d after award`, 'bad')}</div>
     <div class="card mt"><div class="hd"><h3>Projects</h3><span class="small muted">${P.length} approved projects</span></div><div class="tw"><table class="t"><thead><tr><th>Code</th><th>Project</th><th>Baseline status</th><th class="n">Rev</th><th class="n">Milestones</th><th class="n">Lumpsum</th><th class="n">Contingency</th><th class="n">Margin</th><th>Next step</th></tr></thead><tbody>
-    ${P.sort((a, b) => BL_FLOW.indexOf(st(a)) - BL_FLOW.indexOf(st(b)) || b.code.localeCompare(a.code)).map(p => { const S2 = blSummary(p), L = p.budget && p.budget.locked && st(p) === 'Baseline Locked' ? p.budget.locked.lumpsum : S2.L, cont = Math.round(L * S2.cp / 100), mg = p.baseValue ? (p.baseValue - L - cont) / p.baseValue * 100 : null; const late = st(p) !== 'Baseline Locked' && p.status === 'active' && days(p.awarded, CFG.TODAY) > CFG.budgetDueDays;
+    ${P.sort((a, b) => BL_FLOW.indexOf(BL_STEP[st(a)]) - BL_FLOW.indexOf(BL_STEP[st(b)]) || b.code.localeCompare(a.code)).map(p => { const S2 = blSummary(p), L = p.budget && p.budget.locked && st(p) === 'Baseline Locked' ? p.budget.locked.lumpsum : S2.L, cont = Math.round(L * S2.cp / 100), mg = p.baseValue ? (p.baseValue - L - cont) / p.baseValue * 100 : null; const late = st(p) !== 'Baseline Locked' && p.status === 'active' && days(p.awarded, CFG.TODAY) > CFG.budgetDueDays;
       return `<tr class="cl" onclick="S.blTab='wbs';go('#/budget/${p.id}')"><td class="mono" style="white-space:nowrap"><b>${p.code}</b></td><td style="min-width:240px;max-width:380px">${esc(p.name)}<div class="small muted">${esc(p.type || '')} · ${fmtD(p.start)} → ${fmtD(p.end)}</div></td>
-      <td>${st(p) === 'Returned' ? '<span class="b warn">Returned</span>' : st(p) === 'Not Submitted' ? '<span class="b mute">Not started</span>' : ministeps(BL_FLOW, st(p))}${late ? ' <span class="b bad">overdue</span>' : ''}</td><td class="n">${p.budget ? p.budget.rev || 0 : 0}</td><td class="n">${blMs(p.id).length || '—'}</td><td class="n">${L ? RMc(L) : '—'}</td><td class="n">${L ? RMc(cont) : '—'}</td><td class="n">${L && mg != null ? `<span class="${mg < CFG.minMarginPct ? 'b warn' : ''}">${pct(mg)}</span>` : '—'}</td><td>${nextFor(p)}</td></tr>`; }).join('')}
+      <td>${st(p) === 'Returned' ? '<span class="b warn">Returned</span>' : st(p) === 'Not Submitted' ? '<span class="b mute">Not started</span>' : ministeps(BL_FLOW, BL_STEP[st(p)])}${late ? ' <span class="b bad">overdue</span>' : ''}</td><td class="n">${p.budget ? p.budget.rev || 0 : 0}</td><td class="n">${blMs(p.id).length || '—'}</td><td class="n">${L ? RMc(L) : '—'}</td><td class="n">${L ? RMc(cont) : '—'}</td><td class="n">${L && mg != null ? `<span class="${mg < CFG.minMarginPct ? 'b warn' : ''}">${pct(mg)}</span>` : '—'}</td><td>${nextFor(p)}</td></tr>`; }).join('')}
     </tbody></table></div></div>`;
 };
 
@@ -1475,18 +1482,18 @@ function blDetail(p) {
   if (p.register !== 'CPO Approved') return `<div class="ph"><div><div class="crumb"><a href="#/budget">Project Baseline</a></div><h1>${esc(p.name)}</h1></div></div><div class="note-box">Locked — the Project Register for <b>${p.code}</b> is <b>${p.register}</b>. The baseline opens after CPO approval. <a href="#/register/${p.id}">Open register →</a></div>`;
   S.blPid = p.id; p.budget = p.budget || { status: 'Not Submitted', contPct: CFG.contingencyPct, rev: 0 };
   const b = p.budget, s = b.status, ed = blCanEdit(p), S2 = blSummary(p), ck = blChecks(p), r = role(), st = blStamps(p);
-  const cur = s === 'Returned' || s === 'Not Submitted' ? 'Draft' : s;
+  const cur = BL_STEP[s];
   const box = (title, body, btns, note, ph) => `<div class="actbox"><div style="font-weight:650;margin-bottom:6px">${title}</div><div class="small muted" style="margin-bottom:8px">${body}</div>${note ? `<textarea id="blNote" placeholder="${ph}"></textarea>` : ''}<div class="btnrow">${btns}</div></div>`;
   let act;
-  if (ed) act = box(s === 'Returned' ? 'Returned — revise and resubmit' : 'Build the baseline', s === 'Returned' ? `Reviewer's note: <b>${esc(b.note || '')}</b>` : `Work through the tabs: WBS &amp; milestones → claim schedule → budget → phasing → review. ${ck.C.filter(c => c.ok).length} of ${ck.C.length} checks pass.`, `<button class="btn" onclick="blAct('save')">Save draft</button><button class="btn pri" onclick="S.blTab='review';blRender()">Review &amp; submit →</button>`);
-  else if (s === 'Submitted' && r === 'Project Control') act = box('Your review — Project Control', 'Check WBS structure, cost elements and phasing. Mark reviewed or return with a reason.', `<button class="btn pri" onclick="blAct('pc')">Mark PC reviewed</button><button class="btn warnb" onclick="blAct('return')">Return</button>`, true, 'Comment (required to return)…');
-  else if (s === 'PC Reviewed' && ['Project Manager', 'HOD'].includes(r)) act = box('Your endorsement — ' + r, b.submittedBy === r ? `You submitted this baseline, so <b>HOD</b> must endorse it.` : 'Confirm scope, schedule and budget are right for this project.', b.submittedBy === r ? '' : `<button class="btn pri" onclick="blAct('endorse')">Endorse</button><button class="btn warnb" onclick="blAct('return')">Return</button>`, b.submittedBy !== r, 'Comment (required to return)…');
+  if (ed) act = box(s === 'Returned' ? 'Returned — revise and resubmit' : 'Build the baseline', s === 'Returned' ? `Reviewer's note: <b>${esc(b.note || '')}</b>` : `Work through the tabs: WBS &amp; milestones → claim schedule → budget → phasing → review. ${ck.C.filter(c => c.ok).length} of ${ck.C.length} checks pass.`, `<button class="btn" onclick="blAct('save')">Save draft</button><button class="btn pri" onclick="S.blTab='review';blRender()">${r === 'Project Control' ? 'Review &amp; submit →' : 'Review checks →'}</button>`);
+  else if (blLegacyPC(b) && r === 'Project Control') act = box('Your review — Project Control', 'This baseline was submitted before the 4-step flow, so it still needs your review. Mark reviewed (it then goes to the HOD) or return with a reason.', `<button class="btn pri" onclick="blAct('pc')">Mark PC reviewed</button><button class="btn warnb" onclick="blAct('return')">Return</button>`, true, 'Comment (required to return)…');
+  else if (blHod(b) && r === 'HOD') act = box('Your endorsement — HOD', 'Reviewed and submitted by Project Control. Confirm scope, schedule and budget are right for this project.', `<button class="btn pri" onclick="blAct('endorse')">Endorse</button><button class="btn warnb" onclick="blAct('return')">Return</button>`, true, 'Comment (required to return)…');
   else if (s === 'Endorsed' && r === 'CPO') act = box('Your decision — CPO', `Lumpsum ${RM(S2.L)} + contingency ${S2.cp}% = <b>${RM(S2.T)}</b> against contract ${RM(S2.V)} · margin <b>${pct(S2.marginPct)}</b>${S2.marginPct < CFG.minMarginPct ? ' <span class="b warn">below ' + CFG.minMarginPct + '%</span>' : ''}. Approving locks Rev ${b.rev || 0}.`, `<button class="btn pri" onclick="blAct('approve')">Approve &amp; lock</button><button class="btn warnb" onclick="blAct('return')">Return</button>`, true, 'Comment (required to return)…');
   else if (s === 'Baseline Locked' && ['Project Manager', 'Project Control'].includes(r)) act = box(`Locked — Rev ${b.rev || 0}`, 'Changes need a re-baseline. It opens Rev ' + ((b.rev || 0) + 1) + ' as a draft; Rev ' + (b.rev || 0) + ' stays in force until the new revision is locked.', `<button class="btn" onclick="blAct('rebase')">Request re-baseline</button>`, true, 'Reason for re-baseline (required) — e.g. approved VO, scope change…');
-  else act = `<div class="small muted">${s === 'Baseline Locked' ? `Locked — Rev ${b.rev || 0}. No action for your role.` : `${BL_LABEL[s]}. No action for <b>${esc(r)}</b>.`}</div><div class="small muted" style="margin-top:6px">Switch <b>View as</b> to act as another role.</div>`;
+  else act = `<div class="small muted">${s === 'Baseline Locked' ? `Locked — Rev ${b.rev || 0}. No action for your role.` : `${blLbl(b)}. No action for <b>${esc(r)}</b>.`}</div><div class="small muted" style="margin-top:6px">Switch <b>View as</b> to act as another role.</div>`;
   const tabs = [['wbs', '1 · WBS & milestones'], ['claims', '2 · Claim schedule'], ['budget', '3 · Milestone budget'], ['phase', '4 · Phasing & S-curves'], ['review', `5 · Review & submit ${ck.ok ? '✓' : `(${ck.C.filter(c => !c.ok).length})`}`]];
   const body = S.blTab === 'claims' ? clTab(p, ed) : S.blTab === 'budget' ? blTabBudget(p, ed, S2) : S.blTab === 'phase' ? blTabPhase(p, ed) : S.blTab === 'review' ? blTabReview(p, ed, ck) : blTabWbs(p, ed, S2);
-  return `<div class="ph"><div><div class="crumb"><a href="#/budget">Project Baseline</a> · Gate 2</div><h1>${esc(p.name)}</h1><div class="sub"><span class="mono"><b>${p.code}</b></span> · ${esc(p.type || '')} · ${fmtD(p.start)} → ${fmtD(p.end)} · PM ${esc(p.pm || '—')}</div></div><div class="sp"></div><span class="b ${BL_BADGE[s]}">${BL_LABEL[s]}</span><span class="tag">Rev ${b.rev || 0}</span></div>
+  return `<div class="ph"><div><div class="crumb"><a href="#/budget">Project Baseline</a> · Gate 2</div><h1>${esc(p.name)}</h1><div class="sub"><span class="mono"><b>${p.code}</b></span> · ${esc(p.type || '')} · ${fmtD(p.start)} → ${fmtD(p.end)} · PM ${esc(p.pm || '—')}</div></div><div class="sp"></div><span class="b ${BL_BADGE[s]}">${blLbl(b)}</span><span class="tag">Rev ${b.rev || 0}</span></div>
     ${headerStrip(p)}
     <div class="grid g-32">${card('Gate 2 flow', stepper(BL_FLOW, cur, st) + (s === 'Returned' ? `<div class="note-box" style="margin-top:8px"><b>Returned:</b> ${esc(b.note || '')}</div>` : '') + (b.locked && s !== 'Baseline Locked' ? `<div class="info-box" style="margin-top:8px">Rev ${b.locked.rev} (${RM(b.locked.lumpsum)}) stays in force for cost control until this revision is locked.</div>` : ''))}${card('Action', act)}</div>
     <div class="kpis mt">${kpi('WBS · milestones', `${blPh(p.id).length} · ${blMs(p.id).length}`, 'phases · milestones')}${kpi('Weights', pct(S2.W), 'must total 100%', Math.abs(S2.W - 100) < .05 ? 'good' : 'bad')}${kpi('Lumpsum', RMc(S2.L), 'Σ milestone budgets')}${kpi('Contingency', RMc(S2.C), S2.cp + '% of lumpsum')}${kpi('Total budget', RMc(S2.T), 'lumpsum + contingency')}${kpi('Contract value', RMc(S2.V), 'claim schedule ' + RMc(S2.claim), Math.abs(S2.claim - S2.V) < 1 ? '' : 'warn')}${kpi('Gross margin', pct(S2.marginPct), RMc(S2.margin), S2.marginPct == null ? '' : S2.marginPct < CFG.minMarginPct ? 'warn' : 'good')}</div>
@@ -1504,15 +1511,26 @@ function blTabWbs(p, ed, S2) {
     ${ed ? `<div class="tplpick"><select id="blTpl" aria-label="WBS template">${Object.keys(WBS_TPL).map(k => `<option ${k === tplFor(p.type) ? 'selected' : ''}>${k}</option>`).join('')}</select><button class="btn pri" onclick="blOp('tpl')">Load template</button><button class="btn" onclick="blOp('addPh')">+ Blank phase</button></div>` : ''}</div>`;
   const inW = m => m.s && m.e && m.e >= m.s && m.s >= p.start && m.e <= p.end;
   const cell = (m, k, type, cls = '') => ed ? `<td class="ed"><input class="ti ${cls} ${(k === 's' || k === 'e') && !inW(m) ? 'bad' : ''}" id="bl_${m.id}_${k}" type="${type}" value="${esc(m[k])}" ${type === 'number' ? 'min="0" step="any"' : ''} data-ms="${m.id}" data-k="${k}" onchange="blSet(this)"></td>` : `<td class="${type === 'number' ? 'n' : ''}">${k === 's' || k === 'e' ? fmtD(m[k]) : k === 'w' ? pct(m.w) : k === 'value' ? RM(m.value) : esc(m[k])}</td>`;
-  return `<div class="small muted" style="margin-bottom:10px">Project window <b>${fmtD(p.start)} → ${fmtD(p.end)}</b>. Weight = share of the <b>work</b> (drives progress &amp; SPI). Claims are registered in tab 2 from the LOA / PO payment schedule (drives cash-in).</div>
+  return `<div class="small muted" style="margin-bottom:10px">Project window <b>${fmtD(p.start)} → ${fmtD(p.end)}</b>. Weight = share of the <b>work</b> (drives progress &amp; SPI). Claims are registered in tab 2 from the LOA / PO payment schedule (drives cash-in).</div>${ed ? `<div class="small muted" style="margin:-4px 0 10px"><b>Main lines are fillable:</b> type Start, Finish and Weight straight on a main line (the P6 detail is mapped under it at Planning). Use <b>+ Milestone</b> only to split a main line further — it then rolls up from its milestones.</div>` : ''}
   <div class="tw"><table class="t"><thead><tr><th style="width:62px">WBS</th><th>Milestone</th><th style="width:140px">Start</th><th style="width:140px">Finish</th><th class="n" style="width:90px">Weight %</th><th class="n" style="width:140px">Claims linked</th><th style="width:${ed ? 150 : 10}px"></th></tr></thead><tbody>
   ${ph.map(x => { const xs = ms.filter(m => m.wbs.split('.')[0] === x.code);
-    /* Start / Finish / Weight on a phase row are ROLL-UPS of its milestones (earliest start, latest
-       finish, Σ weight) — shown so the parent line reads like a P6 summary bar, never typed: a
-       second typed figure here could disagree with the milestones that the 100 % check and SPI read. */
+    /* MAIN LINE. Two modes (2026-10-06b):
+       · it has NO milestones (or only its own "phase line" — a milestone flagged ph:true that the Hub created from this row):
+         Start / Finish / Weight are typed straight on the main line. They are stored as that one phase-line milestone
+         (WBS code.1, same name as the phase), so SPI, the 100 % check, claims, budget, phasing and the P6 mapping all keep
+         reading DB.ms exactly as before. This is the P6 workflow: fill the main activities here, import P6 at Planning and
+         map the detail under them.
+       · it has real milestones: the row is a ROLL-UP (earliest start, latest finish, Σ weight), read-only, so there is never
+         a second typed figure that could disagree with the milestones. "+ Milestone" on a phase-line row turns the phase
+         line into an ordinary milestone and the main line switches to roll-up. */
+    const pm = xs.length === 1 && xs[0].ph ? xs[0] : null, pedit = ed && (!xs.length || !!pm);
     const ps = xs.reduce((a, m) => m.s && (!a || m.s < a) ? m.s : a, ''), pe = xs.reduce((a, m) => m.e && (!a || m.e > a) ? m.e : a, '');
-    return `<tr class="phrow"><td class="mono">${x.code}</td><td>${ed ? `<input class="ti" id="blph_${x.code}" value="${esc(x.name)}" data-ph="${x.code}" onchange="blSetPh(this)" aria-label="Phase name">` : esc(x.name)}</td><td title="Earliest start of its milestones — edit the milestones, not this row" style="color:var(--ink-2)">${ps ? fmtD(ps) : '<span class="muted">—</span>'}</td><td title="Latest finish of its milestones — edit the milestones, not this row" style="color:var(--ink-2)">${pe ? fmtD(pe) : '<span class="muted">—</span>'}</td><td class="n">${pct(sum(xs, m => m.w))}</td><td class="n">${RM(sum(xs, msClaim))}</td><td>${ed ? `<button class="btn sm" onclick="blOp('addMs','${x.code}')">+ Milestone</button><button class="xbtn" title="Delete phase" onclick="blOp('delPh','${x.code}')">×</button>` : ''}</td></tr>` +
-    xs.map(m => `<tr><td class="mono">${m.wbs}</td>${cell(m, 'name', 'text')}${cell(m, 's', 'date')}${cell(m, 'e', 'date')}${cell(m, 'w', 'number', 'num')}<td class="n">${msClaim(m) ? RM(msClaim(m)) : '<span class="muted">—</span>'}</td><td>${ed ? `<button class="xbtn" title="Delete milestone" onclick="blOp('delMs',${m.id})">×</button>` : ''}</td></tr>`).join(''); }).join('')}
+    const pc = (k, type, lbl) => `<td class="ed"><input class="ti ${type === 'number' ? 'num' : ''} ${(k === 's' || k === 'e') && pm && !inW(pm) ? 'bad' : ''}" id="blph_${x.code}_${k}" type="${type}" value="${pm ? esc(pm[k]) : ''}" ${type === 'number' ? 'min="0" step="any" placeholder="0"' : ''} data-ph="${x.code}" data-k="${k}" onchange="blSetPhLine(this)" aria-label="${lbl} — ${esc(x.name)}"></td>`;
+    return `<tr class="phrow"><td class="mono">${x.code}</td><td>${ed ? `<input class="ti" id="blph_${x.code}" value="${esc(x.name)}" data-ph="${x.code}" onchange="blSetPh(this)" aria-label="Phase name">` : esc(x.name)}</td>`
+      + (pedit ? pc('s', 'date', 'Start') + pc('e', 'date', 'Finish') + pc('w', 'number', 'Weight %')
+        : `<td title="Earliest start of its milestones — edit the milestones, not this row" style="color:var(--ink-2)">${ps ? fmtD(ps) : '<span class="muted">—</span>'}</td><td title="Latest finish of its milestones — edit the milestones, not this row" style="color:var(--ink-2)">${pe ? fmtD(pe) : '<span class="muted">—</span>'}</td><td class="n">${pct(sum(xs, m => m.w))}</td>`)
+      + `<td class="n">${RM(sum(xs, msClaim))}</td><td>${ed ? `<button class="btn sm" onclick="blOp('addMs','${x.code}')">+ Milestone</button><button class="xbtn" title="Delete phase" onclick="blOp('delPh','${x.code}')">×</button>` : ''}</td></tr>` +
+    (pm ? [] : xs).map(m => `<tr><td class="mono">${m.wbs}</td>${cell(m, 'name', 'text')}${cell(m, 's', 'date')}${cell(m, 'e', 'date')}${cell(m, 'w', 'number', 'num')}<td class="n">${msClaim(m) ? RM(msClaim(m)) : '<span class="muted">—</span>'}</td><td>${ed ? `<button class="xbtn" title="Delete milestone" onclick="blOp('delMs',${m.id})">×</button>` : ''}</td></tr>`).join(''); }).join('')}
   </tbody><tfoot><tr><td></td><td>${ed ? `<button class="btn sm" onclick="blOp('addPh')">+ WBS phase</button>` : 'Total'}</td><td></td><td></td><td class="n"><span class="b ${Math.abs(S2.W - 100) < .05 ? 'good' : 'bad'}">${pct(S2.W)}</span></td><td class="n"><span class="b ${Math.abs(S2.claim - S2.V) < 1 ? 'good' : 'bad'}">${RM(S2.claim)}</span><div class="small muted">of ${RM(S2.V)}</div></td><td></td></tr></tfoot></table></div>`;
 }
 /* Tab 2 — budget per milestone, 5 elements */
@@ -1549,7 +1567,7 @@ function blTabPhase(p, ed) {
 function blTabReview(p, ed, ck) {
   return `<div class="grid g-32" style="align-items:start"><div>${ck.C.map(c => `<div class="chk"><span class="ic ${c.ok ? 'ok' : 'no'}">${c.ok ? '✓' : '✗'}</span><span>${esc(c.t)}</span><span class="d">${esc(c.d)}</span></div>`).join('')}
     ${ck.W.map(w => `<div class="warnline">${w}</div>`).join('')}</div>
-    <div class="card"><div class="hd"><h3>Submit baseline</h3></div><div class="bd">${ed ? (ck.ok ? `<div class="small muted" style="margin-bottom:10px">All gate checks pass. Submitting sends Rev ${p.budget.rev || 0} to <b>Project Control</b>; you can no longer edit until it is returned.</div><button class="btn pri" onclick="blAct('submit')">Submit for Project Control review</button>` : `<div class="note-box">${ck.C.filter(c => !c.ok).length} check(s) must pass before submitting. Fix them in tabs 1–3.</div><button class="btn pri" disabled style="margin-top:10px">Submit for Project Control review</button>`) : `<div class="small muted">Status: <b>${BL_LABEL[p.budget.status]}</b>. Only PM, PE or Project Control can submit, and only while the baseline is in draft or returned.</div>`}</div></div></div>`;
+    <div class="card"><div class="hd"><h3>Submit baseline</h3></div><div class="bd">${ed ? (ck.ok ? `<div class="small muted" style="margin-bottom:10px">All gate checks pass. Submitting confirms Project Control has reviewed it and sends Rev ${p.budget.rev || 0} to the <b>HOD</b> for endorsement; nobody can edit until it is returned.</div>${role() === 'Project Control' ? `<button class="btn pri" onclick="blAct('submit')">Review &amp; submit to HOD</button>` : `<div class="note-box">Only <b>Project Control</b> reviews and submits the baseline. You can keep drafting; ask Project Control to submit.</div>`}` : `<div class="note-box">${ck.C.filter(c => !c.ok).length} check(s) must pass before submitting. Fix them in tabs 1–3.</div><button class="btn pri" disabled style="margin-top:10px">Review &amp; submit to HOD</button>`) : `<div class="small muted">Status: <b>${blLbl(p.budget)}</b>. Project Control drafts, reviews and submits; PM / PE can help draft, and only while the baseline is in draft or returned.</div>`}</div></div></div>`;
 }
 
 /* ---------- edits ---------- */
@@ -1561,7 +1579,19 @@ function blSet(el) {
   else m[k] = el.value;
   blDirty(p); setTimeout(blRender, 0);
 }
-function blSetPh(el) { const p = pById(S.blPid); if (!blCanEdit(p)) return; const x = DB.wbs.find(w => w.pid === p.id && w.code === el.dataset.ph); x.name = el.value.trim() || x.name; blDirty(p); setTimeout(blRender, 0); }
+function blSetPh(el) { const p = pById(S.blPid); if (!blCanEdit(p)) return; const x = DB.wbs.find(w => w.pid === p.id && w.code === el.dataset.ph); x.name = el.value.trim() || x.name; DB.ms.filter(m => m.pid === p.id && m.ph && m.wbs.split('.')[0] === x.code).forEach(m => m.name = x.name); blDirty(p); setTimeout(blRender, 0); }
+/* Start / Finish / Weight typed on a MAIN line — stored as that line's single phase-line milestone (created on first entry). */
+function blSetPhLine(el) {
+  const p = pById(S.blPid); if (!blCanEdit(p)) return toast('Blocked: baseline is read-only');
+  const code = el.dataset.ph, k = el.dataset.k, x = DB.wbs.find(w => w.pid === p.id && w.code === code); if (!x) return;
+  const xs = DB.ms.filter(m => m.pid === p.id && m.wbs.split('.')[0] === code);
+  if (xs.length > 1 || (xs.length === 1 && !xs[0].ph)) return toast('Blocked: this main line has milestones — edit them, or delete them to type here');
+  let m = xs[0];
+  if (!m) { m = newMs(p.id, code + '.1', x.name, '', ''); m.ph = true; m.w = 0; DB.ms.push(m); }
+  if (k === 'w') m.w = Math.max(0, +el.value || 0); else m[k] = el.value;
+  if (k === 's' && el.value && !m.e) m.e = el.value;            /* a one-day line until Finish is typed — keeps the window check meaningful */
+  blDirty(p); setTimeout(blRender, 0);
+}
 function blSetCont(el) { const p = pById(S.blPid); if (!blCanEdit(p)) return; p.budget.contPct = Math.max(0, Math.min(30, +el.value || 0)); blDirty(p); setTimeout(blRender, 0); }
 function blDirty(p) { if (p.budget.status === 'Not Submitted') { p.budget.status = 'Draft'; hist(p.id, `Baseline Rev ${p.budget.rev || 0} — draft started`); } persist(); }
 function blOp(op, arg) {
@@ -1569,8 +1599,8 @@ function blOp(op, arg) {
   const ph = blPh(p.id);
   if (op === 'tpl') { const t = $('#blTpl').value; blLoadTemplate(p, t); blDirty(p); hist(p.id, `Baseline Rev ${p.budget.rev || 0} — WBS template "${t}" loaded (${WBS_TPL[t].length} phases)`); toast(`${t} template loaded — adjust names, dates, weights and claim values`); }
   if (op === 'addPh') { const code = String((ph.length ? Math.max(...ph.map(x => +x.code)) : 0) + 1); DB.wbs.push({ pid: p.id, code, name: 'New phase' }); blDirty(p); hist(p.id, `Baseline — WBS phase ${code} added`); }
-  if (op === 'delPh') { if (blMs(p.id).some(m => m.wbs.split('.')[0] === arg)) return toast('Blocked: delete the milestones under this phase first'); DB.wbs = DB.wbs.filter(w => !(w.pid === p.id && w.code === arg)); blDirty(p); hist(p.id, `Baseline — WBS phase ${arg} deleted`); }
-  if (op === 'addMs') { const xs = blMs(p.id).filter(m => m.wbs.split('.')[0] === arg); const n = xs.length ? Math.max(...xs.map(m => +m.wbs.split('.')[1])) + 1 : 1; const last = xs[xs.length - 1]; DB.ms.push(newMs(p.id, `${arg}.${n}`, 'New milestone', last ? last.e : p.start, last ? last.e : p.start)); blDirty(p); hist(p.id, `Baseline — milestone ${arg}.${n} added`); }
+  if (op === 'delPh') { const under = blMs(p.id).filter(m => m.wbs.split('.')[0] === arg), only = under.length === 1 && under[0].ph ? under[0] : null; if (under.length && !only) return toast('Blocked: delete the milestones under this phase first'); if (only && (only.prog > 0 || DB.claims.some(c => c.ms === only.id))) return toast('Blocked: this line already has progress or a linked claim'); if (only) DB.ms = DB.ms.filter(m => m.id !== only.id); DB.wbs = DB.wbs.filter(w => !(w.pid === p.id && w.code === arg)); blDirty(p); hist(p.id, `Baseline — WBS phase ${arg} deleted`); }
+  if (op === 'addMs') { const xs = blMs(p.id).filter(m => m.wbs.split('.')[0] === arg); xs.forEach(m => { if (m.ph) m.ph = false; }); const n = xs.length ? Math.max(...xs.map(m => +m.wbs.split('.')[1])) + 1 : 1; const last = xs[xs.length - 1]; DB.ms.push(newMs(p.id, `${arg}.${n}`, 'New milestone', last ? last.e : p.start, last ? last.e : p.start)); blDirty(p); hist(p.id, `Baseline — milestone ${arg}.${n} added`); }
   if (op === 'delMs') { const m = DB.ms.find(x => x.id === arg); if (m.prog > 0) return toast('Blocked: milestone already has progress recorded'); if (DB.claims.some(c => c.ms === m.id)) return toast('Blocked: a claim is triggered by this milestone — re-link or delete the claim first'); DB.ms = DB.ms.filter(x => x.id !== arg); blDirty(p); hist(p.id, `Baseline — milestone ${m.wbs} ${m.name} deleted`); }
   persist(); blRender();
 }
@@ -1578,12 +1608,12 @@ function blAct(a) {
   const p = pById(S.blPid), b = p.budget, r = role(), note = (($('#blNote') || {}).value || '').trim(), rev = b.rev || 0, S2 = blSummary(p);
   const block = m => toast('Blocked: ' + m);
   if (a === 'save') { if (!blCanEdit(p)) return block('read-only'); blDirty(p); hist(p.id, `Baseline Rev ${rev} — draft saved (${blMs(p.id).length} milestones, ${RM(S2.L)})`); toast('Draft saved'); }
-  else if (a === 'submit') { if (!blCanEdit(p)) return block('read-only'); const ck = blChecks(p); if (!ck.ok) return block(ck.C.filter(c => !c.ok).length + ' gate check(s) failing'); b.lumpsum = S2.L; b.contingency = S2.C; b.status = 'Submitted'; b.submittedBy = r; b.note = null; hist(p.id, `Baseline Rev ${rev} → Submitted for Project Control review (${RM(S2.L)} + ${S2.cp}% contingency)`); toast(p.code + ' baseline submitted to Project Control'); }
-  else if (a === 'pc') { if (r !== 'Project Control' || b.status !== 'Submitted') return block('only Project Control reviews a submitted baseline'); b.status = 'PC Reviewed'; hist(p.id, `Baseline Rev ${rev} → PC Reviewed` + (note ? ': ' + note : '')); toast('Marked PC reviewed — routed to PM / HOD'); }
-  else if (a === 'endorse') { if (!['Project Manager', 'HOD'].includes(r) || b.status !== 'PC Reviewed') return block('only PM or HOD endorse after PC review'); if (b.submittedBy === r) return block('you cannot endorse your own submission'); b.status = 'Endorsed'; hist(p.id, `Baseline Rev ${rev} → Endorsed by ${r}` + (note ? ': ' + note : '')); toast('Endorsed — routed to CPO'); }
+  else if (a === 'submit') { if (!blCanEdit(p)) return block('read-only'); if (r !== 'Project Control') return block('only Project Control reviews and submits the baseline'); const ck = blChecks(p); if (!ck.ok) return block(ck.C.filter(c => !c.ok).length + ' gate check(s) failing'); b.lumpsum = S2.L; b.contingency = S2.C; b.status = 'Submitted'; b.pcDone = true; b.submittedBy = r; b.note = null; hist(p.id, `Baseline Rev ${rev} → Submitted — reviewed by Project Control, sent to HOD for endorsement (${RM(S2.L)} + ${S2.cp}% contingency)`); toast(p.code + ' baseline reviewed and submitted to HOD'); }
+  else if (a === 'pc') { if (r !== 'Project Control' || !blLegacyPC(b)) return block('only Project Control reviews a baseline submitted under the old flow'); b.pcDone = true; hist(p.id, `Baseline Rev ${rev} → PC Reviewed` + (note ? ': ' + note : '')); toast('Marked PC reviewed — routed to HOD'); }
+  else if (a === 'endorse') { if (r !== 'HOD' || !blHod(b)) return block('only the HOD endorses a baseline that Project Control has submitted'); b.status = 'Endorsed'; hist(p.id, `Baseline Rev ${rev} → Endorsed by ${r}` + (note ? ': ' + note : '')); toast('Endorsed — routed to CPO'); }
   else if (a === 'approve') { if (r !== 'CPO' || b.status !== 'Endorsed') return block('only CPO approves an endorsed baseline'); b.lumpsum = S2.L; b.contingency = S2.C; b.status = 'Baseline Locked'; b.locked = { lumpsum: S2.L, contingency: S2.C, rev }; b.revs = [...(b.revs || []), { rev, date: CFG.TODAY, by: actor(), lumpsum: S2.L, contingency: S2.C, ms: blMs(p.id).map(m => ({ wbs: m.wbs, name: m.name, w: m.w, value: m.value, total: msTotal(m) })), claims: blCl(p.id).map(c => ({ no: c.no, value: c.value, plan: c.plan })) }]; if (p.phase === 'Budget & Baseline' || p.phase === 'Project Baseline') p.phase = 'Execution'; hist(p.id, `Baseline Rev ${rev} → Baseline Locked (CPO Approved)` + (note ? ': ' + note : '')); toast(`${p.code} baseline Rev ${rev} locked`); }
-  else if (a === 'return') { if (!note) return block('write the reason for returning'); const ok = (r === 'Project Control' && b.status === 'Submitted') || (['Project Manager', 'HOD'].includes(r) && b.status === 'PC Reviewed' && b.submittedBy !== r) || (r === 'CPO' && b.status === 'Endorsed'); if (!ok) return block('not your step'); b.status = 'Returned'; b.note = note; hist(p.id, `Baseline Rev ${rev} → Returned by ${r}: ${note}`); toast('Returned to project team'); }
-  else if (a === 'rebase') { if (!['Project Manager', 'Project Control'].includes(r) || b.status !== 'Baseline Locked') return block('only PM or Project Control can request a re-baseline'); if (!note) return block('write the reason for the re-baseline'); b.rev = rev + 1; b.status = 'Draft'; hist(p.id, `Re-baseline requested — Rev ${rev + 1} opened as draft: ${note}`); toast(`Rev ${rev + 1} opened — Rev ${rev} stays in force until locked`); S.blTab = 'wbs'; }
+  else if (a === 'return') { if (!note) return block('write the reason for returning'); const ok = (r === 'Project Control' && blLegacyPC(b)) || (r === 'HOD' && blHod(b)) || (r === 'CPO' && b.status === 'Endorsed'); if (!ok) return block('not your step'); b.status = 'Returned'; b.pcDone = false; b.note = note; hist(p.id, `Baseline Rev ${rev} → Returned by ${r}: ${note}`); toast('Returned to project team'); }
+  else if (a === 'rebase') { if (!['Project Manager', 'Project Control'].includes(r) || b.status !== 'Baseline Locked') return block('only PM or Project Control can request a re-baseline'); if (!note) return block('write the reason for the re-baseline'); b.rev = rev + 1; b.status = 'Draft'; b.pcDone = false; hist(p.id, `Re-baseline requested — Rev ${rev + 1} opened as draft: ${note}`); toast(`Rev ${rev + 1} opened — Rev ${rev} stays in force until locked`); S.blTab = 'wbs'; }
   persist(); refreshProjSel(); blRender();
 }
 </script>
@@ -3534,7 +3564,7 @@ ROUTES.cost = (id, tab) => {
     body = `${m.approved ? '' : '<div class="note-box" style="margin-bottom:12px">Approved budget is not available until the Project Baseline is locked (Gate 2) — utilisation, balance and CPI are withheld. Costs are still recorded.</div>'}
       <div class="grid g3">${card('Budget utilisation', gauge(util || 0, m.approved ? Math.min(100, (m.spent + m.committed) / m.approved * 100) : null, { label: 'of approved budget · marker = incl. committed', cls: util >= CFG.costWarnPct ? 'bad' : util >= 75 ? 'warn' : '' }) + `<div class="small muted" style="text-align:center">${RMc(m.spent)} spent · ${RMc(m.committed)} committed · ${m.approved ? RMc(m.approved) + ' approved' : 'no approved budget'}</div>`, { src: 'spent ÷ approved budget (locked baseline + contingency) — not award value' })}
         ${card('Overall cost distribution', `<div class="dist">${parts.map(([n, v, col]) => `<i style="width:${v / tot * 100}%;background:${col}" data-tip="<b>${n}</b>${RM(v)}"></i>`).join('')}</div><table class="t" style="margin-top:10px"><tbody>${parts.map(([n, v, col]) => `<tr><td><i style="display:inline-block;width:10px;height:10px;border-radius:3px;background:${col};margin-right:6px"></i>${n}</td><td class="n">${RM(v)}</td><td class="n">${pct(v / tot * 100, 1)}</td></tr>`).join('')}<tr><td><b>Total spent</b></td><td class="n"><b>${RM(m.spent)}</b></td><td></td></tr></tbody></table>`, { src: 'ERP approved + HR payroll + MISC approved' })}
-        ${card('ERP spend by category', hbars(erpBy), { src: 'ERP extract · status Approved' })}</div>
+        ${card('ERP spend by category', hbars(erpBy, v => v < 1000 ? RM(v) : RMc(v)), { src: 'ERP extract · status Approved' })}</div>
       <div class="grid g2 mt">${card('Manpower spend by position', hbars(pos, RMc, 'var(--c4)'), { src: 'HR manpower list · grand total' })}
         ${card('Planned vs actual spend per milestone', legend([{ n: 'Planned (milestone budget)', c: 'var(--c1)' }, { n: 'Actual (tagged, counted)', c: 'var(--brand-2)' }]) + combo({ labels: ms.map(x => x.wbs), bars: [{ n: 'Planned', c: 'var(--c1)', v: ms.map(x => msPlanned(x, p)) }, { n: 'Actual', c: 'var(--brand-2)', v: ms.map(msActual) }], fmtL: fmtM, h: 210, W: 480 }) + (m.unlinked ? `<div class="warnline">${m.unlinked} cost line(s) not tagged to a milestone — <a href="#/cost/${p.id}/erp" onclick="S.cuF.untag=true">tag them</a></div>` : ''), { src: 'baseline milestone budget · cost lines tagged to milestone' })}</div>
       <div class="mt">${card('Cumulative spend curve — baseline vs actual', legend([{ n: 'Planned (baseline phasing)', c: 'var(--c1)' }, { n: 'Actual', c: 'var(--brand-2)' }, { n: 'Cumulative planned', c: 'var(--c1)', line: 1 }, { n: 'Cumulative actual', c: 'var(--c2)', line: 1 }]) + combo({ labels: ks.map(ymLabel), bars: [{ n: 'Planned', c: 'var(--c1)', v: pM }, { n: 'Actual', c: 'var(--brand-2)', v: aM }], lines: [{ n: 'Cum. planned', c: 'var(--c1)', v: cP, dash: 1 }, { n: 'Cum. actual', c: 'var(--c2)', v: cA }], rightLines: true, fmtL: fmtM, h: 240, todayIdx: ti < 0 ? null : ti }), { src: 'baseline monthly phasing (Gate 2) · counted cost by month' })}</div>
@@ -6247,8 +6277,8 @@ const __seedOrd = seedExec; seedExec = function () { __seedOrd(); seedOrd(); };
 .gate .g.hot{border-color:var(--bad);background:var(--bad-bg)}.gate .g.hot b{color:var(--bad-ink)}
 .rk td.n,.rk th.n{text-align:right;font-variant-numeric:tabular-nums}
 .rk tr.hi td{background:var(--bad-bg)}
-.hbar{display:flex;height:9px;border-radius:5px;overflow:hidden;background:var(--line-2)}
-.hbar i{display:block;height:100%}
+.hbarS{display:flex;height:9px;border-radius:5px;overflow:hidden;background:var(--line-2)}   /* was .hbar — collided with k_exec.js hbars() and crushed every bar-list on the app */
+.hbarS i{display:block;height:100%}
 /* ---- printed report: the dashboard itself, on white A4 ---- */
 #printRoot{display:none}
 @media print{
@@ -6449,7 +6479,7 @@ function ceoProjects() {
   const cls = [...new Set(M.map(x => x.p.client))].map(c => ({ c, v: sum(M.filter(x => x.p.client === c), x => x.m.contractValue), n: M.filter(x => x.p.client === c).length })).sort((a, b) => b.v - a.v);
   const tv = sum(cls, x => x.v) || 1;
   const conc = card('Client concentration', `<table class="t"><thead><tr><th>Client</th><th class="n">Projects</th><th class="n fin">Value</th><th>Share</th></tr></thead><tbody>
-      ${cls.map(x => `<tr><td>${esc(x.c)}</td><td class="n">${x.n}</td><td class="n fin">${RMc(x.v)}</td><td style="width:38%"><div class="hbar"><i style="width:${x.v / tv * 100}%;background:${x.v / tv > 0.5 ? 'var(--bad)' : 'var(--brand)'}"></i></div><span class="small muted">${pct(x.v / tv * 100, 0)}</span></td></tr>`).join('')}
+      ${cls.map(x => `<tr><td>${esc(x.c)}</td><td class="n">${x.n}</td><td class="n fin">${RMc(x.v)}</td><td style="width:38%"><div class="hbarS"><i style="width:${x.v / tv * 100}%;background:${x.v / tv > 0.5 ? 'var(--bad)' : 'var(--brand)'}"></i></div><span class="small muted">${pct(x.v / tv * 100, 0)}</span></td></tr>`).join('')}
     </tbody></table>${cls[0] && cls[0].v / tv > 0.5 ? `<div class="note-box mt"><b>Concentration risk:</b> ${esc(cls[0].c)} carries ${pct(cls[0].v / tv * 100, 0)} of project value.</div>` : ''}`,
     { fin: 1, np: true, src: 'project register · contract value' });
   return `<div class="mt">${gateCard}</div><div class="mt">${riskCard}</div>
@@ -6500,7 +6530,7 @@ function ceoContracts() {
   const cls = [...new Set(C.map(c => c.client))].map(cl => ({ cl, v: sum(C.filter(c => c.client === cl), ctPoVal), n: C.filter(c => c.client === cl).length })).sort((a, b) => b.v - a.v);
   const tv = sum(cls, x => x.v) || 1;
   const conc = card('Client concentration — contracts', `<table class="t"><thead><tr><th>Client</th><th class="n">Contracts</th><th class="n fin">PO received</th><th>Share</th></tr></thead><tbody>
-      ${cls.map(x => `<tr><td>${esc(x.cl)}</td><td class="n">${x.n}</td><td class="n fin">${RMc(x.v)}</td><td style="width:34%"><div class="hbar"><i style="width:${x.v / tv * 100}%;background:${x.v / tv > 0.5 ? 'var(--bad)' : 'var(--brand)'}"></i></div><span class="small muted">${pct(x.v / tv * 100, 0)}</span></td></tr>`).join('')}
+      ${cls.map(x => `<tr><td>${esc(x.cl)}</td><td class="n">${x.n}</td><td class="n fin">${RMc(x.v)}</td><td style="width:34%"><div class="hbarS"><i style="width:${x.v / tv * 100}%;background:${x.v / tv > 0.5 ? 'var(--bad)' : 'var(--brand)'}"></i></div><span class="small muted">${pct(x.v / tv * 100, 0)}</span></td></tr>`).join('')}
     </tbody></table>${cls[0] && cls[0].v / tv > 0.5 ? `<div class="note-box mt"><b>Concentration:</b> ${esc(cls[0].cl)} accounts for ${pct(cls[0].v / tv * 100, 0)} of PO value received.</div>` : ''}`,
     { fin: 1, np: true, src: 'order tracking by client' });
   return `<div class="mt">${score}</div><div class="grid g-32 mt">${trend}${watch}</div><div class="grid g2 mt">${cashC}${conc}</div>`;
@@ -7541,12 +7571,6 @@ rulesView = function () {
 .rdy .r.wa{border-color:var(--warn)}
 .rdy .r .w2{font-size:10.5px;color:var(--ink-2);margin-top:3px}
 .pdG{display:grid;gap:14px}
-.spB{display:grid;gap:7px}
-.spB .r{display:grid;grid-template-columns:minmax(90px,170px) minmax(0,1fr) 112px;gap:10px;align-items:center;font-size:12px}
-.spB .n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.spB .tr{height:12px;background:var(--line-2);border-radius:4px;overflow:hidden}
-.spB .tr i{display:block;height:100%;border-radius:4px}
-.spB .vv{font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--ink-2);text-align:right}
 @media(min-width:980px){.pdG.g2{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.pdG.g3{grid-template-columns:repeat(3,minmax(0,1fr))}.pdG.g21{grid-template-columns:minmax(0,2fr) minmax(0,1fr)}}
 .pdT td,.pdT th{font-size:12px}
 .pdT .lab{color:var(--ink-2)}
@@ -7730,11 +7754,6 @@ function pdCost(p, R) {
     { fin: 1, src: '<code>computeMetrics()</code> — the single cost path: ERP Approved + Manpower + MISC' });
 }
 /* ---------- spend by month vs plan, and by category — INTERNAL view only (cost never leaves in the external view) ---------- */
-/* own bar-list markup: k_exec.js's .hbar class is redefined (flex, 9px) by y_dash2.js, so reusing hbars() here would collapse the rows */
-function spBars(items) {
-  const mx = Math.max(1, ...items.map(i => i.v)), tot = sum(items, i => i.v) || 1;
-  return `<div class="spB">${items.map(i => `<div class="r"><span class="n" title="${esc(i.n)}">${esc(i.n)}</span><div class="tr"><i style="width:${i.v / mx * 100}%;background:${i.c}" data-tip="<b>${esc(i.n)}</b>${esc(RM(i.v))}"></i></div><span class="vv">${RMc(i.v)} · ${pct(i.v / tot * 100, 0)}</span></div>`).join('')}</div>`;
-}
 function pdSpend(p, R) {
   const rows = spendRows(p), plan = typeof monthlyPlan === 'function' ? monthlyPlan(p) : {}, pk = Object.keys(plan).filter(k => SP_MK.test(k)).sort(), hasPlan = pk.length > 0;
   if (!rows.length && !hasPlan) return `<div class="pdG g2">${card('Spend by month vs plan', '<div class="empty">No approved cost booked yet.</div>', { fin: 1 })}${card('Spending by category', '<div class="empty">No approved cost booked yet.</div>', { fin: 1, np: true })}</div>`;
@@ -7754,7 +7773,7 @@ function pdSpend(p, R) {
   const all = Object.keys(cats).filter(k => cats[k] > 0).sort((x, y) => cats[y] - cats[x]).map(k => ({ n: k, v: cats[k], c: k === 'Manpower' ? 'var(--c3)' : k === 'MISC' ? 'var(--c4)' : 'var(--c1)' }));
   /* a long ERP category list (free-text categories from the ERP export) is capped: top 8 shown, the tail rolled into one bar so the card stays readable and still adds up */
   const items = all.length > 9 ? all.slice(0, 8).concat([{ n: `Other (${all.length - 8} categories)`, v: sum(all.slice(8), i => i.v), c: 'var(--c6)' }]) : all;
-  const catCard = card('Spending by category', `<div class="small muted" style="margin-bottom:8px">Total approved <b>${RM(spent)}</b> · ERP categories in blue, manpower green, MISC amber</div>` + spBars(items), { fin: 1, src: 'ERP line category · Manpower · MISC — approved cost only; ERP lines with no category fall under Others' });
+  const catCard = card('Spending by category', `<div class="small muted" style="margin-bottom:8px">Total approved <b>${RM(spent)}</b> · ERP categories in blue, manpower green, MISC amber</div>` + hbars(items, RMc), { fin: 1, src: 'ERP line category · Manpower · MISC — approved cost only; ERP lines with no category fall under Others' });
   return `<div class="pdG g2">${chart}${catCard}</div>`;
 }
 function pdComm(p, R) {
