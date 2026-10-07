@@ -436,7 +436,7 @@ const CFG = {
      overdue alerts, update cadence, the S-curve as-of point, document ageing,
      the LAP week and every watch list — so it must be the real date, in Labuan
      time, not the machine's UTC date and not a frozen prototype constant. */
-  BUILD: '2026-10-06e',      /* shown in Setup and on the as-of badge — check this after a republish */
+  BUILD: '2026-10-07a',      /* shown in Setup and on the as-of badge — check this after a republish */
   TODAY: (() => {
     try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur' }).format(new Date()); }
     catch (e) { return new Date(Date.now() + 288e5).toISOString().slice(0, 10); }   /* UTC+8, no DST in Malaysia */
@@ -3682,11 +3682,17 @@ ROUTES.cost = (id, tab) => {
    a record inside the system (MOM, recovery plan, risk, issue, NCR,
    incident) or an outside-the-system reference (client letter, email).
    ================================================================ */
-const ACT_SRC = ['General project action', 'Weekly meeting', 'Recovery plan', 'Risk', 'Issue', 'NCR', 'Incident', 'Client instruction', 'Outside system'];
+const ACT_SRC = ['General project action', 'Project task', 'Weekly meeting', 'Recovery plan', 'Risk', 'Issue', 'NCR', 'Incident', 'MDRL', 'Client instruction', 'Outside system'];
+/* applyLists() (e_boot, last) replaces ACT_SRC with the list stored in the database, so a source added in code never reaches a live database on its own.
+   This puts any source the code needs back into the stored list, in a sensible place, without touching the user's own order or custom values. */
+function actSrcEnsure() {
+  const put = (v, after, before) => { if (ACT_SRC.includes(v)) return; let i = after && ACT_SRC.includes(after) ? ACT_SRC.indexOf(after) + 1 : before && ACT_SRC.includes(before) ? ACT_SRC.indexOf(before) : ACT_SRC.length; ACT_SRC.splice(i, 0, v); };
+  put('Project task', 'General project action'); put('MDRL', null, 'Client instruction'); put('Post mortem'); put('Punchlist');
+}
 const ACT_PRI = ['High', 'Medium', 'Low'];
 const ACT_ST = ['Open', 'In Progress', 'Closed'];
 const ACT_UPD = ['Project Manager', 'Project Control'];   // tracker keepers (besides the owner)
-LISTS.push({ k: 'actSrc', g: 'Execute · Action Tracker', t: 'Action source types', arr: ACT_SRC, lock: ['General project action', 'Weekly meeting', 'Recovery plan', 'Risk', 'Issue', 'NCR', 'Incident', 'Outside system'], where: 'Action Tracker "Source" · link to the originating record', use: v => DB.actions.filter(a => a.src && a.src.type === v).length, ren: (o, n) => DB.actions.forEach(a => a.src && a.src.type === o && (a.src.type = n)) });
+LISTS.push({ k: 'actSrc', g: 'Execute · Action Tracker', t: 'Action source types', arr: ACT_SRC, lock: ['General project action', 'Project task', 'MDRL', 'Weekly meeting', 'Recovery plan', 'Risk', 'Issue', 'NCR', 'Incident', 'Outside system'], where: 'Action Tracker "Source" · link to the originating record', use: v => DB.actions.filter(a => a.src && a.src.type === v).length, ren: (o, n) => DB.actions.forEach(a => a.src && a.src.type === o && (a.src.type = n)) });
 const actsOf = pid => DB.actions.filter(a => a.pid === pid);
 const actLate = a => a.st !== 'Closed' && a.due < CFG.TODAY;
 const canTouch = a => true;   // all sections & departments may update / close (closing needs evidence)
@@ -3756,7 +3762,9 @@ function srcRecords(pid, type) {
     'Risk': () => DB.risk2.filter(r => r.pid === pid).map(r => [r.no, `${r.no} · ${r.t}`, `#/risks/${pid}`]).concat(DB.risks.filter(r => r.pid === pid).map(r => [r.id, `${r.id} · ${r.t}`, '#/issues'])),
     'Issue': () => DB.issues.filter(i => i.pid === pid).map(i => [i.id, `${i.id} · ${i.t}`, '#/issues']),
     'NCR': () => DB.ncr.filter(n => n.pid === pid).map(n => [n.id, `${n.id} · ${n.t}`, '#/qaqc']),
-    'Incident': () => DB.inc.filter(i => i.pid === pid).map(i => [i.id, `${i.id} · ${i.desc}`, '#/hse']) };
+    'Incident': () => DB.inc.filter(i => i.pid === pid).map(i => [i.id, `${i.id} · ${i.desc}`, '#/hse']),
+    'Project task': () => DB.act.filter(a => a.pid === pid && a.lvl >= 4).sort((a, b) => String(a.code).localeCompare(String(b.code))).map(a => [a.code, `${a.code} · ${a.name}`, `#/project/${pid}/plan/schedule`]),
+    'MDRL': () => DB.mdrl.filter(d => d.pid === pid).sort((a, b) => (a.ord ?? 0) - (b.ord ?? 0)).map(d => [d.no, `${d.no} · ${d.title}`, `#/project/${pid}/execute/docs`]) };
   return R[type] ? R[type]() : null;
 }
 const srcCell = a => a.src ? `<span class="small">${esc(a.src.type)}</span>${a.src.ref ? `<br>${a.src.href ? `<a class="mono small" href="${a.src.href}">${esc(a.src.ref)}</a>` : `<span class="mono small">${esc(a.src.ref)}</span>`}` : ''}` : '';
@@ -3827,11 +3835,12 @@ function atFilters(board) {
     <select class="ti" style="width:auto" onchange="atFSet('src',this.value)"><option value="">All sources</option>${ACT_SRC.map(x => `<option ${F.src === x ? 'selected' : ''}>${x}</option>`).join('')}</select>
     <label class="small" style="display:flex;gap:4px;align-items:center"><input type="checkbox" ${F.mine ? 'checked' : ''} onchange="atFSet('mine',this.checked)"> mine only (${esc(role())}${meUid() ? ' · me' : ''})</label></div>`;
 }
+const srcNm = t => t === 'MDRL' ? 'MDRL document' : t === 'Project task' ? 'project task (schedule activity)' : t.toLowerCase();
 function anForm(pid) {
   const n = S.an, recs = srcRecords(pid, n.type), P = anParties(), need = ACT_NEEDREF.includes(n.type);
   return `<div class="form"><label class="s4">Action <i>*</i><input value="${esc(n.t || '')}" onchange="anSet('t',this.value)" placeholder="What must be done"></label><label class="s2">Priority <select onchange="anSet('pri',this.value)">${ACT_PRI.map(x => `<option ${n.pri === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
     <label class="s2">Source <select onchange="anSet('type',this.value,1)">${ACT_SRC.map(x => `<option ${n.type === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
-    ${n.type === 'General project action' ? '<label class="s4">Linked record<span class="hint">General project action — no link needed. Pick another source above only if it comes from a meeting, issue, risk, NCR…</span></label>' : `<label class="s4">${recs ? `Linked ${n.type.toLowerCase()} <span class="hint" style="display:inline">(optional)</span><select onchange="anSet('ref',this.value)"><option value="">— none —</option>${recs.map(([v, l]) => `<option value="${esc(v)}" ${n.ref === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>` : `Outside reference ${need ? '<i>*</i>' : ''}<input value="${esc(n.ref || '')}" onchange="anSet('ref',this.value)" placeholder="e.g. PCMSB letter LTR-0412 · email 18 Sep (J. Tan) · verbal at site walk"><span class="hint">Task outside the system — the reference keeps it traceable.</span>`}</label>`}
+    ${n.type === 'General project action' ? '<label class="s4">Linked record<span class="hint">General project action — no link needed. Pick another source above only if it comes from a meeting, issue, risk, NCR…</span></label>' : `<label class="s4">${recs ? `Linked ${srcNm(n.type)} <span class="hint" style="display:inline">(optional)</span><select onchange="anSet('ref',this.value)"><option value="">— none —</option>${recs.map(([v, l]) => `<option value="${esc(v)}" ${n.ref === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>` : `Outside reference ${need ? '<i>*</i>' : ''}<input value="${esc(n.ref || '')}" onchange="anSet('ref',this.value)" placeholder="e.g. PCMSB letter LTR-0412 · email 18 Sep (J. Tan) · verbal at site walk"><span class="hint">Task outside the system — the reference keeps it traceable.</span>`}</label>`}
     <label class="s2">Due <i>*</i><input type="date" value="${n.due || ''}" onchange="anSet('due',this.value)"></label>
     <div class="fpty">Action party <i style="color:var(--bad-ink);font-style:normal">*</i>${ptWidget('an', P, true)}</div>
     <label class="s4">Description <input value="${esc(n.desc || '')}" onchange="anSet('desc',this.value)" placeholder="optional detail / acceptance"></label><label class="s2">&nbsp;<span style="display:flex;gap:6px"><button class="btn pri" onclick="anSave(${pid})">Raise action</button><button class="btn" onclick="anToggle(false)">Cancel</button></span></label></div>`;
@@ -7112,7 +7121,8 @@ const pwHash = s => { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h <
 const pwScore = s => { let n = 0; if (s.length >= 8) n++; if (s.length >= 12) n++; if (/[A-Z]/.test(s) && /[a-z]/.test(s)) n++; if (/\d/.test(s)) n++; if (/[^A-Za-z0-9]/.test(s)) n++; return Math.min(4, n); };
 const PW_LBL = ['Too short', 'Weak', 'Fair', 'Good', 'Strong'];
 const uById = id => DB.users.find(u => u.id === id);
-const meId = () => { try { return localStorage.getItem('ph2-me') || ''; } catch (e) { return ''; } };
+/* a function DECLARATION on purpose: the server session (am_session.js) replaces it with the signed-in account's id — a const could not be wrapped */
+function meId() { try { return localStorage.getItem('ph2-me') || ''; } catch (e) { return ''; } }
 const setMe = id => { try { localStorage.setItem('ph2-me', id); } catch (e) { } };
 function me() { const u = uById(meId()); return u && u.st === 'Active' ? u : DB.users.find(x => x.role === 'CPO' && x.st === 'Active') || DB.users[0]; }
 const initials = n => (n || '?').split(/\s+/).map(x => x[0]).join('').slice(0, 2).toUpperCase();
@@ -9179,9 +9189,10 @@ const FIN_FIELDS = ['budget', 'approved', 'spent', 'pending', 'committed', 'erp'
   const ME = window.__HUB.me;
 
   /* Who I am is settled by the server, not chosen here.
-     meId and setMe are declared const in the account module, so they are left
-     alone — everything that matters goes through me(), and the one caller that
-     used setMe was the switcher, which is replaced below. */
+     meId is a function declaration so it can be replaced here; setMe stays
+     const — its only caller was the switcher, which is replaced below. */
+  /* meId() is what the rest of the app compares a tagged user against (My Actions, "mine only", action parties). It must be the signed-in account — not the browser's localStorage. */
+  meId = function () { return ME.id; };
   me = function () { return uById(ME.id) || { id: ME.id, name: ME.name, role: ME.role, st: 'Active', title: ME.role }; };
   acSwitch = function () { toast('To work as someone else, sign out and sign in as them'); };
 
@@ -10660,6 +10671,7 @@ seed();
 seedExec();
 restore();
 applyLists();
+if (typeof actSrcEnsure === 'function') actSrcEnsure();   /* sources added in code must survive a stored list */
 DB.mdrl.forEach(syncDoc);
 $('#asof').textContent = fmtD(CFG.TODAY);
 /* The badge tells the truth about what is loaded, rather than being hard-coded.
