@@ -436,7 +436,7 @@ const CFG = {
      overdue alerts, update cadence, the S-curve as-of point, document ageing,
      the LAP week and every watch list — so it must be the real date, in Labuan
      time, not the machine's UTC date and not a frozen prototype constant. */
-  BUILD: '2026-10-07b',      /* shown in Setup and on the as-of badge — check this after a republish */
+  BUILD: '2026-10-07c',      /* shown in Setup and on the as-of badge — check this after a republish */
   TODAY: (() => {
     try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur' }).format(new Date()); }
     catch (e) { return new Date(Date.now() + 288e5).toISOString().slice(0, 10); }   /* UTC+8, no DST in Malaysia */
@@ -2552,7 +2552,7 @@ ROUTES.risks = (id) => {
         <td class="n" style="white-space:nowrap">${mine ? `<select class="ti" style="width:48px" id="rk_${r.id}_L" onchange="rkSet(${r.id},'L',this.value)" aria-label="Likelihood">${[1, 2, 3, 4, 5].map(v => `<option ${v == r.L ? 'selected' : ''}>${v}</option>`).join('')}</select>×<select class="ti" style="width:48px" id="rk_${r.id}_I" onchange="rkSet(${r.id},'I',this.value)" aria-label="Impact">${[1, 2, 3, 4, 5].map(v => `<option ${v == r.I ? 'selected' : ''}>${v}</option>`).join('')}</select><br>` : ''}<span class="b ${rBand(s)[0]}">${s} ${rBand(s)[1]}</span></td>
         <td><ul class="acts">${(r.actions || []).map((a, i) => `<li><span>${a.st === 'Done' ? '✓' : '▸'}</span><span>${esc(a.t)} <span class="muted">· ${esc(a.owner || '?')} · ${fmtD(a.due)}</span></span></li>`).join('') || '<li class="muted">No actions</li>'}</ul>${mine ? `<div style="display:grid;grid-template-columns:minmax(0,1fr) 118px;gap:4px;margin-top:4px"><input class="ti" id="rka_${r.id}_t" placeholder="New action…" aria-label="New action"><input class="ti" type="date" id="rka_${r.id}_d" value="${addDays(CFG.TODAY, 30)}" aria-label="Due"><select class="ti" id="rka_${r.id}_o" aria-label="Action owner">${ROLES.slice(0, 8).map(x => `<option ${x === r.owner ? 'selected' : ''}>${x}</option>`).join('')}</select><button class="btn sm" onclick="rkAct(${r.id})">+ Add action</button></div>` : ''}</td>
         <td class="n" style="white-space:nowrap">${mine ? `<select class="ti" style="width:48px" id="rk_${r.id}_rL" onchange="rkSet(${r.id},'rL',this.value)" aria-label="Residual likelihood">${[1, 2, 3, 4, 5].map(v => `<option ${v == r.rL ? 'selected' : ''}>${v}</option>`).join('')}</select>×<select class="ti" style="width:48px" id="rk_${r.id}_rI" onchange="rkSet(${r.id},'rI',this.value)" aria-label="Residual impact">${[1, 2, 3, 4, 5].map(v => `<option ${v == r.rI ? 'selected' : ''}>${v}</option>`).join('')}</select><br>` : ''}<span class="b ${rBand(rs)[0]}">${rs}</span></td>
-        <td class="small">${mine ? `<select class="ti" id="rk_${r.id}_owner" onchange="rkSet(${r.id},'owner',this.value)"><option value="">—</option>${ROLES.slice(0, 8).map(x => `<option ${x === r.owner ? 'selected' : ''}>${x}</option>`).join('')}</select>` : esc(r.owner || '—')}</td><td><span class="b ${r.st === 'Approved' ? 'good' : r.st === 'Closed' ? 'mute' : 'info'}">${r.st}</span></td></tr>`; }).join('') || '<tr><td colspan="9" class="empty">No risks registered yet.</td></tr>'}
+        <td class="small">${mine ? `<select class="ti" id="rk_${r.id}_owner" onchange="rkSet(${r.id},'owner',this.value)"><option value="">—</option>${ROLES.slice(0, 8).map(x => `<option ${x === r.owner ? 'selected' : ''}>${x}</option>`).join('')}</select>` : esc(r.owner || '—')}</td><td><span class="b ${r.st === 'Approved' ? 'good' : r.st === 'Closed' ? 'mute' : 'info'}">${r.st}</span>${r.st === 'Proposed' ? `<div style="margin-top:4px">${delBtn('risk2', r)}</div>` : ''}</td></tr>`; }).join('') || '<tr><td colspan="9" class="empty">No risks registered yet.</td></tr>'}
     </tbody></table></div><div class="src"><b>Scoring</b><span>Likelihood 1–5 × Impact 1–5 · High ≥ ${CFG.riskHigh} · Medium ≥ ${CFG.riskMed} · Proposed risks are editable until the review session; approved risks change only through the next review.</span></div></div>`;
 };
 function rkSet(id, k, v) { const r = DB.risk2.find(x => x.id === id); r[k] = k === 'ms' ? (v ? +v : null) : ['L', 'I', 'rL', 'rI'].includes(k) ? +v : v; persist(); planRender(); }
@@ -3824,7 +3824,7 @@ function atTrail(a) {
 }
 function atRow(a, compact) {
   const late = actLate(a), t = canTouch(a);
-  const ctl = t ? `<div><div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center"><input class="ti" id="an_${a.id}" placeholder="${a.st === 'Closed' ? 'reason to reopen' : 'note / closing evidence'}" style="width:${compact ? 120 : 150}px">${a.st === 'Open' ? `<button class="btn sm" onclick="atDo('${a.id}','start')">Start</button>` : ''}${a.st !== 'Closed' ? `<button class="btn sm pri" onclick="atDo('${a.id}','close')">Close</button><button class="btn sm" title="Add progress note" onclick="atDo('${a.id}','note')">Note</button>` : ACT_UPD.includes(role()) ? `<button class="btn sm" onclick="atDo('${a.id}','reopen')">Reopen</button>` : ''}</div>${atTrail(a)}</div>` : '';
+  const ctl = t ? `<div><div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center"><input class="ti" id="an_${a.id}" placeholder="${a.st === 'Closed' ? 'reason to reopen' : 'note / closing evidence'}" style="width:${compact ? 120 : 150}px">${a.st === 'Open' ? `<button class="btn sm" onclick="atDo('${a.id}','start')">Start</button>` : ''}${a.st !== 'Closed' ? `<button class="btn sm pri" onclick="atDo('${a.id}','close')">Close</button><button class="btn sm" title="Add progress note" onclick="atDo('${a.id}','note')">Note</button>` : ACT_UPD.includes(role()) ? `<button class="btn sm" onclick="atDo('${a.id}','reopen')">Reopen</button>` : ''}${delBtn('actions', a)}</div>${atTrail(a)}</div>` : (delBtn('actions', a) ? `<div>${delBtn('actions', a)}</div>` : '');
   return { late, ctl };
 }
 const ptCell = a => { const P = partiesOf(a), l = P.find(x => x.lead) || P[0], rest = P.filter(x => x !== l);
@@ -3867,7 +3867,7 @@ function momView(p) {
     <h4 style="margin:14px 0 6px;font-size:12px;color:var(--ink-2);text-transform:uppercase;letter-spacing:.5px">B · New actions raised — ${raised.length}</h4>${raised.length ? atTable(raised, p.id) : ''}
     ${ed ? `<div class="form" style="margin-top:8px"><label class="s6" style="grid-column:span 3">Action<input id="mnT" placeholder="New action from this meeting"></label><label class="s2" style="grid-column:span 1">Action party (Lead)<select id="mnO">${rs.map(x => `<option>${x}</option>`).join('')}</select></label><label style="grid-column:span 1">Due<input id="mnD" type="date" value="${addDays(CFG.TODAY, 7)}"></label><label style="grid-column:span 1">Priority<select id="mnP">${ACT_PRI.map(x => `<option ${x === 'Medium' ? 'selected' : ''}>${x}</option>`).join('')}</select></label><label class="s6"><button class="btn pri sm" style="justify-self:start" onclick="anSave(${p.id},'${cur.id}')">+ Add action to MOM</button></label></div>` : ''}
     <h4 style="margin:14px 0 6px;font-size:12px;color:var(--ink-2);text-transform:uppercase;letter-spacing:.5px">C · Discussion / decisions</h4>${ed ? `<div class="actbox"><textarea onchange="momSet('${cur.id}','notes',this.value)" placeholder="Key discussion points and decisions">${esc(cur.notes)}</textarea></div>` : `<div class="small">${esc(cur.notes || '—')}</div>`}
-    <div class="btnrow">${cur.st === 'Draft' ? (role() === 'Project Manager' ? `<button class="btn pri" onclick="momIssue('${cur.id}')">Issue MOM</button>` : '<span class="small muted">Draft · the <b>PM</b> issues the MOM.</span>') : `<span class="small muted">Issued ${fmtD(cur.issued)} · ${cur.snap.raised} new · ${cur.snap.closed} closed · ${cur.snap.late} overdue carried forward.</span>`}</div>`, { note: cur.st });
+    <div class="btnrow">${cur.st === 'Draft' ? (role() === 'Project Manager' ? `<button class="btn pri" onclick="momIssue('${cur.id}')">Issue MOM</button>` : '<span class="small muted">Draft · the <b>PM</b> issues the MOM.</span>') : `<span class="small muted">Issued ${fmtD(cur.issued)} · ${cur.snap.raised} new · ${cur.snap.closed} closed · ${cur.snap.late} overdue carried forward.</span>`}${delBtn('meet', cur)}</div>`, { note: cur.st });
   return `${list}<div class="mt">${detail}</div>`;
 }
 ROUTES.meetings = (id, tab) => {
@@ -4134,7 +4134,7 @@ function regView(k, id) {
         ${d.detail ? `<div style="margin-top:10px">${d.detail(x)}</div>` : ''}</div>
         <div>${stepper(d.flowShow ? d.flowShow(x) : d.flow, x.st)}<div class="actbox" style="margin-top:8px">${mine.length ? `${mine.some(t => t.note) ? `<textarea id="rgN_${x.id}" placeholder="${esc(mine.filter(t => t.note).map(t => t.note).join(' / '))}"></textarea>` : ''}<div class="btnrow">${mine.map(t => `<button class="btn sm ${/reject|return|reopen|kick/.test(t.k) ? 'warnb' : 'pri'}" onclick="rgDo('${k}','${x.id}','${t.k}')">${esc(t.l)}</button>`).join('')}</div>` : `<div class="small muted">${nx.length ? `Waiting for <b>${[...new Set(nx.flatMap(t => typeof t.roles === 'function' ? t.roles(x) : t.roles))].join(' / ')}</b>.` : 'Closed.'}</div>`}
           ${d.actType && !closed.includes(x.st) ? `<div class="btnrow"><button class="btn sm" onclick="rgAction('${k}','${x.id}')">+ Raise action from ${x.id}</button></div>` : ''}${d.actType ? (() => { const A = DB.actions.filter(a => a.src && a.src.ref === x.id); return A.length ? `<div class="small" style="margin-top:8px"><b>Linked actions</b><ul class="acts">${A.map(a => `<li style="flex-wrap:wrap"><a class="mono" href="#/project/${a.pid}/execute/meetings">${a.id}</a> ${a.plan ? '<span class="b mute">plan</span> ' : ''}${esc(a.t)} · <span class="muted">Lead ${esc(leadLabel(a))} · due ${fmtD(a.due)}</span> <span class="b ${a.st === 'Closed' ? 'good' : actLate(a) ? 'bad' : 'info'}">${a.st}</span></li>`).join('')}</ul></div>` : ''; })() : ''}</div>
-          <ul class="tl" style="margin-top:10px">${x.log.slice().reverse().map(l => `<li><div class="when">${fmtD(l.d)} · ${esc(l.by)}</div>${esc(l.a)}</li>`).join('')}</ul></div></div></td></tr>` : '';
+          ${delBtn(d.db, x) ? `<div class="btnrow" style="margin-top:10px">${delBtn(d.db, x)}</div>` : ''}<ul class="tl" style="margin-top:10px">${x.log.slice().reverse().map(l => `<li><div class="when">${fmtD(l.d)} · ${esc(l.by)}</div>${esc(l.a)}</li>`).join('')}</ul></div></div></td></tr>` : '';
     return `<tr class="cl ${op ? 'open' : ''}" onclick="if(event.target.closest('input,select,textarea,button,a'))return;S.rgOpen=S.rgOpen==='${x.id}'?null:'${x.id}';planRender()"><td class="mono small">${x.id}</td>${d.cols.map(([, fn]) => `<td>${fn(x)}</td>`).join('')}<td><span class="b ${d.stCls ? d.stCls(x) : closed.includes(x.st) ? 'good' : 'warn'}">${esc(x.st)}</span></td></tr>${det}`; };
   const tbl = `<div class="btnrow" style="margin:0 0 10px;align-items:center"><select class="ti" style="width:auto" onchange="S.rgF['${k}']=this.value;planRender()">${[['open', 'Open (not ' + closed.join(' / ').toLowerCase() + ')'], ['all', 'All'], ...d.flow.map(s => [s, s])].map(([a, b]) => `<option value="${esc(a)}" ${F === a ? 'selected' : ''}>${esc(b)}</option>`).join('')}</select><span class="small muted">${xs.length} of ${all.length} · click a row for detail, flow and history</span></div>
     <div class="tw"><table class="t rgT"><thead><tr><th>No.</th>${d.cols.map(([l]) => `<th>${l}</th>`).join('')}<th>Status</th></tr></thead><tbody>${xs.map(row).join('') || `<tr><td colspan="${d.cols.length + 2}" class="empty">No records</td></tr>`}</tbody></table></div>`;
@@ -4542,7 +4542,7 @@ ROUTES.toolbox = (id) => {
     const b = allocCur(p), names = b ? b.teams.flatMap(t => t.mem.map(m => ({ name: m.name, team: t.name }))).filter(x => !cur.att.some(a => a.name === x.name)) : [], open = cur.st !== 'Done', byPos = {}; cur.att.forEach(a => byPos[a.pos] = (byPos[a.pos] || 0) + 1);
     det = card(`${cur.id} · ${esc(cur.title)}`, `<div class="small">${fmtD(cur.date)} ${esc(cur.time)} · ${esc(cur.loc)} · Chair <b>${esc(cur.chair)}</b> · ${esc(cur.week)} <span class="b ${open ? 'warn' : 'good'}">${open ? 'Open' : 'Done'}</span></div>
       <div class="form" style="margin-top:8px"><label class="s6">Agenda ${ed && open ? `<textarea onchange="tbSet('${cur.id}','agenda',this.value)">${esc(cur.agenda)}</textarea>` : `<div>${esc(cur.agenda || '—')}</div>`}</label><label class="s6">Notes ${ed && open ? `<textarea onchange="tbSet('${cur.id}','notes',this.value)">${esc(cur.notes)}</textarea>` : `<div>${esc(cur.notes || '—')}</div>`}</label></div>
-      <div class="btnrow">${open ? `<button class="btn" onclick="tbQR('${cur.id}')">QR / check-in link</button>` : ''}<button class="btn" onclick="tbPrint('${cur.id}')">Print record</button>${ed && open ? `<button class="btn pri" onclick="tbDone('${cur.id}')">Mark done</button>` : ''}</div>
+      <div class="btnrow">${open ? `<button class="btn" onclick="tbQR('${cur.id}')">QR / check-in link</button>` : ''}<button class="btn" onclick="tbPrint('${cur.id}')">Print record</button>${ed && open ? `<button class="btn pri" onclick="tbDone('${cur.id}')">Mark done</button>` : ''}${delBtn('tbm', cur)}</div>
       <div class="tabs" style="margin-top:12px"><button class="${S.tbTab === 'att' ? 'on' : ''}" onclick="S.tbTab='att';planRender()">Attendance (${cur.att.length})</button><button class="${S.tbTab === 'iss' ? 'on' : ''}" onclick="S.tbTab='iss';planRender()">Issues (${cur.iss.filter(x => x.st === 'Open').length} open)</button></div>
       ${S.tbTab === 'att' ? `<div class="small muted" style="margin-bottom:6px">${Object.entries(byPos).map(([k, v]) => `${esc(k)} <b>${v}</b>`).join(' · ') || 'No attendance yet'}</div><div class="tw"><table class="t"><thead><tr><th>#</th><th>Name</th><th>IC (last 4)</th><th>Position</th><th>Time</th><th>Via</th></tr></thead><tbody>${cur.att.map((a, i) => `<tr><td class="n">${i + 1}</td><td>${esc(a.name)}</td><td class="mono">${a.ic4 ? '••••' + esc(a.ic4) : '—'}</td><td>${esc(a.pos)}</td><td>${esc(a.t)}</td><td class="small">${esc(a.via)}</td></tr>`).join('') || '<tr><td colspan="6" class="empty">No one checked in</td></tr>'}</tbody></table></div>
         ${ed && open && names.length ? `<details style="margin-top:10px"><summary class="small"><b>Record from today’s allocation board</b> (${names.length} not yet recorded)</summary><div style="columns:2;font-size:12.5px;margin-top:6px">${names.map(x => `<label style="display:block"><input type="checkbox" class="tbchk" value="${esc(x.name)}" checked> ${esc(x.name)} <span class="muted small">${esc(x.team)}</span></label>`).join('')}</div><button class="btn sm pri" style="margin-top:6px" onclick="tbFromBoard('${cur.id}')">Record ticked</button></details>` : ''}`
@@ -4944,7 +4944,7 @@ ROUTES.lessons = (id) => {
   const vSel = ref => { const v = (o.verdict[ref] || {}).v; return sess ? `<select class="ti" style="width:auto" onchange="pmVerdict(${p.id},'${ref}',this.value)"><option value="">verdict…</option>${['Lesson', 'Not a lesson', 'Duplicate'].map(x => `<option ${x === v ? 'selected' : ''}>${x}</option>`).join('')}</select>` : v ? `<span class="b ${v === 'Lesson' ? 'good' : 'mute'}">${v}</span>` : '<span class="small muted">—</span>'; };
   const form = open ? `<details class="card" ${S.llForm ? 'open' : ''} ontoggle="S.llForm=this.open"><summary class="hd" style="cursor:pointer"><h3>+ Capture a lesson</h3><span class="small muted">anyone, any time during the project</span></summary><div class="bd"><div class="form"><label class="s2">Type<select onchange="S.llN.type=this.value"><option ${n.type !== 'Went well' ? 'selected' : ''}>Improve</option><option ${n.type === 'Went well' ? 'selected' : ''}>Went well</option></select></label><label class="s2">Area<select onchange="S.llN.area=this.value">${LL_AREA.map(a => `<option ${n.area === a ? 'selected' : ''}>${a}</option>`).join('')}</select></label><label class="s2">&nbsp;</label><label class="s6">What happened <i>*</i><textarea onchange="S.llN.what=this.value">${esc(n.what || '')}</textarea></label><label>Impact<textarea onchange="S.llN.impact=this.value">${esc(n.impact || '')}</textarea></label><label>Recommendation <i>*</i><textarea onchange="S.llN.rec=this.value">${esc(n.rec || '')}</textarea></label></div><div class="btnrow"><button class="btn pri" onclick="llSave(${p.id})">Capture lesson</button></div></div></details>` : '';
   const lessT = `<div class="tw"><table class="t"><thead><tr><th>ID</th><th>Type</th><th>Area</th><th style="min-width:220px">What happened / impact</th><th style="min-width:200px">Recommendation</th><th>Source</th><th>Verdict</th><th style="min-width:230px">Action plan</th></tr></thead><tbody>${L.map(l => { const aa = (l.aid || []).map(x => DB.actions.find(a => a.id === x)).filter(Boolean); const isKeep = l.src.type !== 'Manual' || (o.verdict[l.id] || {}).v === 'Lesson'; return `<tr><td class="mono small">${l.id}</td><td><span class="b ${l.type === 'Went well' ? 'good' : 'warn'}">${l.type}</span></td><td class="small">${esc(l.area)}</td><td>${esc(l.what)}${l.impact ? `<div class="small muted">${esc(l.impact)}</div>` : ''}</td><td>${open ? `<textarea class="ti" style="width:100%;min-height:44px" onchange="llSet('${l.id}','rec',this.value)" placeholder="Recommendation">${esc(l.rec)}</textarea>` : esc(l.rec || '—')}</td><td class="small">${l.src.type === 'Manual' ? esc(l.by) + '<br>' + fmtD(l.date) : `${esc(l.src.type)}<br><span class="mono">${esc(l.src.ref)}</span>`}</td><td>${l.src.type === 'Manual' ? vSel(l.id) : '<span class="b good">Lesson</span>'}</td>
-      <td>${aa.map(a => `<div class="small"><a class="mono" href="#/meetings/${p.id}">${a.id}</a> ${esc(a.t)} <span class="b ${a.st === 'Closed' ? 'good' : actLate(a) ? 'bad' : 'info'}">${a.st}</span></div>`).join('')}${l.type === 'Improve' && isKeep && ['Review Session', 'Action Plan'].includes(o.st) && r === 'Project Manager' ? `<div style="display:grid;grid-template-columns:1fr auto;gap:4px;margin-top:4px"><input class="ti" id="pa_${l.id}" placeholder="SMART action"><input class="ti" type="date" id="pd_${l.id}" value="${addDays(CFG.TODAY, 30)}" style="width:130px"><select class="ti" id="po_${l.id}">${ALLROLES().map(x => `<option ${x === 'Project Control' ? 'selected' : ''}>${x}</option>`).join('')}</select><button class="btn sm" onclick="pmAct(${p.id},'${l.id}')">+ Action</button></div>${!aa.length ? `<label class="small"><input type="checkbox" ${l.noAct ? 'checked' : ''} onchange="DB.lessons.find(x=>x.id==='${l.id}').noAct=this.checked;persist();planRender()"> no action needed</label>` : ''}` : ''}</td></tr>`; }).join('') || '<tr><td colspan="8" class="empty">No lessons captured yet</td></tr>'}</tbody></table></div>`;
+      <td>${aa.map(a => `<div class="small"><a class="mono" href="#/meetings/${p.id}">${a.id}</a> ${esc(a.t)} <span class="b ${a.st === 'Closed' ? 'good' : actLate(a) ? 'bad' : 'info'}">${a.st}</span></div>`).join('')}${l.type === 'Improve' && isKeep && ['Review Session', 'Action Plan'].includes(o.st) && r === 'Project Manager' ? `<div style="display:grid;grid-template-columns:1fr auto;gap:4px;margin-top:4px"><input class="ti" id="pa_${l.id}" placeholder="SMART action"><input class="ti" type="date" id="pd_${l.id}" value="${addDays(CFG.TODAY, 30)}" style="width:130px"><select class="ti" id="po_${l.id}">${ALLROLES().map(x => `<option ${x === 'Project Control' ? 'selected' : ''}>${x}</option>`).join('')}</select><button class="btn sm" onclick="pmAct(${p.id},'${l.id}')">+ Action</button></div>${!aa.length ? `<label class="small"><input type="checkbox" ${l.noAct ? 'checked' : ''} onchange="DB.lessons.find(x=>x.id==='${l.id}').noAct=this.checked;persist();planRender()"> no action needed</label>` : ''}` : ''}${open ? delBtn('lessons', l) : ''}</td></tr>`; }).join('') || '<tr><td colspan="8" class="empty">No lessons captured yet</td></tr>'}</tbody></table></div>`;
   const candT = `<div class="tw"><table class="t"><thead><tr><th>Source</th><th>Record</th><th style="min-width:260px">What happened · how it was closed</th><th>Area</th><th>Verdict</th></tr></thead><tbody>${C.map(c => `<tr><td><span class="small">${esc(c.type)}</span><br><a class="mono small" href="${c.href}">${esc(c.ref)}</a></td><td>${esc(c.t)}</td><td class="small">${esc(c.d)}</td><td class="small">${esc(c.area)}</td><td>${vSel(c.ref)}</td></tr>`).join('') || '<tr><td colspan="5" class="empty">Nothing captured</td></tr>'}</tbody></table></div>`;
   const nx = { Capturing: ['Project Manager', 'session', 'Start review session', 1], 'Review Session': ['Project Manager', 'plan', 'Issue action plan'], 'Action Plan': ['Project Manager', 'submit', 'Submit post mortem for closure'], 'HOD Review': ['HOD', 'hod', 'Endorse — send to CPO'], 'CPO Approval': ['CPO', 'cpo', 'Approve & close post mortem'] }[o.st];
   const ctl = nx && nx[0] === r ? `<div class="actbox">${nx[3] || ['HOD Review', 'CPO Approval'].includes(o.st) ? `<textarea id="pmN" placeholder="${nx[3] ? 'Session date, venue and attendees (all sections)' : 'Comments / what must change (for return)'}"></textarea>` : ''}<div class="btnrow"><button class="btn pri" onclick="pmDo(${p.id},'${nx[1]}')">${nx[2]}</button>${['HOD Review', 'CPO Approval'].includes(o.st) ? `<button class="btn warnb" onclick="pmDo(${p.id},'ret')">Return to PM</button>` : ''}</div></div>` : `<div class="small muted">${o.st === 'Closed' ? `Closed ${fmtD(o.closed)} — lessons published to the Lessons Library.` : nx ? `Next: <b>${nx[0]}</b> — ${nx[2].toLowerCase()}.` : ''}</div>`;
@@ -10337,8 +10337,17 @@ const PROTO_DEPT_MAP = {
   closure: [{ k: 'All sections', s1: 'All sections & departments', title: 'Post Mortem & Closure', mods: ['lessons', 'closure'] },
     { k: 'Project Delivery', title: 'Project Delivery', mods: ['punch'] }]
 };
-function protoDepts(phase) {
+/* Contracts use the same section / department arrangement as Projects. Only the modules a contract really has are listed;
+   a department with none of them is dropped from the chip row. Edit here to move a contract module between departments. */
+const PROTO_DEPT_MAP_CT = {
+  plan: [{ k: 'Project Control', title: 'Project Control', mods: ['ctbase', 'ctterms'] }],
+  execute: [{ k: 'Project Control', title: 'Project Control', mods: ['orders', 'ctprog', 'ctcost'] },
+    { k: 'HSE', title: 'HSE', mods: ['cthse'] }],
+  closure: []
+};
+function protoDepts(phase, kind) {
   const cap = phase[0].toUpperCase() + phase.slice(1);
+  if (kind === 'Contract') return (PROTO_DEPT_MAP_CT[phase] || []).map(x => Object.assign({ s1: cap }, x));
   if (phase === 'execute' && typeof EXSEC !== 'undefined') return EXSEC.map(x => { const all = x.t === 'All sections & departments'; return { k: all ? 'All sections' : x.t, s1: all ? 'All sections & departments' : cap, title: all ? 'Actions & Issues' : x.t, mods: x.mods }; });
   return (PROTO_DEPT_MAP[phase] || []).map(x => Object.assign({ s1: cap }, x));
 }
@@ -10366,8 +10375,8 @@ function protoDetailHtml(p, phase, sub) {
      Default department = the signed-in role's own (falls back to the first department that has something); an explicit
      module in the URL always wins. Execute's "All sections" card is "Actions & Issues" (tracker · meeting · issues). */
   let deptBar = '', aiCard = false, dTabs = '', cur = null;
-  if (kind === 'Project') {
-    const D = protoDepts(phase), vis = x => x.mods.filter(m => subs.includes(m)), byDept = D.filter(x => vis(x).length);
+  if (kind === 'Project' || kind === 'Contract') {
+    const D = protoDepts(phase, kind), vis = x => x.mods.filter(m => subs.includes(m)), byDept = D.filter(x => vis(x).length);
     const own = { 'Project Control': 'Project Control', 'Project Delivery': 'Project Delivery', 'Project Services': 'Project Services', HSE: 'HSE', QAQC: 'QAQC' }[typeof roleSec === 'function' ? roleSec(role()) : ''] || 'All sections';
     const explicit = !!subReq && subs.includes(subReq);
     cur = explicit ? byDept.find(x => x.mods.includes(subReq)) : (byDept.find(x => x.k === own) || byDept[0]);
@@ -10573,6 +10582,107 @@ if (typeof PF_TO_CONTRACT !== 'undefined') { PF_TO_CONTRACT.project = 'contract'
 if (typeof PF_TO_PROJECT !== 'undefined') { PF_TO_PROJECT.project = 'project'; PF_TO_PROJECT.contract = 'project'; }
 </script>
 <style>
+.btn.dng{color:var(--bad-ink)}.btn.dng:hover{border-color:var(--bad)}
+.delBg{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px}
+.delBx{background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:12px;max-width:480px;width:100%;padding:16px 18px;box-shadow:var(--shadow);display:grid;gap:8px}
+.delBx h3{margin:0;font-size:15px}.delBx textarea{width:100%;min-height:72px}
+.delBx .btnrow{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
+</style>
+<script>
+/* ================================================================
+   DELETE — operational registers (build 2026-10-07c)
+   Who : the person who created the record, or the CPO. Everyone with access keeps UPDATE rights (start / note / close / edit).
+   How : a record is REMOVED from its register (so it leaves every list, total, alert and count at once) and a full copy is kept in
+         the history log (DB.hist entry with a `del` snapshot: who, when, reason). The CPO can restore it from
+         Setup -> Master Data & Dropdowns -> Deleted records. No new store, no schema change.
+   Who created it: records carry `cb` (the creator's account id), stamped the first time they are saved. Records that existed before
+         this build have no `cb`; for those a register that logs the person (issues, UCUA, incidents, NCR, punch, risks, lessons,
+         toolbox, MOM) falls back to the first log entry / `by` name. Legacy ACTIONS only logged the role, so only the CPO can
+         delete those. Registers that already had their own delete (METC, MDRL lines, crew, loading, schedule, SOR, orders,
+         manhours, document repository) are unchanged.
+   ================================================================ */
+const DEL_REG = {
+  actions: { lbl: 'Action', nm: r => r.t },
+  issues: { lbl: 'Issue', nm: r => r.t },
+  ucua: { lbl: 'UCUA report', nm: r => r.desc || r.t },
+  inc: { lbl: 'Incident', nm: r => r.desc || r.t },
+  ncr: { lbl: 'NCR', nm: r => r.t },
+  punch: { lbl: 'Punch item', nm: r => r.t || r.desc || r.item },
+  risk2: { lbl: 'Risk', nm: r => ((r.no || '') + ' ' + (r.t || '')).trim(),
+    guard: r => r.st === 'Proposed' ? null : 'only a risk still "Proposed" (before the review session) can be deleted — approved risks change through the next review' },
+  lessons: { lbl: 'Lesson', nm: r => r.what,
+    guard: r => { try { return ['Capturing', 'Review Session'].includes(pmObj(pById(r.pid)).st) ? null : 'lessons are locked once the review session is over'; } catch (e) { return null; } } },
+  tbm: { lbl: 'Toolbox meeting', nm: r => r.title, guard: r => r.st === 'Done' ? 'a toolbox meeting marked Done is a closed record' : null },
+  meet: { lbl: 'Weekly meeting (MOM)', nm: r => r.id, guard: r => r.st === 'Draft' ? null : 'an issued MOM is a closed record' }
+};
+const delUid = () => (typeof meId === 'function' ? meId() : '') || '';
+const delFind = (c, id) => (DB[c] || []).find(x => String(x.id) === String(id));
+function delName(c, r) { const k = Object.keys(REG).find(x => REG[x].db === c), t = k && REG[k].title ? r[REG[k].title] : null; return String(t || DEL_REG[c].nm(r) || '').trim(); }
+function delIsCreator(r) {
+  if (r.cb) return r.cb === delUid();
+  const me = typeof actor === 'function' ? actor() : '', first = r.log && r.log[0] && r.log[0].by;
+  return !!me && (r.by === me || first === me);      /* legacy fallback by name; actions log the role only, so they never match */
+}
+function canDel(c, r) { return !!DEL_REG[c] && !!r && (role() === 'CPO' || delIsCreator(r)); }
+function delBtn(c, r) { return canDel(c, r) ? `<button class="btn sm dng" type="button" title="Delete — only the creator or the CPO" onclick="event.stopPropagation();delAsk('${c}','${esc(String(r.id))}')">Delete</button>` : ''; }
+function delLinked(c, r) { const k = Object.keys(REG).find(x => REG[x].db === c), at = k && REG[k].actType; return at ? DB.actions.filter(a => a.src && a.src.type === at && a.src.ref === r.id) : []; }
+function delAsk(c, id) {
+  const d = DEL_REG[c], r = delFind(c, id); if (!d || !r) return;
+  if (!canDel(c, r)) return toast('Blocked: only the person who created this, or the CPO, can delete it');
+  const g = d.guard && d.guard(r); if (g) return toast('Blocked: ' + g);
+  const n = delLinked(c, r).length, box = document.createElement('div'); box.className = 'delBg'; box.id = 'delBg';
+  box.innerHTML = `<div class="delBx" role="dialog" aria-modal="true" aria-label="Delete ${esc(d.lbl)}"><h3>Delete ${esc(d.lbl.toLowerCase())} ${esc(String(r.id))}?</h3>
+    <div class="small">${esc(delName(c, r)).slice(0, 160)}</div>
+    ${n ? `<div class="small" style="color:var(--warn-ink)">Its ${n} linked action${n === 1 ? '' : 's'} will be removed with it.</div>` : ''}
+    <div class="small muted">It disappears from every list and total. A copy stays in the history log and the CPO can restore it.</div>
+    <textarea id="delWhy" placeholder="Reason for deleting (required)"></textarea>
+    <div class="btnrow"><button class="btn" type="button" onclick="delClose()">Cancel</button><button class="btn pri dng" type="button" onclick="delDo('${c}','${esc(String(r.id))}',(document.getElementById('delWhy')||{}).value)">Delete</button></div></div>`;
+  delClose(); document.body.appendChild(box); setTimeout(() => { const t = document.getElementById('delWhy'); if (t) t.focus(); }, 30);
+}
+function delClose() { const b = document.getElementById('delBg'); if (b) b.remove(); }
+function delDo(c, id, why) {
+  const d = DEL_REG[c], r = delFind(c, id), reason = String(why || '').trim(); if (!d || !r) return delClose();
+  if (!canDel(c, r)) return toast('Blocked: only the person who created this, or the CPO, can delete it');
+  const g = d.guard && d.guard(r); if (g) return toast('Blocked: ' + g);
+  if (reason.length < 3) return toast('Blocked: enter the reason for deleting');
+  const copy = x => JSON.parse(JSON.stringify(x)), linked = delLinked(c, r);
+  DB.hist.push({ pid: r.pid, d: CFG.TODAY, by: actor(), a: `Deleted ${d.lbl.toLowerCase()} ${r.id} — ${delName(c, r).slice(0, 80)} · reason: ${reason}${linked.length ? ` · ${linked.length} linked action(s) removed` : ''}`, del: { c, r: copy(r), also: linked.map(copy), uid: delUid() } });
+  linked.forEach(a => { const i = DB.actions.indexOf(a); if (i >= 0) DB.actions.splice(i, 1); });
+  const i = DB[c].indexOf(r); if (i >= 0) DB[c].splice(i, 1);
+  if (S.rgOpen === r.id) S.rgOpen = null; if (S.atOpen === r.id) S.atOpen = null; if (S.tbOpen === r.id) S.tbOpen = null; if (S.momOpen === r.id) S.momOpen = null;
+  delClose(); persist(); toast(`${d.lbl} ${r.id} deleted`); planRender();
+}
+function delRestore(i) {
+  if (role() !== 'CPO') return toast('Blocked: the CPO restores deleted records');
+  const h = DB.hist[i]; if (!h || !h.del) return; const x = h.del, d = DEL_REG[x.c];
+  if (!d || !Array.isArray(DB[x.c])) return toast('Blocked: register not available');
+  if (DB[x.c].some(q => String(q.id) === String(x.r.id))) return toast('Blocked: a record with the same ID already exists');
+  DB[x.c].push(JSON.parse(JSON.stringify(x.r)));
+  (x.also || []).forEach(a => { if (!DB.actions.some(q => q.id === a.id)) DB.actions.push(JSON.parse(JSON.stringify(a))); });
+  h.restored = CFG.TODAY; h.del = null;
+  DB.hist.push({ pid: h.pid, d: CFG.TODAY, by: actor(), a: `Restored ${d.lbl.toLowerCase()} ${x.r.id}` });
+  persist(); toast(`${x.r.id} restored`); planRender();
+}
+/* creator stamp — new records get `cb` the first time they are saved. Nothing existing is touched at boot. */
+function delInstall() {
+  if (delInstall.done) return; delInstall.done = true;
+  const BOOT = new WeakSet(); Object.keys(DEL_REG).forEach(c => (DB[c] || []).forEach(r => { if (r && typeof r === 'object') BOOT.add(r); }));
+  const stamp = () => { const uid = delUid(); if (!uid) return; Object.keys(DEL_REG).forEach(c => (DB[c] || []).forEach(r => { if (r && typeof r === 'object' && !r.cb && !BOOT.has(r)) r.cb = uid; })); };
+  delInstall.boot = BOOT;
+  const __persist = persist;
+  persist = function () { try { stamp(); } catch (e) { } return __persist.apply(this, arguments); };
+}
+/* CPO: deleted records, with restore */
+(function () {
+  const __m = ROUTES.master;
+  ROUTES.master = function () {
+    const h = __m.apply(this, arguments); if (role() !== 'CPO') return h;
+    const rows = DB.hist.map((x, i) => [x, i]).filter(([x]) => x.del).reverse();
+    return h + `<div class="mt">${card('Deleted records', rows.length ? `<div class="tw"><table class="t"><thead><tr><th>Deleted</th><th>Project</th><th>Record</th><th>By</th><th>Reason</th><th></th></tr></thead><tbody>${rows.map(([x, i]) => `<tr><td class="small">${fmtD(x.d)}</td><td class="mono small">${esc(typeof pcode === 'function' && x.pid ? pcode(x.pid) : '—')}</td><td>${esc(DEL_REG[x.del.c] ? DEL_REG[x.del.c].lbl : x.del.c)} <span class="mono small">${esc(String(x.del.r.id))}</span><div class="small muted">${esc(x.a.replace(/^Deleted [^—]*— /, '').split(' · reason:')[0])}</div></td><td class="small">${esc(x.by)}</td><td class="small">${esc((x.a.split(' · reason: ')[1] || '').split(' · ')[0])}</td><td><button class="btn sm" onclick="delRestore(${i})">Restore</button></td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">Nothing deleted.</div>', { note: 'CPO only · restore puts the record back exactly as it was', src: 'history log · deleted by the creator or the CPO, with a reason' })}</div>`;
+  };
+})();
+</script>
+<style>
 .svBar{position:fixed;left:50%;transform:translateX(-50%);bottom:14px;z-index:90;display:flex;align-items:center;gap:9px;
   padding:7px 14px;border-radius:22px;font-size:12.5px;font-weight:600;box-shadow:0 6px 22px rgba(0,0,0,.3);border:1px solid var(--line)}
 .svBar.ok{background:var(--good);color:var(--good-ink)}
@@ -10685,7 +10795,8 @@ seed();
 seedExec();
 restore();
 applyLists();
-if (typeof actSrcEnsure === 'function') actSrcEnsure();   /* sources added in code must survive a stored list */
+if (typeof actSrcEnsure === 'function') actSrcEnsure();
+if (typeof delInstall === 'function') delInstall();   /* sources added in code must survive a stored list */
 DB.mdrl.forEach(syncDoc);
 $('#asof').textContent = fmtD(CFG.TODAY);
 /* The badge tells the truth about what is loaded, rather than being hard-coded.
