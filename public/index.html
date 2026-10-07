@@ -436,7 +436,7 @@ const CFG = {
      overdue alerts, update cadence, the S-curve as-of point, document ageing,
      the LAP week and every watch list — so it must be the real date, in Labuan
      time, not the machine's UTC date and not a frozen prototype constant. */
-  BUILD: '2026-10-07e',      /* shown in Setup and on the as-of badge — check this after a republish */
+  BUILD: '2026-10-07f',      /* shown in Setup and on the as-of badge — check this after a republish */
   TODAY: (() => {
     try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur' }).format(new Date()); }
     catch (e) { return new Date(Date.now() + 288e5).toISOString().slice(0, 10); }   /* UTC+8, no DST in Malaysia */
@@ -7258,7 +7258,8 @@ ROUTES.signup = () => {
         ['Project Engineer', 'Site execution: update log, toolbox, allocation, progress reporting.'],
         ['Project Services Coordinator', 'Registers POs, imports the CFS, maintains MDRL, milestone tracking and documents.'],
         ['HSE Officer', 'Manhours, UCUA, incidents — no commercial data.'],
-        ['QAQC Engineer', 'NCR register and quality verification — no commercial data.']]
+        ['QAQC Engineer', 'NCR register and quality verification — no commercial data.'],
+        ['Mechanical Fitter', 'Updates the Company Store (serial nos, calibration, stock). Reads project information — no commercial data, no HSE / QAQC, no Setup.']]
         .filter(([r]) => ROLES.includes(r)).map(([r, d]) => `<tr><td><b>${RK[r] || ''}</b> ${esc(r)}</td><td class="small">${esc(d)}</td></tr>`).join('')}
     </tbody></table></div>`, { np: true })}</div></div>`;
 };
@@ -9684,7 +9685,7 @@ function invNextCode() {
 const invAlloc = code => sum(DB.metc.filter(x => x.inv === code), x => +x.alloc || 0);
 
 function invOp(op, code, k, v) {
-  if (!canEdit(STORE_EDIT)) return toast('Blocked: the store is maintained by the Project Engineer, Project Supervisor or PSC');
+  if (!canEdit(STORE_EDIT)) return toast('Blocked: the store is maintained by the Project Engineer, Project Supervisor, PSC or Mechanical Fitter');
   if (op === 'add') {
     const c = invNextCode();
     DB.inv.push({ code: c, item: '', cat: METC_CAT[0], uom: 'pcs', onHand: 0, min: 0, loc: '', note: '', ser: false, cal: false, units: [] });
@@ -9707,25 +9708,32 @@ function invOp(op, code, k, v) {
   persist(); route();
 }
 
-/** Export the store in the same shape the importer reads — an empty store
-    exports its headings, so the file doubles as the blank template. */
+/** Export the store. The first eight columns are the shape the importer reads; the columns after them carry the unit
+    register (one row per serial no., build 2026-10-07f) so a serialised item is not reduced to one line. An item with no
+    units, or one counted by quantity, is one row with the unit columns blank. An empty store exports its headings only. */
 function exStore() {
+  const rows = []; DB.inv.forEach(i => { const us = (i.units || []); if (i.ser && us.length) us.forEach(u => rows.push({ i, u })); else rows.push({ i, u: null }); });
+  const st = r => { if (!r.u || typeof stuState !== 'function') return ''; const s = stuState(r.i, r.u); return { na: 'not required', none: 'no cert date', valid: 'valid', soon: 'due soon', exp: 'expired' }[s.k] || ''; };
   xCsv(`CompanyStore_${xTag('LENOG')}.csv`,
-    [['Code', 'code'], ['Item', 'item'], ['Category', 'cat'], ['UOM', 'uom'],
-     ['On hand', 'onHand'], ['Minimum', i => i.min || 0], ['Location', i => i.loc || ''], ['Note', i => i.note || '']],
-    DB.inv);
+    [['Code', r => r.i.code], ['Item', r => r.i.item], ['Category', r => r.i.cat], ['UOM', r => r.i.uom],
+     ['On hand', r => r.i.onHand], ['Minimum', r => r.i.min || 0], ['Location', r => r.i.loc || ''], ['Note', r => r.i.note || ''],
+     ['Serialised', r => r.i.ser ? 'Yes' : 'No'], ['Calibration required', r => r.i.cal ? 'Yes' : 'No'],
+     ['Sub no.', r => r.u && typeof stuNo === 'function' ? stuNo(r.i, r.u) : ''], ['Serial no.', r => r.u ? r.u.sn || '' : ''], ['Unit status', r => r.u ? r.u.st || '' : ''],
+     ['Unit location', r => r.u ? r.u.loc || '' : ''], ['Cert no.', r => r.u ? r.u.certNo || '' : ''], ['Calibration date', r => r.u ? r.u.certDate || '' : ''],
+     ['Due date', r => r.u ? r.u.due || '' : ''], ['Calibration state', st], ['Unit remarks', r => r.u ? r.u.note || '' : '']],
+    rows);
 }
 
 let SI = null;
 function siOpen() {
-  if (!canEdit(STORE_EDIT)) return toast('Blocked: the store is maintained by the Project Engineer, Project Supervisor or PSC');
+  if (!canEdit(STORE_EDIT)) return toast('Blocked: the store is maintained by the Project Engineer, Project Supervisor, PSC or Mechanical Fitter');
   SI = { res: null, file: '' }; siRender();
 }
 function siRender() {
   const r = SI.res;
   $('#modalRoot').innerHTML = `<div class="modal"><div class="sheet"><div class="hd"><h3>Import store items</h3>
     <button class="xbtn" onclick="closeModal()">×</button></div><div class="bd">
-    <div class="small muted">Columns: <b>Code · Item · Category · UOM · On hand · Minimum · Location · Note</b>.
+    <div class="small muted">Columns: <b>Code · Item · Category · UOM · On hand · Minimum · Location · Note</b> (an exported file also carries the unit columns after these — they are ignored here; serial numbers are maintained under each item, or with <b>Paste serials</b>).
       Matched on <b>Code</b> — an existing code is overwritten by the file, a new one is added, and an item missing from the file is <b>removed</b> (unless a project has stock allocated from it — that one is kept and flagged).
       Export first if you want the current list as a starting point.</div>
     <div class="btnrow" style="margin-top:10px"><button class="btn" onclick="exStore()">⇩ Export current list</button></div>
@@ -9747,11 +9755,13 @@ function siRead() {
   const rows = t.replace(/\r/g, '').split('\n').filter(l => l.trim()).map(l => l.split('\t'));
   let h = 0;
   if (/code/i.test(rows[0][0] || '') || /item/i.test(rows[0][1] || '')) h = 1;
-  const add = [], chg = [], rej = [];
+  const add = [], chg = [], rej = [], seen = new Set();
   for (let i = h; i < rows.length; i++) {
     const c = rows[i].map(x => String(x ?? '').trim());
     const code = c[0], item = c[1];
     if (!code && !item) continue;
+    if (code && seen.has(code)) continue;   /* unit rows of an exported serialised item repeat the item columns */
+    if (code) seen.add(code);
     if (!item) { rej.push({ row: i + 1, why: 'no item name' }); continue; }
     const o = {
       code: code || invNextCode(), item, cat: normIn(c[2], METC_CAT).replace(/^\?/, '') || METC_CAT[0],
@@ -10759,7 +10769,7 @@ function stuStats() {
 }
 
 /* ---------------- operations ---------------- */
-const stuOk = () => canEdit(STORE_EDIT) || toast('Blocked: the store is maintained by the Project Engineer, Project Supervisor or PSC') && false;
+const stuOk = () => canEdit(STORE_EDIT) || toast('Blocked: the store is maintained by the Project Engineer, Project Supervisor, PSC or Mechanical Fitter') && false;
 function stuToggle(code) { S.stOpen = S.stOpen === code ? null : code; route(); }
 function stuItem(code, k, v) {
   if (!stuOk()) return; const i = DB.inv.find(x => x.code === code); if (!i) return;
@@ -10945,10 +10955,10 @@ ROUTES.store = () => {
   return `<div class="ph"><div><div class="crumb">Setup</div><h1>Company Store</h1>
       <div class="sub">Stock held by LENOG and shared by every project. METC readiness checks against this list, and what a project allocates is reserved here. Open an item (▸) to list its serial numbers and calibration certificates.</div></div>
       <div class="sp"></div>
-      <button class="btn sm" onclick="exStore()">⇩ Export</button><button class="btn sm" onclick="exStoreUnits()">⇩ Units</button>
+      <button class="btn sm" onclick="exStore()" title="Every item, one row per serial no., with calibration cert, dates and state">⇩ Export</button>
       ${ed ? `<button class="btn sm" onclick="siOpen()">⇧ Import</button><button class="btn pri" onclick="invOp('add')">+ Add item</button>` : ''}</div>
     ${low.length ? `<div class="note-box"><b>${low.length} item(s) below minimum:</b> ${low.map(i => `${esc(i.item)} (${invAvail(i.code, -1)} of ${i.min})`).slice(0, 6).join(' · ')}</div>` : ''}
-    ${ed ? '' : `<div class="info-box">${esc(r)} views the store. Project Engineer, Project Supervisor or PSC maintain it.</div>`}
+    ${ed ? '' : `<div class="info-box">${esc(r)} views the store. Project Engineer, Project Supervisor, PSC or Mechanical Fitter maintain it.</div>`}
     ${stuCards()}
     <div class="mt">${card('Store items', `<div class="tw stuTw"><table class="t stT"><thead><tr><th style="width:34px"></th>
       <th>Code</th><th style="min-width:170px">Item</th><th style="min-width:110px">Category</th><th>UOM</th>
@@ -11078,6 +11088,56 @@ window.addEventListener('resize', () => { if (MPK.id) mpkPos(); });
     if (op === 'add') { const n = DB.metc.filter(x => x.id > before).pop(), el = n && document.getElementById('mc_' + n.id + '_item'); if (el) { el.focus(); el.select(); } }
   };
 })();
+</script>
+<script>
+/* ================================================================
+   MECHANICAL FITTER ROLE                                                build 2026-10-07f
+   ----------------------------------------------------------------
+   Registers like any other role (server/auth.js ROLES carries it too). Scope, as asked by the CPO:
+     · UPDATE  — Company Store only (STORE_EDIT): items, units / serial nos, calibration, stock.
+     · READ    — project information everywhere else (every other register is read-only because the
+                 Fitter is on none of the canEdit() lists).
+     · NO money — Commercial = Hidden by default (ACC_DEF): baseline / budget, cost, VO, claims, contract commercial pages,
+                 and any RM figure still on a page is masked (t_access.js). The CPO / HOD may change this in
+                 Setup → Roles, RASCI & Access like any other role.
+     · NO HSE / QAQC pages, NO Setup (Document Repository, Master Data, Roles & Access, Rules) — Company Store and
+                 Account Settings stay.
+   Same pattern as the Procurement role: menu link removed + route replaced by a "restricted" card + workspace tab hidden. */
+(function () {
+  if (!ROLES.includes('Mechanical Fitter')) { ROLES.push('Mechanical Fitter'); RASCI.forEach(r => { while (r.length < 2 + ROLES.length) r.push('-'); }); }
+  RK['Mechanical Fitter'] = 'MF';
+  ACC_DEF['Mechanical Fitter'] = { commercial: 'H' };
+  if (!STORE_EDIT.includes('Mechanical Fitter')) STORE_EDIT.push('Mechanical Fitter');
+})();
+const MF_ROLE = 'Mechanical Fitter';
+const MF_BLOCK = { budget: 'Commercial', qaqc: 'QAQC', hse: 'HSE', ucua: 'HSE', mhr: 'HSE', cthse: 'HSE', docrepo: 'Setup', master: 'Setup', users: 'Setup', rules: 'Setup', signup: 'Setup' };
+const isMF = () => role() === MF_ROLE;
+const mfBlocked = k => isMF() && Object.prototype.hasOwnProperty.call(MF_BLOCK, k);
+/* pages — ROUTES entries, and the generic module view (Roles & Access, Rules have no ROUTES entry of their own) */
+const mfWall = k => `<div class="restrict card"><div class="bd"><div class="ic">🔒</div><h2 style="margin:6px 0">${esc((MOD[k] || {}).t || k)} — restricted</h2><div class="small muted">${MF_ROLE} has no access to ${MF_BLOCK[k] === 'Setup' ? 'Setup (only the Company Store)' : MF_BLOCK[k] === 'Commercial' ? 'commercial information' : MF_BLOCK[k] + ' records'}. <a href="#/store">Open the Company Store →</a></div></div></div>`;
+Object.keys(ROUTES).forEach(k => { const f = ROUTES[k]; ROUTES[k] = (...a) => mfBlocked(k) ? mfWall(k) : f(...a); });
+(function () { const __mv = moduleView; moduleView = function (k) { return mfBlocked(k) ? mfWall(k) : __mv.apply(this, arguments); }; })();
+/* project / contract workspace tabs (protoVisible is a function declaration) */
+(function () { const __pv = protoVisible; protoVisible = function (k) { return mfBlocked(k) ? false : __pv(k); }; })();
+/* sidebar links */
+(function () { const __nav = renderNav; renderNav = function () {
+  __nav(); if (!isMF()) return; const nav = $('#nav'); if (!nav) return;
+  nav.querySelectorAll('a').forEach(a => { const h = a.getAttribute('href') || ''; if (h.startsWith('#/') && mfBlocked(h.slice(2).split('/')[0])) a.remove(); });
+  [...nav.querySelectorAll('.grp')].forEach(g => { let n = g.nextElementSibling, has = false;
+    while (n && !n.classList.contains('grp')) { if (n.tagName === 'A' || (n.querySelector && n.querySelector('a'))) { has = true; break; } n = n.nextElementSibling; }
+    if (!has) g.remove(); });
+}; })();
+/* alerts for blocked areas are never routed to this role */
+(function () { const __ma = myAlerts; myAlerts = function (all) { const A = __ma(all); return isMF() ? A.filter(a => !mfBlocked(a.mod)) : A; }; })();
+/* Creating records that are open to every role (raise an action, new MOM, capture a lesson, register a risk) is
+   blocked too — the Fitter is read-only outside the Company Store. Updating an action they are tagged on is unchanged. */
+const mfGuard = fn => function () { if (isMF()) return toast('Blocked: the Mechanical Fitter updates the Company Store only — project records are read-only'); return fn.apply(this, arguments); };
+anToggle = mfGuard(anToggle); anSave = mfGuard(anSave); momNew = mfGuard(momNew); llSave = mfGuard(llSave); rkOp = mfGuard(rkOp);
+/* dashboard / project-dashboard cards that are HSE or QAQC statistics are removed from the page for this role */
+const MF_CARD = /^\s*(HSE|QAQC|Quality|NCR|Incident|Manhours|UCUA|Safety)\b/i;
+function mfStrip() { if (!isMF()) return; document.querySelectorAll('#view .card > .hd > h3').forEach(h => { if (MF_CARD.test(h.textContent)) { const c = h.closest('.card'); if (c) c.remove(); } }); }
+(function () { const v = $('#view'); if (!v) return; let q = false;
+  new MutationObserver(() => { if (q || !isMF()) return; q = true; requestAnimationFrame(() => { q = false; mfStrip(); }); }).observe(v, { childList: true, subtree: true }); })();
 </script>
 <style>
 .svBar{position:fixed;left:50%;transform:translateX(-50%);bottom:14px;z-index:90;display:flex;align-items:center;gap:9px;
