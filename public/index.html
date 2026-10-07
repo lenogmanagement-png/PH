@@ -436,7 +436,7 @@ const CFG = {
      overdue alerts, update cadence, the S-curve as-of point, document ageing,
      the LAP week and every watch list — so it must be the real date, in Labuan
      time, not the machine's UTC date and not a frozen prototype constant. */
-  BUILD: '2026-10-07a',      /* shown in Setup and on the as-of badge — check this after a republish */
+  BUILD: '2026-10-07b',      /* shown in Setup and on the as-of badge — check this after a republish */
   TODAY: (() => {
     try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur' }).format(new Date()); }
     catch (e) { return new Date(Date.now() + 288e5).toISOString().slice(0, 10); }   /* UTC+8, no DST in Malaysia */
@@ -3657,6 +3657,11 @@ ROUTES.cost = (id, tab) => {
 .apty button{border:0;background:none;cursor:pointer;color:var(--ink-3);padding:0 3px;font-size:13px;line-height:1}
 .apty button:hover{color:var(--brand-ink)}.apty.lead .apL{color:var(--brand-ink)}
 .aptyRow{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.atTrl{margin-top:5px;max-width:100%;font-size:12px;line-height:1.35;border-left:3px solid var(--line);padding:2px 0 2px 7px;min-width:0}
+.atTrlH{font-size:11px;color:var(--ink-3)}.atTrlT{color:var(--ink);overflow-wrap:anywhere}
+.atTrl summary{cursor:pointer;font-size:11px;color:var(--brand-ink);margin-top:2px}
+.atTrl ul{list-style:none;margin:4px 0 0;padding:0;max-height:160px;overflow:auto;display:grid;gap:4px}
+.atTrl li{font-size:11px;overflow-wrap:anywhere}.atTrl li span{color:var(--ink-3)}
 .form .apAdd{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;align-items:center}
 .form .apAdd select,.form .apAdd input{width:auto;flex:1 1 150px;min-width:0}
 .apAdd{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;align-items:center}
@@ -3810,9 +3815,16 @@ function momIssue(id) {
   m.st = 'Issued'; m.issued = CFG.TODAY; hist(m.pid, `MOM ${m.id} issued — ${m.snap.raised} new actions, ${m.snap.closed} closed, ${m.snap.late} overdue carried forward`); persist(); toast(`${m.id} issued`); planRender();
 }
 /* ---------- views ---------- */
+/* last note + history, shown under the note box so the next note is written knowing what was last said */
+const atNoteOf = l => { const m = /^(Note|In Progress|Closed|Reopened) — ([\s\S]+)$/.exec((l && l.a) || ''); return m ? { k: m[1], t: m[2] } : null; };
+function atTrail(a) {
+  const L = a.log || [], N = L.filter(atNoteOf), last = N[N.length - 1], n = last ? atNoteOf(last) : null;
+  const head = last ? `<div class="atTrlH">Last note · ${fmtD(last.d)} · ${esc(last.by)}</div><div class="atTrlT">${n.k === 'Note' ? '' : `<b>${n.k}</b> — `}${esc(n.t)}</div>` : '<div class="atTrlH">No note recorded yet</div>';
+  return `<div class="atTrl">${head}${L.length > 1 ? `<details><summary>History (${L.length})</summary><ul>${L.slice().reverse().map(l => `<li><span>${fmtD(l.d)} · ${esc(l.by)}</span> — ${esc(l.a)}</li>`).join('')}</ul></details>` : ''}</div>`;
+}
 function atRow(a, compact) {
   const late = actLate(a), t = canTouch(a);
-  const ctl = t ? `<div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center"><input class="ti" id="an_${a.id}" placeholder="${a.st === 'Closed' ? 'reason to reopen' : 'note / closing evidence'}" style="width:${compact ? 120 : 150}px">${a.st === 'Open' ? `<button class="btn sm" onclick="atDo('${a.id}','start')">Start</button>` : ''}${a.st !== 'Closed' ? `<button class="btn sm pri" onclick="atDo('${a.id}','close')">Close</button><button class="btn sm" title="Add progress note" onclick="atDo('${a.id}','note')">Note</button>` : ACT_UPD.includes(role()) ? `<button class="btn sm" onclick="atDo('${a.id}','reopen')">Reopen</button>` : ''}</div>` : '';
+  const ctl = t ? `<div><div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center"><input class="ti" id="an_${a.id}" placeholder="${a.st === 'Closed' ? 'reason to reopen' : 'note / closing evidence'}" style="width:${compact ? 120 : 150}px">${a.st === 'Open' ? `<button class="btn sm" onclick="atDo('${a.id}','start')">Start</button>` : ''}${a.st !== 'Closed' ? `<button class="btn sm pri" onclick="atDo('${a.id}','close')">Close</button><button class="btn sm" title="Add progress note" onclick="atDo('${a.id}','note')">Note</button>` : ACT_UPD.includes(role()) ? `<button class="btn sm" onclick="atDo('${a.id}','reopen')">Reopen</button>` : ''}</div>${atTrail(a)}</div>` : '';
   return { late, ctl };
 }
 const ptCell = a => { const P = partiesOf(a), l = P.find(x => x.lead) || P[0], rest = P.filter(x => x !== l);
@@ -9613,7 +9625,9 @@ function myLedIds() {
     if (!led.length) return list;                         /* you lead nothing — unchanged */
     if (S.leadFocus === false) return list;               /* you switched it off */
     if (S.pid !== 'all') return list;                     /* a record is already selected */
-    const mine = list.filter(a => led.includes(a.pid));
+    const uid = (typeof meId === 'function') ? meId() : '';
+    /* your projects, PLUS anything you are tagged on by name — on a project you do not lead */
+    const mine = list.filter(a => led.includes(a.pid) || (uid && (a.users || []).includes(uid)));
     return mine.length ? mine : list;                     /* never leave the queue empty */
   };
 
@@ -9628,7 +9642,7 @@ function myLedIds() {
       const bar = `<div class="btnrow" style="margin:0 0 10px;align-items:center">
         <button class="btn sm ${on ? 'pri' : ''}" onclick="S.leadFocus=${on ? 'false' : 'true'};route()">
           ${on ? '● ' : ''}My projects only</button>
-        <span class="small muted">${esc(u.name)} leads ${led.length} project${led.length === 1 ? '' : 's'}${on ? ' — showing those' : ' — showing everything for your role'}</span></div>`;
+        <span class="small muted">${esc(u.name)} leads ${led.length} project${led.length === 1 ? '' : 's'}${on ? ' — showing those plus anything you are tagged on' : ' — showing everything for your role'}</span></div>`;
       const at = h.indexOf('<div class="actctl">');
       if (at > 0) h = h.slice(0, at) + bar + h.slice(at);
     } catch (e) { }
