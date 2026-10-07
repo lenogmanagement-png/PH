@@ -436,7 +436,7 @@ const CFG = {
      overdue alerts, update cadence, the S-curve as-of point, document ageing,
      the LAP week and every watch list — so it must be the real date, in Labuan
      time, not the machine's UTC date and not a frozen prototype constant. */
-  BUILD: '2026-10-07d',      /* shown in Setup and on the as-of badge — check this after a republish */
+  BUILD: '2026-10-07e',      /* shown in Setup and on the as-of badge — check this after a republish */
   TODAY: (() => {
     try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur' }).format(new Date()); }
     catch (e) { return new Date(Date.now() + 288e5).toISOString().slice(0, 10); }   /* UTC+8, no DST in Malaysia */
@@ -2305,7 +2305,7 @@ ROUTES.metc = (id) => {
     </tbody></table></div>${ys.length ? `<div class="btnrow"><button class="btn pri" onclick="S.metcTab='src';planRender()">Open Sourcing &amp; procurement →</button><span class="small muted">Quotes, supplier selection, PR, PO and delivery are handled on that tab; the status above follows it automatically.</span></div>` : ''}`; }
   else body = `<div class="tw"><table class="t metcT"><thead><tr><th>#</th><th style="min-width:170px">Item</th><th>Cat.</th><th>UOM</th><th class="n">Qty req.</th><th style="min-width:150px">Store item</th><th class="n">Allocated</th><th class="n">To source</th><th>Source</th><th style="min-width:170px">For activity (needed by)</th><th>Sourcing status</th><th>ETA</th><th>Inspection</th><th class="n">Ready</th><th></th></tr></thead><tbody>
     ${xs.map((x, i) => { const n = metcNeed(x), late = metcLate(x), f = (k, t, extra = '') => inTd(`mc_${x.id}_${k}`, x[k], t, `metcSet(${x.id},'${k}',this.value)`, t === 'number' ? 'num' : '', extra), sl = (k, arr, blank) => selTd(`mc_${x.id}_${k}`, arr, x[k], `metcSet(${x.id},'${k}',this.value)`, blank);
-      return `<tr><td class="n">${i + 1}</td>${ed ? f('item', 'text') + sl('cat', METC_CAT) + f('uom', 'text', 'style="width:60px"') + f('qty', 'number', 'min="0" style="width:70px"') + sl('inv', DB.inv.filter(v => v.cat === x.cat || v.code === x.inv).map(v => [v.code, `${v.code} · ${v.item} (free ${invAvail(v.code, x.pid)})`]), '— not a store item —') : `<td>${esc(x.item)}</td><td>${x.cat}</td><td>${x.uom}</td><td class="n">${x.qty}</td><td class="small">${x.inv ? x.inv : '—'}</td>`}
+      return `<tr><td class="n">${i + 1}</td>${ed ? mpkTd(x) + sl('cat', METC_CAT) + f('uom', 'text', 'style="width:60px"') + f('qty', 'number', 'min="0" style="width:70px"') + sl('inv', DB.inv.filter(v => v.cat === x.cat || v.code === x.inv).map(v => [v.code, `${v.code} · ${v.item} (free ${invAvail(v.code, x.pid)})`]), '— not a store item —') : `<td>${esc(x.item)}</td><td>${x.cat}</td><td>${x.uom}</td><td class="n">${x.qty}</td><td class="small">${x.inv ? x.inv : '—'}</td>`}
         <td class="n">${x.alloc || 0}</td><td class="n">${toBuy(x) ? `<b style="color:var(--warn-ink)">${toBuy(x)}</b>` : '<span class="b good">0</span>'}</td>
         ${ed ? (toBuy(x) ? sl('src', SRC.filter(v => v !== 'In-house (store)')) : `<td><span class="b good">In-house (store)</span><div class="autoc">auto · store covers it</div></td>`)
             + sl('act', A.filter(a => a.lvl === 4).map(a => [a.id, `${a.code} ${a.name} (${fmtD(a.s)})`]), '— link activity —') + metcStTd(x) + metcEtaTd(x) + sl('insp', INSP)
@@ -10961,6 +10961,123 @@ ROUTES.store = () => {
 };
 /* a full refresh from the Excel import must never leave a serialised item with a typed quantity */
 (function () { const __a = siApply; siApply = function () { __a.apply(this, arguments); DB.inv.forEach(invSync); persist(); }; })();
+</script>
+<script>
+/* ================================================================
+   KEEP THE PAGE WHERE IT IS ON IN-PLACE REFRESHES                       build 2026-10-07e
+   ----------------------------------------------------------------
+   route() always ended with window.scrollTo(0,0). That is right when you NAVIGATE (hash changes) but wrong when a
+   button only re-draws the page you are already on (switch a tab, expand a row, toggle a filter, add an item…):
+   it threw you back to the top and you had to scroll down again to carry on.
+   Rule now: route() called while the hash is unchanged AND the page heading is unchanged = refresh in place →
+   scroll position kept. A hash change (menu, workspace tab, "open record") still starts at the top, and so does a
+   re-draw that swaps to a different page (heading changes, e.g. list → record).
+   `route` is a function declaration, so it can be wrapped. The hashchange listeners registered earlier hold the
+   OLD function object, so real navigation never passes through this wrapper — only direct route() calls do. */
+window.__keepHash = null;
+window.addEventListener('hashchange', () => { window.__keepHash = location.hash; });
+(function () {
+  const base = route, head = () => { const h = document.querySelector('#view h1'); return h ? h.textContent.trim() : ''; };
+  route = function () {
+    const same = window.__keepHash === location.hash, y = window.scrollY, h0 = same ? head() : null;
+    const r = base.apply(this, arguments);
+    window.__keepHash = location.hash;
+    if (same && y > 0 && head() === h0) window.scrollTo(0, Math.min(y, Math.max(0, document.documentElement.scrollHeight - window.innerHeight)));
+    return r;
+  };
+})();
+</script>
+<style>
+.mpkPn{position:fixed;z-index:150;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:10px;box-shadow:0 14px 40px rgba(0,0,0,.28);overflow:hidden;font-size:12.5px;max-width:calc(100vw - 16px)}
+.mpkRow{display:grid;grid-template-columns:62px minmax(0,1fr) auto;gap:4px 10px;align-items:center;padding:7px 10px;cursor:pointer;border-bottom:1px solid var(--line-2)}
+.mpkRow:last-of-type{border-bottom:0}
+.mpkRow.on,.mpkRow:hover{background:var(--brand-50);color:var(--brand-ink)}
+.mpkRow .c{font-family:var(--mono);font-size:11.5px;color:var(--ink-3)}
+.mpkRow .n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mpkRow .n mark{background:none;color:inherit;font-weight:700;text-decoration:underline}
+.mpkRow .m{display:flex;gap:6px;align-items:center;white-space:nowrap;font-size:11.5px;color:var(--ink-2)}
+.mpkFt{padding:7px 10px;font-size:11.5px;color:var(--ink-2);background:var(--surface-2);border-top:1px solid var(--line-2)}
+.mpkFt.none{color:var(--warn-ink);background:var(--warn-bg)}
+</style>
+<script>
+/* ================================================================
+   METC LIST — ITEM PICKER (type → store items filter → pick → linked)             build 2026-10-07e
+   ----------------------------------------------------------------
+   The Item box on the METC list is now a type-ahead over the Company Store. Typing filters store items on every word
+   (code · description · category, any order). Picking one fills Item / Category / UOM from the store, links the
+   Store item and allocates what is free (same arithmetic as the Store item dropdown → metcSet(…'inv')).
+   Nothing matching? The text stays exactly as typed, the line is NOT linked, and it falls to "To source" as before.
+   Typing the exact store description and leaving the box also links it. Keyboard: ↓ ↑ Enter Esc. */
+const MPK = { id: null, hi: 0, list: [], inp: null };
+function mpkMatch(q, pid) {
+  const t = String(q || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const rows = DB.inv.map(i => ({ i, h: `${i.code} ${i.item} ${i.cat}`.toLowerCase(), n: String(i.item).toLowerCase() })).filter(r => t.every(w => r.h.includes(w)));
+  rows.forEach(r => { r.s = !t.length ? 0 : r.n.startsWith(t[0]) ? 0 : r.n.split(/[\s\-\/(]+/).some(w => w.startsWith(t[0])) ? 1 : 2; });
+  rows.sort((a, b) => a.s - b.s || String(a.i.item).localeCompare(String(b.i.item)));
+  return rows.map(r => r.i);
+}
+function mpkHl(s, q) {
+  const ws = String(q || '').trim().split(/\s+/).filter(w => w.length > 1).map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')); s = String(s ?? '');
+  if (!ws.length) return esc(s);
+  return s.split(new RegExp('(' + ws.join('|') + ')', 'ig')).map((seg, k) => k % 2 ? '<mark>' + esc(seg) + '</mark>' : esc(seg)).join('');
+}
+function mpkPos() {
+  const p = document.getElementById('mpkPn'), el = MPK.inp; if (!p || !el || !document.body.contains(el)) return mpkHide();
+  const r = el.getBoundingClientRect(), w = Math.min(Math.max(r.width, 420), window.innerWidth - 16), h = p.offsetHeight;
+  const left = Math.max(8, Math.min(r.left, window.innerWidth - w - 8)), below = window.innerHeight - r.bottom, top = below < h + 12 && r.top > below ? Math.max(8, r.top - h - 2) : r.bottom + 2;
+  p.style.left = left + 'px'; p.style.top = top + 'px'; p.style.width = w + 'px';
+}
+function mpkHide() { const p = document.getElementById('mpkPn'); if (p) p.remove(); MPK.id = null; MPK.list = []; }
+function mpkDraw() {
+  const x = DB.metc.find(y => y.id === MPK.id), el = MPK.inp; if (!x || !el) return mpkHide();
+  const raw = el.value, q = raw === 'New item' ? '' : raw, all = mpkMatch(q), L = all.slice(0, 8); MPK.list = L; if (MPK.hi >= L.length) MPK.hi = L.length - 1;
+  let p = document.getElementById('mpkPn'); if (!p) { p = document.createElement('div'); p.id = 'mpkPn'; p.className = 'mpkPn'; p.setAttribute('role', 'listbox'); document.body.appendChild(p); }
+  const row = (i, k) => { const f = invAvail(i.code, x.pid), ser = i.ser && (i.units || []).length;
+    return `<div class="mpkRow ${k === MPK.hi ? 'on' : ''}" role="option" onmousedown="event.preventDefault();mpkPick(${x.id},'${i.code}')" onmousemove="mpkHover(${k})"><span class="c">${esc(i.code)}</span><span class="n">${mpkHl(i.item, q)}</span><span class="m"><span class="tag">${esc(i.cat)}</span><b class="${f > 0 ? '' : 'bad'}" style="${f > 0 ? '' : 'color:var(--bad-ink)'}">${f > 0 ? f + ' free' : 'none free'}</b>${ser ? `<span title="unit-tracked">▦</span>` : ''}</span></div>`; };
+  const ft = !String(q).trim() ? `<div class="mpkFt">Type to search the Company Store (${DB.inv.length} items). Not in store? Just type the description — it goes to sourcing.</div>`
+    : !L.length ? `<div class="mpkFt none">No store item matches “${esc(q.trim())}” — keep it as typed; it will be sourced (purchase).</div>`
+    : `<div class="mpkFt">${all.length > L.length ? `${all.length - L.length} more — keep typing to narrow. ` : ''}click (or ↑↓ + Enter) to pick · or keep your own wording and it goes to sourcing.</div>`;
+  p.innerHTML = L.map(row).join('') + ft; mpkPos();
+}
+function mpkHover(k) { if (MPK.hi === k) return; MPK.hi = k; document.querySelectorAll('#mpkPn .mpkRow').forEach((r, j) => r.classList.toggle('on', j === k)); }
+function mpkType(el, id) { MPK.id = id; MPK.inp = el; if (el.value === 'New item' && document.activeElement === el && !el.__sel) { el.__sel = 1; el.select(); } MPK.hi = -1; mpkDraw(); }
+function mpkKey(ev, el, id) {
+  const open = !!document.getElementById('mpkPn') && MPK.id === id, n = MPK.list.length;
+  if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') { if (!open) return mpkType(el, id); ev.preventDefault(); if (!n) return; MPK.hi = ev.key === 'ArrowDown' ? (MPK.hi + 1) % n : (MPK.hi <= 0 ? n - 1 : MPK.hi - 1); mpkDraw(); }
+  /* Enter only picks a row the person has arrowed to; otherwise the typed wording is kept as it is */
+  else if (ev.key === 'Enter' && open && MPK.hi >= 0 && MPK.list[MPK.hi]) { ev.preventDefault(); mpkPick(id, MPK.list[MPK.hi].code); }
+  else if (ev.key === 'Escape') mpkHide();
+}
+function mpkBlur() { setTimeout(() => { if (document.activeElement !== MPK.inp) mpkHide(); }, 120); }
+function mpkPick(id, code) {
+  const x = DB.metc.find(y => y.id === id), i = DB.inv.find(v => v.code === code), inp = MPK.inp; mpkHide();
+  if (!x || !i) return; if (!canEdit(['Project Engineer'])) return toast('Blocked: read-only');
+  if (inp) { inp.onchange = null; inp.value = i.item; }   /* the box is about to be re-drawn; stop it committing the half-typed text on the way out */
+  x.item = i.item; x.cat = METC_CAT.includes(i.cat) ? i.cat : x.cat; if (i.uom) x.uom = i.uom; x.inv = i.code;
+  x.alloc = Math.min(+x.qty || 0, Math.max(0, invAvail(i.code, x.pid))); metcAutoSrc(x);
+  persist(); planRender();
+  toast(`${i.code} · ${i.item} — ${toBuy(x) > 0 ? `${x.alloc} from store, ${toBuy(x)} to source` : `${x.alloc} allocated from store`}`);
+}
+/* free text: stays as typed. An exact store description links itself (same as "Check against company store"). */
+function mpkCommit(id, v) {
+  const x = DB.metc.find(y => y.id === id); if (!x) return; if (!canEdit(['Project Engineer'])) return toast('Blocked: read-only');
+  const t = String(v || '').trim(), hit = t && !x.inv ? DB.inv.find(i => String(i.item).toLowerCase() === t.toLowerCase()) : null;
+  if (hit) return mpkPick(id, hit.code);
+  metcSet(id, 'item', t);
+}
+function mpkTd(x) {
+  return `<td class="ed"><input class="ti" id="mc_${x.id}_item" type="text" value="${esc(x.item ?? '')}" autocomplete="off" placeholder="Type to search the store…" role="combobox" aria-autocomplete="list" onfocus="mpkType(this,${x.id})" oninput="mpkType(this,${x.id})" onkeydown="mpkKey(event,this,${x.id})" onblur="mpkBlur()" onchange="mpkCommit(${x.id},this.value)"></td>`;
+}
+window.addEventListener('scroll', () => { if (MPK.id) mpkPos(); }, true);
+window.addEventListener('resize', () => { if (MPK.id) mpkPos(); });
+/* a freshly added line: cursor straight into the Item box */
+(function () {
+  const __op = metcOp;
+  metcOp = function (op, id) {
+    const before = op === 'add' ? Math.max(0, ...DB.metc.map(x => x.id)) : 0; __op.apply(this, arguments);
+    if (op === 'add') { const n = DB.metc.filter(x => x.id > before).pop(), el = n && document.getElementById('mc_' + n.id + '_item'); if (el) { el.focus(); el.select(); } }
+  };
+})();
 </script>
 <style>
 .svBar{position:fixed;left:50%;transform:translateX(-50%);bottom:14px;z-index:90;display:flex;align-items:center;gap:9px;
