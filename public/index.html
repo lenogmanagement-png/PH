@@ -436,7 +436,7 @@ const CFG = {
      overdue alerts, update cadence, the S-curve as-of point, document ageing,
      the LAP week and every watch list — so it must be the real date, in Labuan
      time, not the machine's UTC date and not a frozen prototype constant. */
-  BUILD: '2026-10-07c',      /* shown in Setup and on the as-of badge — check this after a republish */
+  BUILD: '2026-10-07d',      /* shown in Setup and on the as-of badge — check this after a republish */
   TODAY: (() => {
     try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur' }).format(new Date()); }
     catch (e) { return new Date(Date.now() + 288e5).toISOString().slice(0, 10); }   /* UTC+8, no DST in Malaysia */
@@ -9687,7 +9687,7 @@ function invOp(op, code, k, v) {
   if (!canEdit(STORE_EDIT)) return toast('Blocked: the store is maintained by the Project Engineer, Project Supervisor or PSC');
   if (op === 'add') {
     const c = invNextCode();
-    DB.inv.push({ code: c, item: '', cat: METC_CAT[0], uom: 'pcs', onHand: 0, min: 0, loc: '', note: '' });
+    DB.inv.push({ code: c, item: '', cat: METC_CAT[0], uom: 'pcs', onHand: 0, min: 0, loc: '', note: '', ser: false, cal: false, units: [] });
     hist(0, `Company store: item ${c} added`);
   }
   if (op === 'set') {
@@ -9698,6 +9698,7 @@ function invOp(op, code, k, v) {
   }
   if (op === 'del') {
     const i = DB.inv.find(x => x.code === code); if (!i) return;
+    if ((i.units || []).length) return toast(`Blocked: ${code} has ${i.units.length} listed unit(s) — remove them first`);
     const used = invAlloc(code);
     if (used) return toast(`Blocked: ${used} allocated to projects — free it before removing ${code}`);
     DB.inv.splice(DB.inv.indexOf(i), 1);
@@ -9735,7 +9736,7 @@ function siRender() {
       : `<div class="info-box mt"><b>${r.add.length}</b> new · <b>${r.chg.length}</b> updated · <b>${r.gone.length}</b> removed · <b>${r.rej.length}</b> rejected</div>
          ${r.gone.length && r.gone.length === DB.inv.length ? `<div class="note-box mt">This list matches none of the ${DB.inv.length} item(s) in the store — applying it would remove all of them. Check it is the right list.</div>` : ''}
          ${r.gone.length ? `<details class="mt"><summary class="small"><b>${r.gone.length} item(s) will be removed</b> — not in this list</summary><ul class="small muted">${r.gone.slice(0, 30).map(i => `<li>${esc(i.code)} · ${esc(i.item)}</li>`).join('')}</ul></details>` : ''}
-         ${r.held.length ? `<div class="note-box mt">${r.held.length} item(s) are not in this list but stay, because a project has stock allocated from them: ${r.held.slice(0, 6).map(i => esc(i.code)).join(', ')}${r.held.length > 6 ? ' …' : ''}</div>` : ''}
+         ${r.held.length ? `<div class="note-box mt">${r.held.length} item(s) are not in this list but stay, because a project has stock allocated from them or they carry a unit register: ${r.held.slice(0, 6).map(i => esc(i.code)).join(', ')}${r.held.length > 6 ? ' …' : ''}</div>` : ''}
          ${r.rej.length ? `<ul class="small muted">${r.rej.slice(0, 6).map(x => `<li>Row ${x.row}: ${esc(x.why)}</li>`).join('')}</ul>` : ''}
          <div class="btnrow"><button class="btn pri" onclick="siApply()">Apply ${r.add.length} new + ${r.chg.length} updated + ${r.gone.length} removed</button></div>`) : ''}
     </div></div></div>`;
@@ -9763,7 +9764,7 @@ function siRead() {
      it no longer carries is removed — unless a METC allocation still points at it, in which case it stays
      (removing it would orphan the project's reservation) and is listed for a manual decision. */
   const inFile = new Set(add.concat(chg).map(o => o.code)), missing = DB.inv.filter(i => !inFile.has(i.code));
-  const held = missing.filter(i => invAlloc(i.code) > 0), gone = missing.filter(i => !(invAlloc(i.code) > 0));
+  const held = missing.filter(i => invAlloc(i.code) > 0 || (i.units || []).length), gone = missing.filter(i => !(invAlloc(i.code) > 0 || (i.units || []).length));
   SI.res = { add, chg, rej, gone, held }; siRender();
 }
 function siApply() {
@@ -10681,6 +10682,285 @@ function delInstall() {
     return h + `<div class="mt">${card('Deleted records', rows.length ? `<div class="tw"><table class="t"><thead><tr><th>Deleted</th><th>Project</th><th>Record</th><th>By</th><th>Reason</th><th></th></tr></thead><tbody>${rows.map(([x, i]) => `<tr><td class="small">${fmtD(x.d)}</td><td class="mono small">${esc(typeof pcode === 'function' && x.pid ? pcode(x.pid) : '—')}</td><td>${esc(DEL_REG[x.del.c] ? DEL_REG[x.del.c].lbl : x.del.c)} <span class="mono small">${esc(String(x.del.r.id))}</span><div class="small muted">${esc(x.a.replace(/^Deleted [^—]*— /, '').split(' · reason:')[0])}</div></td><td class="small">${esc(x.by)}</td><td class="small">${esc((x.a.split(' · reason: ')[1] || '').split(' · ')[0])}</td><td><button class="btn sm" onclick="delRestore(${i})">Restore</button></td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">Nothing deleted.</div>', { note: 'CPO only · restore puts the record back exactly as it was', src: 'history log · deleted by the creator or the CPO, with a reason' })}</div>`;
   };
 })();
+</script>
+<style>
+.stuTog{border:0;background:none;cursor:pointer;color:var(--ink-2);font-size:13px;padding:2px 6px;border-radius:6px}
+.stuTog:hover{background:var(--surface-2);color:var(--ink)}
+.stuTw{container-type:inline-size}
+.stuPanel{background:var(--surface-2);padding:10px 12px 12px;border-radius:8px;position:sticky;left:0;box-sizing:border-box;width:calc(100cqw - 4px);max-width:100%}
+.stuHead{display:flex;gap:10px 16px;align-items:center;flex-wrap:wrap;margin:0 0 8px}
+.stuHead label{display:inline-flex;gap:6px;align-items:center;font-size:12.5px;white-space:nowrap}
+.stT td.mono{white-space:nowrap}
+.stT td input[type=text],.stT td select{min-width:90px}
+.stuU td input,.stuU td select{width:100%;min-width:0}
+.stuRow{display:grid;grid-template-columns:minmax(80px,130px) minmax(0,1fr) 44px;gap:8px;align-items:center;font-size:12.5px;padding:4px 0}
+.stuTrk{height:14px;background:var(--line-2);border-radius:5px;overflow:hidden}
+.stuStack{display:flex;height:100%}.stuStack i{display:block;height:100%}
+.stuV{text-align:right;font-weight:650}
+.stuLg{display:flex;gap:6px 14px;flex-wrap:wrap;font-size:11.5px;color:var(--ink-2);margin-top:8px}
+.stuLg i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+.stuCols{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:8px;height:190px;align-items:stretch}
+.stuCol{display:flex;flex-direction:column;align-items:center;gap:3px;min-width:0;font-size:11.5px}
+.stuCol .stuT{flex:1;width:100%;display:flex;align-items:flex-end;border-bottom:1px solid var(--line)}
+.stuCol .stuT i{display:block;width:100%;min-height:0;border-radius:4px 4px 0 0}
+.stuCol span{color:var(--ink-2);white-space:nowrap}
+.stuCol b{min-height:15px}
+</style>
+<script>
+/* ================================================================
+   COMPANY STORE — UNIT REGISTER (serial no · calibration)   build 2026-10-07d
+   ----------------------------------------------------------------
+   An item can be switched to "Serialised". It then carries a list of units:
+     sub no ST-001-03 (item code + a number that is never re-used) · serial no · status · location ·
+     calibration cert no · issue date · due date · remarks.
+   Stored INSIDE the existing store item (DB.inv[].units) — no new store, no server change.
+   Item fields added:  ser (serialised) · cal (calibration required) · units[] · nextU (next unit number)
+   On hand of a serialised item = its units that are "In service" (typed value is ignored once units exist),
+   so METC allocation / availability read the right number with no other change.
+   Calibration state is shown, never enforced here: it does not change Available (agreed scope for this step).
+   ================================================================ */
+const STORE_UNIT_ST = ['In service', 'Out for calibration', 'Under repair', 'Retired'];
+const STORE_CAL_SOON = 30;          /* days: a certificate due inside this is "due soon" */
+S.stOpen = null;
+
+const stuNo = (i, u) => `${i.code}-${String(u.n).padStart(2, '0')}`;
+function stuState(i, u) {
+  if (!i.cal || u.st === 'Retired') return { k: 'na' };
+  if (!u.due) return { k: 'none' };
+  const d = days(CFG.TODAY, u.due);
+  return d < 0 ? { k: 'exp', d } : d <= STORE_CAL_SOON ? { k: 'soon', d } : { k: 'valid', d };
+}
+const stuBadge = s => ({
+  na: '<span class="muted small">—</span>',
+  none: '<span class="b warn">No cert date</span>',
+  valid: `<span class="b good">Valid · ${s.d} d</span>`,
+  soon: `<span class="b warn">Due in ${s.d} d</span>`,
+  exp: `<span class="b bad">Expired ${-s.d} d</span>`
+}[s.k]);
+const stuLive = i => (i.units || []).filter(u => u.st !== 'Retired');
+function invSync(i) { if (i && i.ser && (i.units || []).length) i.onHand = (i.units || []).filter(u => u.st === 'In service').length; }
+
+/* summary used by the cards and the table */
+function stuStats() {
+  const A = { items: DB.inv.length, ser: 0, serItems: 0, valid: 0, soon: 0, exp: 0, none: 0, na: 0, outCal: 0, repair: 0, equip: 0, byCat: {}, due: {} };
+  const EQ = ['Equipment', 'Tools'];
+  DB.inv.forEach(i => {
+    if (EQ.includes(i.cat)) A.equip += +i.onHand || 0;
+    const c = A.byCat[i.cat] = A.byCat[i.cat] || { valid: 0, soon: 0, exp: 0, none: 0, na: 0, qty: 0 };
+    if (!i.ser || !(i.units || []).length) { c.qty += +i.onHand || 0; return; }
+    A.serItems++;
+    stuLive(i).forEach(u => {
+      A.ser++; const s = stuState(i, u); A[s.k]++; c[s.k]++;
+      if (u.st === 'Out for calibration') A.outCal++; if (u.st === 'Under repair') A.repair++;
+      if (u.due && i.cal) { const m = s.k === 'exp' ? 'exp' : u.due.slice(0, 7); A.due[m] = (A.due[m] || 0) + 1; }
+    });
+  });
+  return A;
+}
+
+/* ---------------- operations ---------------- */
+const stuOk = () => canEdit(STORE_EDIT) || toast('Blocked: the store is maintained by the Project Engineer, Project Supervisor or PSC') && false;
+function stuToggle(code) { S.stOpen = S.stOpen === code ? null : code; route(); }
+function stuItem(code, k, v) {
+  if (!stuOk()) return; const i = DB.inv.find(x => x.code === code); if (!i) return;
+  if (k === 'ser') {
+    if (!v && (i.units || []).length) return toast('Blocked: remove the listed units first — or leave the item serialised'), route();
+    i.ser = !!v; i.units = i.units || []; hist(0, `Company store ${code}: ${v ? 'serialised — units tracked by serial no' : 'back to quantity only'}`);
+  }
+  if (k === 'cal') { i.cal = !!v; hist(0, `Company store ${code}: calibration ${v ? 'required' : 'not required'}`); }
+  persist(); route();
+}
+function stuNextN(i) { return Math.max(i.nextU || 0, ...(i.units || []).map(u => u.n || 0)) + 1; }
+function stuBlank(i) { const n = stuNextN(i); i.nextU = n; return { n, sn: '', st: 'In service', loc: '', certNo: '', certDate: '', due: '', note: '' }; }
+function stuAdd(code, count) {
+  if (!stuOk()) return; const i = DB.inv.find(x => x.code === code); if (!i || !i.ser) return;
+  i.units = i.units || []; const k = Math.max(1, Math.min(200, +count || 1));
+  for (let x = 0; x < k; x++) i.units.push(stuBlank(i));
+  invSync(i); hist(0, `Company store ${code}: ${k} unit slot(s) added`); persist(); route();
+}
+function stuSlots(code) {
+  const i = DB.inv.find(x => x.code === code); if (!i) return; const need = Math.max(0, (+i.onHand || 0) - (i.units || []).length);
+  if (!need) return toast('Nothing to create — the units already cover the quantity on hand'); stuAdd(code, need);
+}
+function stuSet(code, n, k, v) {
+  if (!stuOk()) return; const i = DB.inv.find(x => x.code === code), u = i && (i.units || []).find(x => x.n === n); if (!u) return;
+  v = String(v ?? '').trim();
+  if (k === 'sn' && v) {
+    const dup = DB.inv.some(q => (q.units || []).some(w => w !== u && String(w.sn).toLowerCase() === v.toLowerCase()));
+    if (dup) { toast(`Blocked: serial no. ${v} is already in the store register`); return route(); }
+  }
+  if (['certDate', 'due'].includes(k)) {
+    if (v && !/^\d{4}-\d{2}-\d{2}$/.test(v)) return;
+    const cd = k === 'certDate' ? v : u.certDate, dd = k === 'due' ? v : u.due;
+    if (cd && dd && dd < cd) { toast('Blocked: the due date cannot be before the calibration date'); return route(); }
+  }
+  const was = u[k]; u[k] = v;
+  if (was !== v) { hist(0, `Company store ${stuNo(i, u)} · ${k}: ${was || '—'} → ${v || '—'}`); if (k === 'st') invSync(i); }
+  persist(); route();
+}
+function stuDel(code, n) {
+  if (!stuOk()) return; const i = DB.inv.find(x => x.code === code), u = i && (i.units || []).find(x => x.n === n); if (!u) return;
+  i.units.splice(i.units.indexOf(u), 1); invSync(i);
+  if (!i.units.length) { /* back to the last typed quantity */ }
+  hist(0, `Company store: unit ${stuNo(i, u)} (${u.sn || 'no serial'}) removed`); persist(); route();
+}
+
+/* ---------------- paste serials from Excel ---------------- */
+let SZ = null;
+const MON3 = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+function stuDate(s) {
+  s = String(s ?? '').trim(); if (!s) return '';
+  let y, m, d, x;
+  if ((x = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(s))) { y = +x[1]; m = +x[2]; d = +x[3]; }
+  else if ((x = /^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2,4})$/.exec(s))) { d = +x[1]; m = +x[2]; y = +x[3]; if (y < 100) y += 2000; }
+  else if ((x = /^(\d{1,2})[\s\-]([A-Za-z]{3})[a-z]*[\s\-,]*(\d{2,4})$/.exec(s))) { d = +x[1]; m = MON3.indexOf(x[2].toLowerCase()) + 1; y = +x[3]; if (y < 100) y += 2000; }
+  else if (/^\d{5}$/.test(s)) { const t = new Date(Date.UTC(1899, 11, 30) + (+s) * 864e5); y = t.getUTCFullYear(); m = t.getUTCMonth() + 1; d = t.getUTCDate(); }
+  else return null;
+  if (!(m >= 1 && m <= 12 && d >= 1 && d <= 31 && y >= 1990 && y <= 2100)) return null;
+  const t = new Date(Date.UTC(y, m - 1, d)); if (t.getUTCMonth() !== m - 1) return null;
+  return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+}
+function szOpen(code) {
+  if (!stuOk()) return; const i = DB.inv.find(x => x.code === code); if (!i || !i.ser) return;
+  SZ = { code, res: null }; szRender();
+}
+function szRender() {
+  const i = DB.inv.find(x => x.code === SZ.code), r = SZ.res;
+  $('#modalRoot').innerHTML = `<div class="modal"><div class="sheet"><div class="hd"><h3>Paste serial numbers — ${esc(i.code)} · ${esc(i.item)}</h3><button class="xbtn" onclick="closeModal()">×</button></div><div class="bd">
+    <div class="small muted">One unit per line, copied from Excel. Columns: <b>Serial no · Cert no · Calibration date · Due date · Location · Remarks</b> (only the serial no is required).
+      Dates: 2026-10-07, 07/10/2026 or 7 Oct 2026. A serial no already on this item is <b>updated</b>; a new one fills an empty unit slot first, otherwise a new unit is added. Nothing is removed.</div>
+    <label style="margin-top:10px;display:block"><textarea id="szPaste" rows="9" placeholder="WM-24-0012&#9;CAL/2026/0345&#9;2026-03-01&#9;2027-03-01&#9;Yard A"></textarea></label>
+    <div class="btnrow"><button class="btn" onclick="szRead()">Read rows</button></div>
+    ${r ? `<div class="info-box mt"><b>${r.add.length}</b> new · <b>${r.upd.length}</b> updated · <b>${r.rej.length}</b> rejected</div>
+      ${r.rej.length ? `<ul class="small muted">${r.rej.slice(0, 8).map(x => `<li>Row ${x.row}: ${esc(x.why)}</li>`).join('')}</ul>` : ''}
+      ${r.add.length + r.upd.length ? `<div class="btnrow"><button class="btn pri" onclick="szApply()">Apply ${r.add.length} new + ${r.upd.length} updated</button></div>` : ''}` : ''}
+    </div></div></div>`;
+}
+function szRead() {
+  const t = ($('#szPaste') || {}).value || ''; if (!t.trim()) return toast('Paste the rows first');
+  const i = DB.inv.find(x => x.code === SZ.code), rows = t.replace(/\r/g, '').split('\n').filter(l => l.trim()).map(l => l.split('\t').map(x => String(x ?? '').trim()));
+  let h = 0; if (/serial/i.test(rows[0][0] || '')) h = 1;
+  const add = [], upd = [], rej = [], seen = new Set(), mine = new Map((i.units || []).map(u => [String(u.sn).toLowerCase(), u]));
+  for (let r = h; r < rows.length; r++) {
+    const c = rows[r], sn = c[0]; if (!sn) { rej.push({ row: r + 1, why: 'no serial no.' }); continue; }
+    if (seen.has(sn.toLowerCase())) { rej.push({ row: r + 1, why: `${sn} is repeated in the paste` }); continue; }
+    const other = DB.inv.find(q => q !== i && (q.units || []).some(w => String(w.sn).toLowerCase() === sn.toLowerCase()));
+    if (other) { rej.push({ row: r + 1, why: `${sn} is already a unit of ${other.code}` }); continue; }
+    const cd = stuDate(c[2]), dd = stuDate(c[3]);
+    if (cd === null) { rej.push({ row: r + 1, why: `calibration date "${c[2]}" not recognised` }); continue; }
+    if (dd === null) { rej.push({ row: r + 1, why: `due date "${c[3]}" not recognised` }); continue; }
+    if (cd && dd && dd < cd) { rej.push({ row: r + 1, why: 'due date is before the calibration date' }); continue; }
+    seen.add(sn.toLowerCase());
+    const o = { sn, certNo: c[1] || '', certDate: cd, due: dd, loc: c[4] || '', note: c[5] || '', row: r + 1 };
+    (mine.has(sn.toLowerCase()) ? upd : add).push(o);
+  }
+  SZ.res = { add, upd, rej }; szRender();
+}
+function szApply() {
+  if (!stuOk()) return; const r = SZ.res, i = DB.inv.find(x => x.code === SZ.code); if (!r || !i) return;
+  i.units = i.units || [];
+  r.upd.forEach(o => { const u = i.units.find(x => String(x.sn).toLowerCase() === o.sn.toLowerCase()); ['certNo', 'certDate', 'due', 'loc', 'note'].forEach(k => { if (o[k]) u[k] = o[k]; }); });
+  r.add.forEach(o => { let u = i.units.find(x => !x.sn); if (!u) { u = stuBlank(i); i.units.push(u); } Object.assign(u, { sn: o.sn, certNo: o.certNo, certDate: o.certDate, due: o.due, loc: o.loc, note: o.note }); });
+  invSync(i); hist(0, `Company store ${i.code}: serial list pasted — ${r.add.length} new, ${r.upd.length} updated`);
+  persist(); closeModal(); toast(`${i.code}: ${r.add.length} new, ${r.upd.length} updated`); route();
+}
+function exStoreUnits() {
+  const rows = []; DB.inv.forEach(i => (i.units || []).forEach(u => rows.push({ i, u })));
+  xCsv(`StoreUnits_${xTag('LENOG')}.csv`, [['Sub no.', r => stuNo(r.i, r.u)], ['Item code', r => r.i.code], ['Item', r => r.i.item], ['Category', r => r.i.cat], ['Serial no.', r => r.u.sn], ['Status', r => r.u.st],
+    ['Location', r => r.u.loc], ['Cert no.', r => r.u.certNo], ['Calibration date', r => r.u.certDate], ['Due date', r => r.u.due],
+    ['Calibration state', r => { const s = stuState(r.i, r.u); return { na: 'n/a', none: 'no cert date', valid: 'valid', soon: 'due soon', exp: 'expired' }[s.k]; }], ['Remarks', r => r.u.note]], rows);
+}
+
+/* ---------------- cards ---------------- */
+function stuCards() {
+  const A = stuStats(); if (!A.items) return '';
+  const C = { valid: 'var(--good)', soon: 'var(--warn)', exp: 'var(--bad)', none: 'var(--ink-3)', na: 'var(--line)', qty: 'var(--info)' };
+  const NM = { valid: 'Calibration valid', soon: `Due within ${STORE_CAL_SOON} d`, exp: 'Expired', none: 'No cert date', na: 'Calibration not required', qty: 'Quantity only (not unit-tracked)' };
+  const low = DB.inv.filter(i => (i.min || 0) > 0 && invAvail(i.code, -1) < i.min).length, out = A.outCal + A.repair;
+  const kp = `<div class="kpis">${kpi('Equipment & tools', A.equip, 'on hand (Equipment + Tools)')}${kpi('Unit-tracked', A.ser, `${A.serItems} serialised item${A.serItems === 1 ? '' : 's'}`)}${kpi('Calibration valid', A.valid, 'in date', A.valid ? 'good' : '')}${kpi('Due ≤ ' + STORE_CAL_SOON + ' d', A.soon, 'renew soon', A.soon ? 'warn' : 'good')}${kpi('Expired', A.exp, A.exp ? 'do not issue' : 'none', A.exp ? 'bad' : 'good')}${kpi('No cert date', A.none, 'calibration required, date missing', A.none ? 'warn' : 'good')}${kpi('Out of service', out, `${A.outCal} at calibration · ${A.repair} repair`, out ? 'warn' : '')}${kpi('Below minimum', low, 'items', low ? 'warn' : 'good')}</div>`;
+  if (!A.ser) return kp + `<div class="info-box mt">No unit register yet. Open an item (▸) and tick <b>Serialised</b> to list its serial numbers and calibration certificates.</div>`;
+  /* by category: stacked bar of the units + quantity-only stock */
+  const EQ = ['Equipment', 'Tools'], cats = Object.keys(A.byCat).filter(c => EQ.includes(c) || DB.inv.some(i => i.cat === c && i.ser && (i.units || []).length));
+  const tot = c => Object.values(A.byCat[c]).reduce((a, b) => a + b, 0), mx = Math.max(1, ...cats.map(tot));
+  const cat = cats.map(c => { const o = A.byCat[c], T = tot(c); return `<div class="stuRow"><span title="${esc(c)}">${esc(c)}</span><div class="stuTrk" style="width:${T / mx * 100}%;min-width:6px"><div class="stuStack">${['valid', 'soon', 'exp', 'none', 'na', 'qty'].filter(k => o[k]).map(k => `<i style="flex:${o[k]};background:${C[k]}" data-tip="<b>${esc(c)}</b>${esc(NM[k])}: ${o[k]}"></i>`).join('')}</div></div><span class="stuV">${T}</span></div>`; }).join('');
+  const lg = `<div class="stuLg">${['valid', 'soon', 'exp', 'none', 'na', 'qty'].map(k => `<span><i style="background:${C[k]}"></i>${esc(NM[k])}</span>`).join('')}</div>`;
+  /* due by month: expired bucket + next 6 months */
+  const mon = []; for (let k = 0; k < 6; k++) { const d = addDays(CFG.TODAY.slice(0, 7) + '-01', 31 * k); mon.push(d.slice(0, 7)); }
+  const cols = [{ n: 'Expired', v: A.due.exp || 0, c: C.exp }].concat([...new Set(mon)].map(m => ({ n: ymLabel(m), v: A.due[m] || 0, c: m === CFG.TODAY.slice(0, 7) ? C.soon : C.valid })));
+  const cmx = Math.max(1, ...cols.map(x => x.v));
+  const due = `<div class="stuCols">${cols.map(x => `<div class="stuCol"><b>${x.v || ''}</b><div class="stuT"><i style="height:${x.v / cmx * 100}%;background:${x.c}" data-tip="<b>${esc(x.n)}</b>${x.v} calibration${x.v === 1 ? '' : 's'} due"></i></div><span>${esc(x.n)}</span></div>`).join('')}</div>`;
+  const dn = donut([{ n: 'Valid', v: A.valid, c: C.valid }, { n: 'Due soon', v: A.soon, c: C.soon }, { n: 'Expired', v: A.exp, c: C.exp }, { n: 'No cert date', v: A.none, c: C.none }, { n: 'Calibration not required', v: A.na, c: C.na }], A.ser, 'units');
+  return kp + `<div class="grid g3 mt">${card('Units by category', cat + lg, { note: 'equipment & tools · consumables excluded unless unit-tracked' })}${card('Calibration status', dn, { note: 'all unit-tracked items' })}${card('Calibrations falling due', due, { note: 'expired + next 6 months' })}</div>`;
+}
+
+/* ---------------- the register ---------------- */
+function stuUnits(i, ed, cols) {
+  const U = i.units || [], cal = !!i.cal;
+  const f = (u, k, type, extra) => ed ? `<td><input class="ti" type="${type}" value="${esc(u[k] ?? '')}" ${extra || ''} onchange="stuSet('${i.code}',${u.n},'${k}',this.value)"></td>` : `<td class="${type === 'date' ? 'small' : ''}">${type === 'date' ? fmtD(u[k]) : esc(u[k] || '—')}</td>`;
+  const rows = U.map(u => { const s = stuState(i, u);
+    return `<tr><td class="mono small">${esc(stuNo(i, u))}</td>${f(u, 'sn', 'text', 'placeholder="serial no."')}
+      ${ed ? `<td><select class="ti" onchange="stuSet('${i.code}',${u.n},'st',this.value)">${STORE_UNIT_ST.map(x => `<option ${x === u.st ? 'selected' : ''}>${x}</option>`).join('')}</select></td>` : `<td><span class="b ${u.st === 'In service' ? 'good' : u.st === 'Retired' ? 'mute' : 'warn'}">${esc(u.st)}</span></td>`}
+      ${f(u, 'loc', 'text')}
+      ${cal ? f(u, 'certNo', 'text') + f(u, 'certDate', 'date') + f(u, 'due', 'date') + `<td>${stuBadge(s)}</td>` : ''}
+      ${f(u, 'note', 'text')}${ed ? `<td><button class="xbtn" title="Remove this unit" onclick="stuDel('${i.code}',${u.n})">×</button></td>` : ''}</tr>`; }).join('');
+  const gap = Math.max(0, (+i.onHand || 0) - U.length);
+  return `<tr class="open"><td colspan="${cols}"><div class="stuPanel">
+    <div class="stuHead"><b>${esc(i.code)} · ${esc(i.item || 'item')}</b>
+      ${ed ? `<label><input type="checkbox" ${i.ser ? 'checked' : ''} onchange="stuItem('${i.code}','ser',this.checked)"> Serialised (track each unit)</label>${i.ser ? `<label><input type="checkbox" ${i.cal ? 'checked' : ''} onchange="stuItem('${i.code}','cal',this.checked)"> Calibration required</label>` : ''}` : `<span class="small muted">${i.ser ? 'Serialised' : 'By quantity'}${i.ser && i.cal ? ' · calibration required' : ''}</span>`}
+      <span class="sp" style="flex:1"></span>
+      ${i.ser ? `<button class="btn sm" onclick="exStoreUnits()">⇩ Units (CSV)</button>${ed ? `<button class="btn sm" onclick="szOpen('${i.code}')">⇧ Paste serials</button><button class="btn sm pri" onclick="stuAdd('${i.code}',1)">+ Add unit</button>` : ''}` : ''}</div>
+    ${!i.ser ? `<div class="small muted">Tracked by quantity only (${+i.onHand || 0} ${esc(i.uom)} on hand). Tick <b>Serialised</b> if each unit has its own serial no. — welding machines, gas detectors, torque wrenches.</div>`
+      : `${gap && ed ? `<div class="note-box" style="margin-bottom:8px">${+i.onHand} on hand but ${U.length ? 'only ' + U.length : 'no'} unit${U.length === 1 ? '' : 's'} listed. <button class="btn sm" onclick="stuSlots('${i.code}')">Create ${gap} empty unit slot${gap === 1 ? '' : 's'}</button> then fill in the serial numbers, or paste them from Excel.</div>` : ''}
+      <div class="tw"><table class="t stuU"><thead><tr><th>Sub no.</th><th style="min-width:130px">Serial no.</th><th style="min-width:130px">Status</th><th style="min-width:110px">Location</th>${i.cal ? '<th style="min-width:120px">Cert no.</th><th style="min-width:128px">Calibrated</th><th style="min-width:128px">Due</th><th>Validity</th>' : ''}<th style="min-width:130px">Remarks</th>${ed ? '<th></th>' : ''}</tr></thead>
+      <tbody>${rows || `<tr><td colspan="${cols}" class="empty">No units listed yet.</td></tr>`}</tbody></table></div>
+      <div class="small muted" style="margin-top:6px">On hand = units <b>In service</b> (${(i.units || []).filter(u => u.st === 'In service').length}). Out for calibration, under repair and retired units are listed but not counted.${i.cal ? ` Calibration shown, not enforced: it does not change Available.` : ''}</div>`}
+  </div></td></tr>`;
+}
+ROUTES.store = () => {
+  const ed = canEdit(STORE_EDIT), r = role();
+  const low = DB.inv.filter(i => (i.min || 0) > 0 && invAvail(i.code, -1) < i.min);
+  const f = (i, k, type, extra) => `<td class="${type === 'number' ? 'n' : ''}"><input class="ti" type="${type}" value="${esc(i[k] ?? '')}" ${extra || ''} onchange="invOp('set','${i.code}','${k}',this.value)"></td>`;
+  const sl = (i, k, arr) => `<td><select class="ti" onchange="invOp('set','${i.code}','${k}',this.value)">${arr.map(o => `<option ${o === i[k] ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select></td>`;
+  const COLS = ed ? 12 : 10;
+  const rows = DB.inv.length ? DB.inv.map(i => {
+    const al = invAlloc(i.code), av = invAvail(i.code, -1), tracked = i.ser && (i.units || []).length, open = S.stOpen === i.code;
+    let sum2 = '<span class="muted small">By quantity</span>';
+    if (i.ser) {
+      const L = stuLive(i), st = { valid: 0, soon: 0, exp: 0, none: 0 }; L.forEach(u => { const s = stuState(i, u); if (st[s.k] != null) st[s.k]++; });
+      sum2 = `<span class="small"><b>${L.length}</b> unit${L.length === 1 ? '' : 's'}</span>${i.cal ? ` ${st.exp ? `<span class="b bad">${st.exp} expired</span>` : ''}${st.soon ? `<span class="b warn">${st.soon} due</span>` : ''}${st.none ? `<span class="b warn">${st.none} no date</span>` : ''}${!st.exp && !st.soon && !st.none && L.length ? '<span class="b good">in date</span>' : ''}` : ''}${!tracked ? ' <span class="b warn">none listed</span>' : ''}`;
+    }
+    return `<tr><td><button class="stuTog" title="${open ? 'Hide' : 'Show'} units" onclick="stuToggle('${i.code}')">${open ? '▾' : '▸'}</button></td><td class="mono">${i.code}</td>
+      ${ed ? f(i, 'item', 'text') : `<td>${esc(i.item)}</td>`}
+      ${ed ? sl(i, 'cat', METC_CAT) : `<td>${esc(i.cat)}</td>`}
+      ${ed ? f(i, 'uom', 'text', 'style="width:70px"') : `<td>${esc(i.uom)}</td>`}
+      ${ed && !tracked ? f(i, 'onHand', 'number', 'min="0"') : `<td class="n" title="${tracked ? 'Counted from the units In service' : ''}">${i.onHand}</td>`}
+      <td class="n">${al || '—'}</td>
+      <td class="n"><b class="${av < 0 ? 'bad' : ''}">${av}</b></td>
+      ${ed ? f(i, 'min', 'number', 'min="0"') : `<td class="n">${i.min || '—'}</td>`}
+      <td style="min-width:140px">${sum2}</td>
+      ${ed ? f(i, 'loc', 'text') : `<td>${esc(i.loc || '')}</td>`}
+      ${ed ? `<td><button class="xbtn" title="Remove" onclick="invOp('del','${i.code}')">×</button></td>` : ''}</tr>${open ? stuUnits(i, ed, COLS) : ''}`;
+  }).join('') : `<tr><td colspan="${COLS}"><div class="empty">No store items yet. ${ed ? 'Add one, or import your stock list.' : ''}</div></td></tr>`;
+
+  return `<div class="ph"><div><div class="crumb">Setup</div><h1>Company Store</h1>
+      <div class="sub">Stock held by LENOG and shared by every project. METC readiness checks against this list, and what a project allocates is reserved here. Open an item (▸) to list its serial numbers and calibration certificates.</div></div>
+      <div class="sp"></div>
+      <button class="btn sm" onclick="exStore()">⇩ Export</button><button class="btn sm" onclick="exStoreUnits()">⇩ Units</button>
+      ${ed ? `<button class="btn sm" onclick="siOpen()">⇧ Import</button><button class="btn pri" onclick="invOp('add')">+ Add item</button>` : ''}</div>
+    ${low.length ? `<div class="note-box"><b>${low.length} item(s) below minimum:</b> ${low.map(i => `${esc(i.item)} (${invAvail(i.code, -1)} of ${i.min})`).slice(0, 6).join(' · ')}</div>` : ''}
+    ${ed ? '' : `<div class="info-box">${esc(r)} views the store. Project Engineer, Project Supervisor or PSC maintain it.</div>`}
+    ${stuCards()}
+    <div class="mt">${card('Store items', `<div class="tw stuTw"><table class="t stT"><thead><tr><th style="width:34px"></th>
+      <th>Code</th><th style="min-width:170px">Item</th><th style="min-width:110px">Category</th><th>UOM</th>
+      <th class="n">On hand</th><th class="n" data-tip="Reserved by projects through METC">Allocated</th>
+      <th class="n">Available</th><th class="n" data-tip="Raise a re-order alert below this">Min.</th>
+      <th style="min-width:140px">Units / calibration</th><th style="min-width:90px">Location</th>${ed ? '<th></th>' : ''}</tr></thead>
+      <tbody>${rows}</tbody></table></div>`,
+    { note: `${DB.inv.length} item(s) · available = on hand − allocated to projects` })}</div>
+    <div class="small muted" style="margin-top:10px">Hub build <b>${CFG.BUILD}</b></div>`;
+};
+/* a full refresh from the Excel import must never leave a serialised item with a typed quantity */
+(function () { const __a = siApply; siApply = function () { __a.apply(this, arguments); DB.inv.forEach(invSync); persist(); }; })();
 </script>
 <style>
 .svBar{position:fixed;left:50%;transform:translateX(-50%);bottom:14px;z-index:90;display:flex;align-items:center;gap:9px;
