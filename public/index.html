@@ -436,7 +436,7 @@ const CFG = {
      overdue alerts, update cadence, the S-curve as-of point, document ageing,
      the LAP week and every watch list — so it must be the real date, in Labuan
      time, not the machine's UTC date and not a frozen prototype constant. */
-  BUILD: '2026-10-07f',      /* shown in Setup and on the as-of badge — check this after a republish */
+  BUILD: '2026-10-08a',      /* shown in Setup and on the as-of badge — check this after a republish */
   TODAY: (() => {
     try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur' }).format(new Date()); }
     catch (e) { return new Date(Date.now() + 288e5).toISOString().slice(0, 10); }   /* UTC+8, no DST in Malaysia */
@@ -3885,7 +3885,7 @@ ROUTES.meetings = (id, tab) => {
   const hd = emb ? '' : execable(p) ? exHead(p, 'All sections', 'Action Tracker', 'The project’s single action register. Every action has one <b>Lead</b> (accountable, closes with evidence) and any Support parties — roles, registered users or outside names. Overdue items surface in <b>My Actions</b> for everyone tagged.', 'meetings') : `<div class="ph"><div><div class="crumb">Execute · All sections</div><h1>Action Tracker</h1><div class="sub">The project’s single action register.</div></div></div>${headerStrip(p)}`;
   let body = '';
   if (tb === 'tracker' || tb === 'new') {
-    const xs = atFilter(A), raiseBar = `<div class="btnrow" style="margin:0 0 10px"><button class="btn pri" onclick="anToggle()">${S.anOpen ? '× Close' : '+ Raise action'}</button><span class="small muted">General project actions need no link — pick a source only when it comes from a meeting, issue, risk, NCR…</span></div>${S.anOpen ? `<div class="aiRaise"><h4 style="margin:0 0 10px;font-size:13px">Raise an action</h4>${anForm(p.id)}</div>` : ''}`;
+    const xs = atFilter(A), raiseBar = `<div class="btnrow" style="margin:0 0 10px"><button class="btn pri" onclick="anToggle()">${S.anOpen ? '× Close' : '+ Raise action'}</button>${typeof abkBtns === 'function' ? abkBtns(p.id) : ''}<span class="small muted">General project actions need no link — pick a source only when it comes from a meeting, issue, risk, NCR…</span></div>${S.anOpen ? `<div class="aiRaise"><h4 style="margin:0 0 10px;font-size:13px">Raise an action</h4>${anForm(p.id)}</div>` : ''}`;
     body = card('Actions', raiseBar + atFilters(S.atView === 'board') + (S.atView === 'board' ? atBoard(atFilter(A).concat(S.atF.st === 'open' ? A.filter(a => a.st === 'Closed' && days(a.closed, CFG.TODAY) <= 30) : [])) : atTable(xs, p.id)), { note: 'click an ID for its history and parties', src: 'action_items · one Lead + support parties · every change logged (status, re-date, parties, notes)' });
   }
   if (tb === 'mom') body = momView(p);
@@ -11138,6 +11138,146 @@ const MF_CARD = /^\s*(HSE|QAQC|Quality|NCR|Incident|Manhours|UCUA|Safety)\b/i;
 function mfStrip() { if (!isMF()) return; document.querySelectorAll('#view .card > .hd > h3').forEach(h => { if (MF_CARD.test(h.textContent)) { const c = h.closest('.card'); if (c) c.remove(); } }); }
 (function () { const v = $('#view'); if (!v) return; let q = false;
   new MutationObserver(() => { if (q || !isMF()) return; q = true; requestAnimationFrame(() => { q = false; mfStrip(); }); }).observe(v, { childList: true, subtree: true }); })();
+</script>
+<script>
+/* ================================================================
+   ACTION TRACKER — BULK IMPORT FROM EXCEL                                   build 2026-10-08a
+   ----------------------------------------------------------------
+   Template: public/ActionTracker_Import_Template.xlsx  (sheet "Actions" + "Instructions" + "Lists"; drop-downs for
+   Priority · Source · Lead · Status).  Columns (order does not matter, matched on the header text, * = required):
+     Ref · Action* · Details · Priority · Source · Linked record / reference · Lead* · Support parties · Due date* ·
+     Status · Raised on · Closed on · Note
+   · Imports into the project whose Action Tracker is open. Every row becomes an ordinary action (same fields, same log,
+     same Delete / history behaviour as one raised by hand).
+   · Lead / Support: a role (Project Engineer, PE …), a registered Hub user (name or e-mail) or any typed name —
+     "Ahmad (Client)" keeps "Client" as the company. Typed names are listed in the preview so a misspelt role is seen
+     before it is imported.
+   · Source must be one of the Hub's action source types. A record link (issue, risk, NCR, MDRL, project task …) that
+     is found in this project is linked; one that is not found is kept as a text reference and flagged. Client instruction /
+     Outside system need a reference (same rule as raising by hand).
+   · Status Open / In Progress / Closed; a Closed row takes its Closed on date (default today) and Note as closing note.
+   · Duplicates are skipped, never overwritten: same Ref already imported to this project, or same Action text + due date.
+   · Nothing is written until "Import" is pressed; the preview shows what will be added, skipped and rejected.
+   · Who: Project Manager, Project Control, Project Engineer, PSC, HOD, CPO (ABK_ROLES). One history line per import;
+     each action carries `ext` (your Ref) and `imp` (batch id) so an import can be traced.                              */
+const ABK_ROLES = ['Project Manager', 'Project Control', 'Project Engineer', 'Project Services Coordinator', 'HOD', 'CPO'];
+const ABK_MAX = 2000;
+const ABK_COLS = [['ref', /^\s*(your\s*)?ref(erence)?(\s*(no\.?|number))?\s*\*?\s*$/i, 'Ref'], ['t', /^\s*action\s*\*?\s*$/i, 'Action *'], ['desc', /detail|descr/i, 'Details'],
+  ['pri', /priorit/i, 'Priority'], ['src', /^\s*source/i, 'Source'], ['link', /link/i, 'Linked record / reference'], ['lead', /^\s*lead|responsible|owner/i, 'Lead *'],
+  ['sup', /support|other\s*part|also\s*tagged|\bcc\b/i, 'Support parties'], ['due', /due|target|deadline/i, 'Due date *'], ['st', /status/i, 'Status'],
+  ['raised', /raised|opened/i, 'Raised on'], ['closed', /closed|completed/i, 'Closed on'], ['note', /note|remark|comment/i, 'Note']];
+let ABK = null;
+const abkOk = () => canEdit(ABK_ROLES) || toast('Blocked: the Action Tracker import is for the PM, Project Control, Project Engineer, PSC, HOD or CPO') && false;
+function abkBtns(pid) {
+  if (!canEdit(ABK_ROLES)) return '';
+  return `<button class="btn" onclick="abkOpen(${pid})" title="Bulk-load actions from the Excel template">⇧ Import</button><a class="btn" href="ActionTracker_Import_Template.xlsx" download title="Excel template with drop-downs">⇩ Template</a>`;
+}
+function abkOpen(pid) { if (!abkOk()) return; ABK = { pid, res: null, file: '' }; abkRender(); }
+function abkRender() {
+  const r = ABK.res, p = pById(ABK.pid), n = r && !r.err ? r.rows.length : 0;
+  $('#modalRoot').innerHTML = `<div class="mask" onclick="if(event.target===this)closeModal()"><div class="modal" role="dialog" aria-modal="true"><div class="mh"><h3>Import actions — Excel · ${esc(p ? p.code : '')}</h3><button class="x" onclick="closeModal()" aria-label="Close">×</button></div>
+    <div class="mb" id="abkBody"><div class="small muted" style="margin-bottom:6px">Use the Hub's template (<a href="ActionTracker_Import_Template.xlsx" download>⇩ download</a>). Header row, any column order, extra columns ignored. <b>*</b> = required:</div><div class="hdrs">${ABK_COLS.map(c => c[2]).join(' | ')}</div>
+      <div class="info-box" style="margin-top:10px">Every row becomes an action in <b>${esc(p ? p.name : '')}</b>. Nothing is overwritten — a row whose <b>Ref</b> (or Action text + due date) is already in this tracker is skipped. Dates: dd/mm/yyyy, yyyy-mm-dd, 5 Jan 2026 or Excel dates. Check the preview, then press Import.</div>
+      <div class="grid g2" style="margin-top:12px"><div class="imp" id="abkDrop"><div style="font-weight:650;margin-bottom:6px">Choose file (.xlsx / .csv)</div><input type="file" id="abkFile" accept=".xlsx,.xls,.xlsm,.csv" onchange="abkRead(this.files[0])"><div class="small muted" style="margin-top:6px">sheet "Actions" (else the first sheet) is read</div></div>
+      <div><div style="font-weight:650;margin-bottom:6px;font-size:13px">…or paste from Excel</div><textarea class="paste" id="abkPaste" placeholder="Copy the rows including the header row in Excel, paste here"></textarea><button class="btn sm" style="margin-top:6px" onclick="abkPasteRead()">Read pasted rows</button></div></div>
+      ${r ? abkPreview(r) : ''}</div>
+    <div class="mf"><span class="sp"></span><button class="btn" onclick="closeModal()">Cancel</button><button class="btn pri" id="abkGo" ${n ? '' : 'disabled'} onclick="abkApply()">${n ? `Import ${n} action${n === 1 ? '' : 's'}` : 'Import'}</button></div></div></div>`;
+  const dz = $('#abkDrop'); if (dz) { ['dragover', 'dragenter'].forEach(e => dz.addEventListener(e, ev => { ev.preventDefault(); dz.classList.add('drag'); })); ['dragleave', 'drop'].forEach(e => dz.addEventListener(e, ev => { ev.preventDefault(); dz.classList.remove('drag'); })); dz.addEventListener('drop', ev => ev.dataTransfer.files[0] && abkRead(ev.dataTransfer.files[0])); }
+}
+function abkPreview(r) {
+  if (r.err) return `<div class="errsum" style="margin-top:12px">${esc(r.err)}</div>`;
+  const cl = r.rows.filter(x => x.st === 'Closed').length, od = r.rows.filter(x => x.st !== 'Closed' && x.due < CFG.TODAY).length, ex = r.typed.length;
+  return `<div class="small muted" style="margin:12px 0 8px">${esc(ABK.file)} · ${r.read} row${r.read === 1 ? '' : 's'} read</div>
+    <div class="kpis">${kpi('To import', r.rows.length, `${r.rows.length - cl} open · ${cl} closed`, r.rows.length ? 'good' : '')}${kpi('Already in tracker', r.dup.length, r.dup.length ? 'skipped, not overwritten' : '')}${kpi('Rejected', r.rej.length, r.rej.length ? 'fix and re-upload' : '', r.rej.length ? 'bad' : '')}${kpi('Overdue on arrival', od, od ? 'due date already passed' : '', od ? 'warn' : '')}${kpi('Typed names', ex, ex ? 'not a role / registered user' : '', ex ? 'warn' : '')}</div>
+    ${r.warn.map(w => `<div class="warnline">${esc(w)}</div>`).join('')}
+    ${ex ? `<details style="margin-top:10px"><summary class="small"><b>${ex} typed name(s)</b> — tracked as outside parties (the PM follows them). Misspelt a role? fix and re-upload.</summary><ul class="small">${r.typed.slice(0, 30).map(x => `<li>${esc(x)}</li>`).join('')}</ul></details>` : ''}
+    ${r.rej.length ? `<details open style="margin-top:10px"><summary class="small"><b>${r.rej.length} row(s) rejected</b> — not imported</summary><ul class="small">${r.rej.slice(0, 40).map(x => `<li>Row ${x.row}: ${esc(x.why)}</li>`).join('')}${r.rej.length > 40 ? `<li>… and ${r.rej.length - 40} more</li>` : ''}</ul></details>` : ''}
+    ${r.dup.length ? `<details style="margin-top:10px"><summary class="small"><b>${r.dup.length} row(s) skipped</b> — already in this tracker or repeated in the file</summary><ul class="small">${r.dup.slice(0, 30).map(x => `<li>Row ${x.row}: ${esc(x.why)}</li>`).join('')}</ul></details>` : ''}
+    ${r.rows.length ? `<div class="tw" style="margin-top:10px"><table class="t"><thead><tr><th>Row</th><th>Action</th><th>Source</th><th>Lead</th><th>Due</th><th>Status</th></tr></thead><tbody>${r.rows.slice(0, 10).map(x => `<tr><td class="n">${x.row}</td><td>${esc(x.t)}</td><td class="small">${esc(x.src.type)}${x.src.ref ? '<br>' + esc(x.src.ref) : ''}</td><td class="small">${esc(partyLabel(x.parties[0]))}${x.parties.length > 1 ? ` +${x.parties.length - 1}` : ''}</td><td>${fmtD(x.due)}</td><td>${x.st}</td></tr>`).join('')}</tbody></table></div>${r.rows.length > 10 ? `<div class="small muted">first 10 of ${r.rows.length} shown</div>` : ''}` : ''}`;
+}
+function abkRead(file) {
+  if (!file) return; if (!window.XLSX) return toast('Excel reader not loaded — use paste instead');
+  const rd = new FileReader(); rd.onload = e => { let wb; try { wb = XLSX.read(new Uint8Array(e.target.result), { type: 'array', cellDates: false }); } catch (x) { return toast('Could not read the file — save it as .xlsx and try again'); }
+    const ws = wb.Sheets['Actions'] || wb.Sheets[wb.SheetNames[0]]; ABK.file = file.name; ABK.res = abkParse(XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: null }), ABK.pid); abkRender(); };
+  rd.readAsArrayBuffer(file);
+}
+function abkPasteRead() { const t = ($('#abkPaste') || {}).value || ''; if (!t.trim()) return toast('Paste the rows first'); ABK.file = 'pasted rows'; ABK.res = abkParse(t.replace(/\r/g, '').split('\n').map(l => l.split('\t')), ABK.pid); abkRender(); }
+/* Dates are read as Excel serial numbers (cellDates:false) and converted here — SheetJS's own Date conversion lands a few minutes
+   before local midnight in Malaysia's time zone (historic offset), which reads back as the PREVIOUS day. */
+function abkDate(v) {
+  if (v == null || String(v).trim() === '') return '';
+  const ymd = (y, m, d) => `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+  if (v instanceof Date) { if (isNaN(v)) return null; const t = new Date(v.getTime() + 12 * 36e5); return ymd(t.getFullYear(), t.getMonth() + 1, t.getDate()); }
+  if (typeof v === 'number') { if (!(v > 20000 && v < 80000)) return null; const t = new Date(Date.UTC(1899, 11, 30) + Math.floor(v) * 864e5); return ymd(t.getUTCFullYear(), t.getUTCMonth() + 1, t.getUTCDate()); }
+  return stuDate(String(v)) || null;
+}
+function abkParty(txt, typed) {
+  txt = String(txt || '').trim(); if (!txt) return null;
+  const n = txt.toLowerCase().replace(/\s+/g, ' '), role = ROLES.find(r => r.toLowerCase() === n) || (n.length <= 4 ? ROLES.find(r => RK[r] && RK[r].toLowerCase() === n) : null);
+  if (role) return { k: 'role', v: role };
+  const us = (DB.users || []).filter(u => u.st === 'Active' && (String(u.name).toLowerCase().replace(/\s+/g, ' ') === n || String(u.email || '').toLowerCase() === n));
+  if (us.length) return { k: 'user', v: us[0].id };
+  const m = /^(.*?)\s*[\(\[]\s*(.+?)\s*[\)\]]\s*$/.exec(txt), pt = { k: 'name', v: (m && m[1] ? m[1] : txt).trim() }; if (m && m[2]) pt.co = m[2].trim();
+  if (typed) typed.add(pt.v + (pt.co ? ` (${pt.co})` : '')); return pt;
+}
+function abkParse(rows, pid) {
+  let h = -1, map = {};
+  for (let i = 0; i < Math.min(rows.length, 15); i++) { const r = (rows[i] || []).map(x => String(x ?? '')), mp = {}; r.forEach((x, j) => { if (!x.trim()) return; const k = ABK_COLS.find(([kk, rx]) => !(kk in mp) && rx.test(x)); if (k) mp[k[0]] = j; }); if ('t' in mp && Object.keys(mp).length >= 2) { h = i; map = mp; break; } }
+  if (h < 0) return { err: `Header row not found. Expected columns: ${ABK_COLS.map(c => c[2]).join(' | ')} — use the Hub's template.` };
+  const miss = ['t', 'lead', 'due'].filter(k => !(k in map)); if (miss.length) return { err: `Missing column(s): ${miss.map(k => ABK_COLS.find(c => c[0] === k)[2]).join(', ')}` };
+  const body = rows.slice(h + 1).filter(r => r && r.some(x => x != null && String(x).trim() !== ''));
+  if (body.length > ABK_MAX) return { err: `${body.length} rows — import at most ${ABK_MAX} at a time; split the file.` };
+  const have = actsOf(pid), exRef = new Set(have.map(a => String(a.ext || '').toLowerCase()).filter(Boolean)), exKey = new Set(have.map(a => String(a.t || a.desc || '').trim().toLowerCase() + '|' + a.due)),
+    seenRef = new Set(), seenKey = new Set(), out = [], rej = [], dup = [], warn = [], typed = new Set();
+  let noLink = 0, rowNo = h + 1, read = 0;
+  rows.slice(h + 1).forEach((r, idx) => {
+    rowNo = h + 2 + idx; if (!r || !r.some(x => x != null && String(x).trim() !== '')) return;
+    const g = k => k in map ? r[map[k]] : null, s = k => String(g(k) ?? '').trim();
+    if (/^example\b/i.test(s('ref'))) return;
+    read++;
+    const t = s('t'); if (!t) return rej.push({ row: rowNo, why: 'no action text' });
+    const ref = s('ref');
+    const pri = s('pri') ? normIn(s('pri'), ACT_PRI) : 'Medium'; if (pri.startsWith('?')) return rej.push({ row: rowNo, why: `priority "${pri.slice(1)}" is not High / Medium / Low` });
+    const type = s('src') ? normIn(s('src'), ACT_SRC) : 'General project action'; if (type.startsWith('?')) return rej.push({ row: rowNo, why: `source "${type.slice(1)}" is not one of: ${ACT_SRC.join(', ')}` });
+    const st = s('st') ? normIn(s('st'), ACT_ST) : 'Open'; if (st.startsWith('?')) return rej.push({ row: rowNo, why: `status "${st.slice(1)}" is not Open / In Progress / Closed` });
+    const due = abkDate(g('due')); if (!due) return rej.push({ row: rowNo, why: due === null ? `due date "${s('due')}" is not a date` : 'due date is required' });
+    const raised = abkDate(g('raised')); if (raised === null) return rej.push({ row: rowNo, why: `raised-on "${s('raised')}" is not a date` });
+    const closedOn = abkDate(g('closed')); if (closedOn === null) return rej.push({ row: rowNo, why: `closed-on "${s('closed')}" is not a date` });
+    const lead = abkParty(s('lead'), typed); if (!lead) return rej.push({ row: rowNo, why: 'no Lead' }); lead.lead = true;
+    const supTxt = s('sup'), sup = supTxt ? supTxt.split(/[;\n]+|,(?![^(]*\))/).map(x => abkParty(x, typed)).filter(Boolean) : [];
+    const parties = ptNorm([lead].concat(sup));
+    /* source link */
+    const lk = s('link'), recs = srcRecords(pid, type); let src = { type, ref: lk, href: '' };
+    if (ACT_NEEDREF.includes(type) && !lk) return rej.push({ row: rowNo, why: `${type} needs a reference (letter / e-mail / verbal — who, when)` });
+    if (recs && lk) { const hit = recs.find(x => String(x[0]).toLowerCase() === lk.toLowerCase()); if (hit) src = { type, ref: hit[0], href: hit[2] }; else { noLink++; if (noLink <= 5) warn.push(`Row ${rowNo}: ${type} "${lk}" is not in this project — kept as a text reference, not linked.`); } }
+    /* duplicates */
+    const key = t.toLowerCase() + '|' + due;
+    if (ref && (exRef.has(ref.toLowerCase()))) return dup.push({ row: rowNo, why: `Ref ${ref} is already in this tracker` });
+    if (exKey.has(key)) return dup.push({ row: rowNo, why: `"${t.slice(0, 60)}" due ${fmtD(due)} is already in this tracker` });
+    if (ref && seenRef.has(ref.toLowerCase())) return dup.push({ row: rowNo, why: `Ref ${ref} appears earlier in this file` });
+    if (seenKey.has(key)) return dup.push({ row: rowNo, why: `same action and due date appear earlier in this file` });
+    if (ref) seenRef.add(ref.toLowerCase()); seenKey.add(key);
+    if (raised && raised > CFG.TODAY) warn.push(`Row ${rowNo}: raised-on ${fmtD(raised)} is in the future — kept as typed.`);
+    if (st !== 'Closed' && closedOn) warn.push(`Row ${rowNo}: Closed on is ignored — status is ${st}.`);
+    out.push({ row: rowNo, ref, t, desc: s('desc'), pri, src, parties, due, st, raised: raised || CFG.TODAY, closed: st === 'Closed' ? (closedOn || CFG.TODAY) : null, note: s('note') });
+  });
+  if (noLink > 5) warn.push(`… and ${noLink - 5} more linked-record references were not found in this project (kept as text).`);
+  if (!out.length && !rej.length && !dup.length) return { err: 'No rows found under the header.' };
+  return { rows: out, rej, dup, warn, typed: [...typed], read };
+}
+function abkApply() {
+  if (!abkOk()) return; const r = ABK && ABK.res; if (!r || r.err || !r.rows.length) return;
+  const pid = ABK.pid, h0 = DB.hist.length, tag = 'B' + (new Set(DB.actions.filter(a => a.imp && a.imp.startsWith(CFG.TODAY)).map(a => a.imp)).size + 1), batch = CFG.TODAY + '-' + tag;
+  r.rows.forEach(x => {
+    const a = newAction({ pid, t: x.t, desc: x.desc, parties: x.parties.map(y => Object.assign({}, y)), due: x.due, pri: x.pri, src: x.src, raised: x.raised, st: x.st, ext: x.ref || '', imp: batch });
+    a.log[0].d = x.raised; a.log.push({ d: CFG.TODAY, by: actor(), a: `imported from ${ABK.file}${x.ref ? ' · your ref ' + x.ref : ''}` });
+    if (x.st === 'Closed') { a.closed = x.closed; a.closeNote = x.note || 'Closed (imported)'; a.log.push({ d: x.closed, by: actor(), a: 'Closed — ' + a.closeNote }); }
+    else { if (x.st === 'In Progress') a.log.push({ d: CFG.TODAY, by: actor(), a: 'In Progress' + (x.note ? ' — ' + x.note : '') }); else if (x.note) a.log.push({ d: CFG.TODAY, by: actor(), a: 'Note — ' + x.note }); }
+  });
+  DB.hist.splice(h0);   /* newAction logs one history line per action; an import is one line */
+  hist(pid, `Action tracker import: ${r.rows.length} action(s) from "${ABK.file}" (batch ${batch}) — ${r.dup.length} skipped as duplicates, ${r.rej.length} rejected`);
+  persist(); closeModal(); toast(`${r.rows.length} action(s) imported`); ABK = null; planRender();
+}
 </script>
 <style>
 .svBar{position:fixed;left:50%;transform:translateX(-50%);bottom:14px;z-index:90;display:flex;align-items:center;gap:9px;
