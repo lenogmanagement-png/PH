@@ -436,7 +436,7 @@ const CFG = {
      overdue alerts, update cadence, the S-curve as-of point, document ageing,
      the LAP week and every watch list — so it must be the real date, in Labuan
      time, not the machine's UTC date and not a frozen prototype constant. */
-  BUILD: '2026-10-08a',      /* shown in Setup and on the as-of badge — check this after a republish */
+  BUILD: '2026-10-09a',      /* shown in Setup and on the as-of badge — check this after a republish */
   TODAY: (() => {
     try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur' }).format(new Date()); }
     catch (e) { return new Date(Date.now() + 288e5).toISOString().slice(0, 10); }   /* UTC+8, no DST in Malaysia */
@@ -2922,7 +2922,7 @@ function mdImportOpen(pid, mode) {
     <div class="mf"><span class="sp"></span><button class="btn" onclick="closeModal()">Cancel</button><button class="btn pri" id="mdiGo" disabled onclick="mdImportApply()">Import</button></div></div></div>`;
   const dz = $('#mdiDrop'); ['dragover', 'dragenter'].forEach(e => dz.addEventListener(e, ev => { ev.preventDefault(); dz.classList.add('drag'); })); ['dragleave', 'drop'].forEach(e => dz.addEventListener(e, ev => { ev.preventDefault(); dz.classList.remove('drag'); })); dz.addEventListener('drop', ev => ev.dataTransfer.files[0] && mdImportRead(ev.dataTransfer.files[0]));
 }
-function xDate(v) { if (v == null || v === '') return ''; if (v instanceof Date) return new Date(Date.UTC(v.getFullYear(), v.getMonth(), v.getDate())).toISOString().slice(0, 10); if (typeof v === 'number' && v > 20000 && v < 80000) return new Date(Date.UTC(1899, 11, 30) + v * 864e5).toISOString().slice(0, 10); const s = String(v).trim(); let m = s.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})$/); if (m) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`; m = s.match(/^(\d{4})-(\d{2})-(\d{2})/); if (m) return m[0]; const t = Date.parse(s); return isNaN(t) ? '?' + s : new Date(t).toISOString().slice(0, 10); }
+function xDate(v) { if (v == null || v === '') return ''; if (v instanceof Date) { /* SheetJS (cellDates:true) hands back an Excel date a few seconds BEFORE local midnight in Asia/Kuala_Lumpur (e.g. 23:59:35 the day before) — a time in the last quarter-hour of a day is a date that belongs to the next day */ if (v.getHours() === 23 && v.getMinutes() >= 45) v = new Date(v.getTime() + 36e5); return new Date(Date.UTC(v.getFullYear(), v.getMonth(), v.getDate())).toISOString().slice(0, 10); } if (typeof v === 'number' && v > 20000 && v < 80000) return new Date(Date.UTC(1899, 11, 30) + v * 864e5).toISOString().slice(0, 10); const s = String(v).trim(); let m = s.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})$/); if (m) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`; m = s.match(/^(\d{4})-(\d{2})-(\d{2})/); if (m) return m[0]; const t = Date.parse(s); return isNaN(t) ? '?' + s : new Date(t).toISOString().slice(0, 10); }
 function normIn(v, arr) { if (v == null || v === '') return ''; const s = String(v).trim(), hit = arr.find(x => x.toLowerCase().replace(/\s|-/g, '') === s.toLowerCase().replace(/\s|-/g, '')); return hit || ('?' + s); }
 function parseMdrl(rows) {
   const W = [], docs = [], meta = {}; let h = rows.findIndex(r => r && /s\s*\/\s*no/i.test(String(r[0] || '')) && /doc/i.test(String(r[1] || '')));
@@ -3347,7 +3347,7 @@ const ERP_CAT_ALIAS = {
 };
 const erpCatKey = s => String(s || '').trim().toLowerCase().replace(/\s|-/g, '');
 const CU_HDR = {
-  ERP: { cols: [['supplier', /supplier|vendor/i, 'Supplier/Vendor'], ['prNo', /^\s*pr\b|pr\s*no|pr\s*number|purchase\s*req/i, 'PR No.'], ['poNo', /^\s*po\b|po\.?\s*no|po\s*number|purchase\s*order/i, 'PO No.'], ['date', /delivery\s*date|^\s*date/i, 'Delivery Date'], ['amt', /amount|value/i, 'Amount'], ['term', /term/i, 'Delivery Term'], ['status', /status/i, 'Status'], ['cat', /categ/i, 'Category'], ['wbs', /phase|wbs|milestone/i, 'Milestone / Phase / WBS']], need: ['amt', 'status'], any: ['poNo', 'prNo'] },
+  ERP: { cols: [['supplier', /supplier|vendor/i, 'Supplier/Vendor'], ['prNo', /^\s*pr\b|pr\s*no|pr\s*number|purchase\s*req/i, 'PR No.'], ['poDate', /(\bpo\b|purc\w*(\s*order)?|order)\s*\.?\s*date/i, 'Purchase Order Date'], ['poNo', /^(?!.*date)(?:\s*po\b|.*po\.?\s*no|.*po\s*number|.*purchase\s*order)/i, 'PO No.'], ['date', /delivery\s*date|^\s*date/i, 'Delivery Date'], ['amt', /amount|value/i, 'Amount'], ['term', /term/i, 'Delivery Term'], ['status', /status/i, 'Status'], ['cat', /categ/i, 'Category'], ['wbs', /phase|wbs|milestone/i, 'Milestone / Phase / WBS']], need: ['amt', 'status'], any: ['poNo', 'prNo'] },
   /* The LENOG payroll sheet: hours are booked in three rate bands, there are two
      adjustment columns, and the file carries NRIC and bank details that must not
      come in — see MP_NEVER below. */
@@ -3395,13 +3395,13 @@ function cuParse(src, rows, pid) {
   if (h < 0) return { err: `Header row not found. Expected columns: ${H.cols.map(c => c[2]).join(' | ')}` };
   const miss = H.need.filter(k => !(k in map)).concat(H.any.some(k => k in map) ? [] : [H.any.join(' or ')]);
   if (miss.length) return { err: `Missing column(s): ${miss.map(k => (H.cols.find(c => c[0] === k) || [0, 0, k])[2]).join(', ')}` };
-  const out = [], rej = [], warn = [], unCat = new Set(), newCat = new Set(), unMs = new Set(), offRec = new Set(), guessedYr = new Set();
+  const noDt = [], fut = [], outP = [], mism = [], pp = pById(pid), out = [], rej = [], warn = [], unCat = new Set(), newCat = new Set(), unMs = new Set(), offRec = new Set(), guessedYr = new Set();
   for (let i = h + 1; i < rows.length; i++) {
     const r = rows[i] || [], g = k => k in map ? r[map[k]] : null; if (r.every(x => x == null || String(x).trim() === '')) continue;
     if (src === 'ERP') {
       /* "Completed" is a real ERP status LENOG's extract uses alongside "Approved" —
          both count as spent, per CPO decision 2026-10-03. */
-      const amt = cuNum(g('amt')), st0 = String(g('status') || '').trim(), st = /approv|complet/i.test(st0) ? 'Approved' : /pend|open|await/i.test(st0) ? 'Pending' : /cancel|void/i.test(st0) ? 'Cancelled' : null;
+      const amt = cuNum(g('amt')), st0 = String(g('status') || '').trim(), st = /^\s*(pend|await|open)/i.test(st0) ? 'Pending' : /approv|complet/i.test(st0) ? 'Approved' : /pend|open|await/i.test(st0) ? 'Pending' : /cancel|void/i.test(st0) ? 'Cancelled' : null;
       if (!String(g('poNo') || '').trim() && !String(g('prNo') || '').trim()) { rej.push({ row: i + 1, why: 'no PR / PO number' }); continue; }
       if (amt == null || isNaN(amt)) { rej.push({ row: i + 1, why: `amount "${g('amt') ?? ''}" is not a number` }); continue; }
       if (!st) { rej.push({ row: i + 1, why: `status "${st0}" — use Approved / Pending / Cancelled / Completed` }); continue; }
@@ -3418,8 +3418,17 @@ function cuParse(src, rows, pid) {
       let cat;
       if (catKnown && !catKnown.startsWith('?')) cat = catKnown;
       else { cat = (ERP_CAT_ALIAS[erpCatKey(catRaw)] || catRaw).trim() || 'Others'; if (cat !== 'Others') newCat.add(cat); }
-      const d = xDate(g('date')), msm = cuMs(pid, g('wbs')); if (msm.miss) unMs.add(msm.miss);
-      const o = { src, supplier: String(g('supplier') || '').trim(), prNo: String(g('prNo') || '').trim(), poNo: String(g('poNo') || '').trim(), date: d && !String(d).startsWith('?') ? d : '', term: String(g('term') || '').trim(), status: st, cat, amt: Math.round(amt * 100) / 100, msId: msm.id, msMiss: !!msm.miss, row: i + 1 };
+      const d = xDate(g('date')), dv = d && !String(d).startsWith('?') ? d : '', pdx = xDate(g('poDate')), pdv = pdx && !String(pdx).startsWith('?') ? pdx : '', msm = cuMs(pid, g('wbs')); if (msm.miss) unMs.add(msm.miss);
+      if (pdx && String(pdx).startsWith('?')) { rej.push({ row: i + 1, why: `Purchase Order Date "${g('poDate')}" is not a date` }); continue; }
+      /* PURCHASE ORDER DATE is the date the spend is booked on (CPO 2026-10-09): `date` — the field every month chart, S-curve
+         and spend-vs-plan reads — is the PO date, falling back to the delivery date only when the PO date is blank.
+         Both originals are kept (poDate, dlv) so the table can show each. */
+      const o = { src, supplier: String(g('supplier') || '').trim(), prNo: String(g('prNo') || '').trim(), poNo: String(g('poNo') || '').trim(), poDate: pdv, dlv: dv, date: pdv || dv, term: String(g('term') || '').trim(), status: st, cat, amt: Math.round(amt * 100) / 100, msId: msm.id, msMiss: !!msm.miss, row: i + 1 };
+      if (st !== 'Cancelled') {
+        if (!o.date) noDt.push(o.poNo || o.prNo);
+        else { if (o.date > CFG.TODAY) fut.push(`${o.poNo || o.prNo} ${fmtD(o.date)}`); if (pp && ((pp.start && ym(o.date) < ym(pp.start)) || (pp.end && ym(o.date) > ym(pp.end)))) outP.push(`${o.poNo || o.prNo} ${fmtD(o.date)}`); }
+      }
+      if (pdv) { const mm = /^PO[-_ ]?(\d{2})(\d{2})[_-]/i.exec(o.poNo); if (mm && pdv.slice(0, 7) !== `20${mm[1]}-${mm[2]}`) mism.push(`${o.poNo} dated ${fmtD(pdv)}`); }
       o.key = cuKey(o); out.push(o);
     } else {
       /* The payroll sheet writes the month as a bare name — "May" — with the year
@@ -3461,6 +3470,14 @@ function cuParse(src, rows, pid) {
     }
   }
   const dup = {}; out.forEach(o => { if (dup[o.key]) warn.push(`Row ${o.row} duplicates row ${dup[o.key]} (same ${src === 'ERP' ? 'PO + PR + supplier' : 'month + name + position'}) — last one wins`); dup[o.key] = o.row; });
+  if (src === 'ERP') {
+    const lst = a => a.slice(0, 5).join(' · ') + (a.length > 5 ? ` +${a.length - 5} more` : '');
+    if (!('poDate' in map)) warn.push('No "Purchase Order Date" column in this file — spend is booked on the Delivery Date. Add the PO date column so spend lands in the month the PO was raised.');
+    if (noDt.length) warn.push(`${noDt.length} row(s) have no PO date and no delivery date — they count in Spent but appear in no month of the spend-vs-plan chart: ${lst(noDt)}`);
+    if (mism.length) warn.push(`PO date does not match the month in the PO number — check these dates (they decide which month the spend lands in): ${lst(mism)}`);
+    if (fut.length) warn.push(`${fut.length} row(s) dated in the future: ${lst(fut)}`);
+    if (outP.length) warn.push(`${outP.length} row(s) dated outside this project's period — they count in Spent but fall outside the monthly chart: ${lst(outP)}`);
+  }
   if (unCat.size) warn.push(`Positions not in Setup → Manpower roles (add them for the loading chart): ${[...unCat].join(', ')}`);
   if (newCat.size) warn.push(`New categories, not yet in Setup → ERP cost categories: ${[...newCat].join(', ')} — added automatically on Apply`);
   if (unMs.size) warn.push(`Milestone / Phase / WBS not matched to a baseline milestone — tag these rows manually from the Milestone column: ${[...unMs].slice(0, 6).join(', ')}`);
@@ -3498,6 +3515,9 @@ function cuRead(file) {
 }
 function cuPasteRead() { const t = ($('#cuPaste') || {}).value || ''; if (!t.trim()) return toast('Paste the rows first'); const rows = t.replace(/\r/g, '').split('\n').map(l => l.split('\t')); CU.file = 'pasted rows'; CU.res = cuParse(CU.src, rows, CU.pid); cuPreview(); }
 /* display value of a compared field (amount as RM, milestone id as its WBS code) */
+/* ERP date fields: `date` is the cost date (PO date, else delivery date) that the charts read */
+const cuFl = k => ({ date: 'cost date (month booked)', poDate: 'PO date', dlv: 'delivery date' }[k] || k);
+const erpDlv = x => x.poDate === undefined ? x.date : x.dlv;
 function cuShow(k, v) { if (v == null || v === '') return '—'; if (k === 'amt' || k === 'sub') return RM(v); if (k === 'msId') { const m = DB.ms.find(x => x.id === v); return m ? m.wbs + ' ' + m.name : '—'; } return String(v); }
 function cuPreview() {
   const r = CU.res, body = $('#cuBody');
@@ -3512,11 +3532,13 @@ function cuPreview() {
      so a sheet without a Milestone column never wipes the milestone tags kept in the Hub; a blank date
      in the file never clears a date. */
   const have = (...ks) => ks.some(k => r.map && k in r.map), blank = v => v == null || v === '';
+  /* a row imported before the PO-date column existed has no dlv: its `date` WAS the delivery date */
+  const cv = (c, k) => k === 'dlv' && c.dlv === undefined && c.poDate === undefined ? c.date : c[k];
   const SPEC = CU.src === 'ERP'
-    ? [['amt', ['amt']], ['status', ['status']], ['date', ['date'], 1], ['term', ['term']], ['cat', ['cat']], ['msId', ['wbs']]]
+    ? [['amt', ['amt']], ['status', ['status']], ['poDate', ['poDate'], 1], ['dlv', ['date'], 1], ['date', ['date', 'poDate'], 1], ['term', ['term']], ['cat', ['cat']], ['msId', ['wbs']]]
     : [['amt', ['amt', 'sub']], ['rate', ['rate']], ['days', ['days', 'h10', 'h15', 'h20']], ['h10', ['h10']], ['h15', ['h15']], ['h20', ['h20']], ['sub', ['sub']], ['adj', ['adj', 'adj2']], ['pdate', ['pdate'], 1], ['date', ['pdate', 'month'], 1], ['rm', ['rm']], ['pic', ['pic']], ['pstat', ['pstat']], ['msId', ['wbs']]];
   const FLD = SPEC.filter(([, ks]) => have(...ks));
-  rows.filter(o => byK[o.key]).forEach(o => { const c = byK[o.key], f = FLD.filter(([k, , keepBlank]) => !(keepBlank && blank(o[k])) && !(k === 'msId' && o.msMiss) && String(blank(o[k]) ? '' : o[k]) !== String(blank(c[k]) ? '' : c[k])).map(x => x[0]); (f.length ? chg : same).push({ o, c, f }); });
+  rows.filter(o => byK[o.key]).forEach(o => { const c = byK[o.key], f = FLD.filter(([k, , keepBlank]) => !(keepBlank && blank(o[k])) && !(k === 'msId' && o.msMiss) && String(blank(o[k]) ? '' : o[k]) !== String(blank(cv(c, k)) ? '' : cv(c, k))).map(x => x[0]); (f.length ? chg : same).push({ o, c, f }); });
   /* Full refresh (CPO decision 2026-10-03): each upload is treated as the complete current
      file, not a delta — an existing row this project's file no longer carries is removed on
      Apply, not kept. Safe under LENOG's actual export habit (each re-export only ever adds
@@ -3526,11 +3548,11 @@ function cuPreview() {
   const tot = sum(rows, o => o.amt);
   const wipesAll = miss.length && miss.length === ex.filter(c => !c.hand).length;
   body.innerHTML = `<div class="small muted" style="margin-bottom:8px">${esc(CU.file)} · ${r.rows.length} rows read</div>
-    <div class="kpis">${kpi('New', add.length, RMc(sum(add, o => o.amt)))}${kpi('Changed', chg.length, chg.length ? [...new Set(chg.flatMap(x => x.f))].join(', ') : '', chg.length ? 'warn' : '')}${kpi('Unchanged', same.length, '')}${kpi('Rejected', r.rej.length, r.rej.length ? 'fix and re-upload' : '', r.rej.length ? 'bad' : '')}${kpi('Removed', miss.length, miss.length ? 'not in this file' : '', miss.length ? 'bad' : '')}${kpi('File total', RMc(tot), CU.src === 'ERP' ? RMc(sum(rows.filter(o => o.status === 'Approved'), o => o.amt)) + ' approved' : '')}</div>
+    <div class="kpis">${kpi('New', add.length, RMc(sum(add, o => o.amt)))}${kpi('Changed', chg.length, chg.length ? [...new Set(chg.flatMap(x => x.f))].map(cuFl).join(', ') : '', chg.length ? 'warn' : '')}${kpi('Unchanged', same.length, '')}${kpi('Rejected', r.rej.length, r.rej.length ? 'fix and re-upload' : '', r.rej.length ? 'bad' : '')}${kpi('Removed', miss.length, miss.length ? 'not in this file' : '', miss.length ? 'bad' : '')}${kpi('File total', RMc(tot), CU.src === 'ERP' ? RMc(sum(rows.filter(o => o.status === 'Approved'), o => o.amt)) + ' approved' : '')}</div>
     ${wipesAll ? `<div class="warnline bad">This file matches none of the ${ex.length} previously imported row(s) — applying it would remove all of them. Check this is the right file and project before continuing.</div>` : ''}
     ${r.warn.map(w => `<div class="warnline">${esc(w)}</div>`).join('')}
     ${r.rej.length ? `<details open style="margin-top:10px"><summary class="small"><b>${r.rej.length} row(s) rejected</b> — not imported</summary><ul class="small">${r.rej.slice(0, 30).map(x => `<li>Row ${x.row}: ${esc(x.why)}</li>`).join('')}</ul></details>` : ''}
-    ${chg.length ? `<div class="tw" style="margin-top:10px;max-height:220px"><table class="t"><thead><tr><th>Changed</th><th>Field</th><th>Was</th><th>Now</th></tr></thead><tbody>${chg.flatMap(x => x.f.map(f => `<tr><td class="mono small">${esc(CU.src === 'ERP' ? x.o.poNo || x.o.prNo : x.o.name)}</td><td>${f}</td><td>${esc(cuShow(f, x.c[f]))}</td><td><b>${esc(cuShow(f, x.o[f]))}</b></td></tr>`)).join('')}</tbody></table></div>` : ''}
+    ${chg.length ? `<div class="tw" style="margin-top:10px;max-height:220px"><table class="t"><thead><tr><th>Changed</th><th>Field</th><th>Was</th><th>Now</th></tr></thead><tbody>${chg.flatMap(x => x.f.map(f => `<tr><td class="mono small">${esc(CU.src === 'ERP' ? x.o.poNo || x.o.prNo : x.o.name)}</td><td>${cuFl(f)}</td><td>${esc(cuShow(f, cv(x.c, f)))}</td><td><b>${esc(cuShow(f, x.o[f]))}</b></td></tr>`)).join('')}</tbody></table></div>` : ''}
     ${miss.length ? `<details style="margin-top:10px"><summary class="small"><b>${miss.length} row(s) will be removed</b> — not in this file</summary><ul class="small">${miss.slice(0, 30).map(c => `<li>${esc(CU.src === 'ERP' ? (c.poNo || c.prNo) + ' · ' + c.supplier : c.month + ' · ' + c.name)} — ${RM(c.amt)}</li>`).join('')}</ul></details>` : ''}`;
   const n = add.length + chg.length + miss.length; $('#cuGo').disabled = !n; $('#cuGo').textContent = add.length || chg.length || miss.length ? `Apply ${add.length} new + ${chg.length} changed + ${miss.length} removed` : 'Hub already matches this file';
 }
@@ -3539,7 +3561,7 @@ function cuApply() {
   const P = CU.plan, p = pById(CU.pid); if (!P) return; const bat = 'UP-' + String(DB.upl.length + 1).padStart(4, '0'), T = CFG.TODAY, who = role();
   let nid = Math.max(0, ...DB.cost.map(c => +String(c.id).slice(3) || 0));
   P.add.forEach(o => { const c = Object.assign({}, o); delete c.row; delete c.key; delete c.msMiss; c.id = 'CL-' + String(++nid).padStart(4, '0'); c.pid = p.id; c.bat = bat; c.ref = o.src === 'ERP' ? (o.poNo || o.prNo) : 'HR payroll ' + ymLabel(o.month); c.log = [{ d: T, by: who, a: 'imported (' + bat + ')' }]; DB.cost.push(c); });
-  P.chg.forEach(({ o, c, f }) => { c.log = c.log || []; f.forEach(k => { c.log.push({ d: T, by: who, a: `${k}: ${cuShow(k, c[k])} → ${cuShow(k, o[k])} (${bat}, Excel overwrites)` }); c[k] = o[k]; }); c.bat = bat; });
+  P.chg.forEach(({ o, c, f }) => { c.log = c.log || []; if (c.src === 'ERP' && c.dlv === undefined && c.poDate === undefined && (f.includes('date') || f.includes('poDate'))) c.dlv = c.date; f.forEach(k => { c.log.push({ d: T, by: who, a: `${cuFl(k)}: ${cuShow(k, c[k])} → ${cuShow(k, o[k])} (${bat}, Excel overwrites)` }); c[k] = o[k]; }); c.bat = bat; });
   /* Full refresh (CPO decision 2026-10-03): this upload is this project's complete current
      ERP extract / manpower list, so a row that existed before but isn't in it anymore is
      removed, not left to linger. Removed rows are listed individually in the history entry
@@ -3624,7 +3646,7 @@ ROUTES.cost = (id, tab) => {
        ERP_CAT already carries every category auto-registered on import (cuApply), so
        nothing the file brought in is ever missing from this list. */
     const catTd = x => pc ? selTd('ct_' + x.id, ERP_CAT, x.cat, `cuCat('${x.id}',this.value)`) : `<td>${esc(x.cat)}</td>`;
-    const tbl = src === 'ERP' ? `<div class="tw"><table class="t cuT"><thead><tr><th>Supplier / vendor</th><th>PR no.</th><th>PO no.</th><th>Delivery date</th><th>Category</th><th>Term</th><th>Milestone</th><th class="n">Amount</th><th>ERP status</th><th>Counts?</th></tr></thead><tbody>${xs.map(x => `<tr><td>${esc(x.supplier)}</td><td class="mono small">${esc(x.prNo)}</td><td class="mono small">${esc(x.poNo)}</td><td>${fmtD(x.date)}</td>${catTd(x)}<td class="small">${esc(x.term)}</td>${tag(x)}<td class="n">${RM(x.amt)}</td><td><span class="b ${x.status === 'Approved' ? 'good' : x.status === 'Pending' ? 'warn' : 'mute'}">${x.status}</span></td><td class="small">${COST_OK(x) ? 'spent' : x.status === 'Pending' ? 'committed' : '—'}</td></tr>`).join('') || '<tr><td colspan="10" class="empty">No rows</td></tr>'}</tbody><tfoot><tr><td colspan="7">${xs.length} rows · approved ${RM(sum(xs.filter(COST_OK), x => x.amt))} · pending ${RM(sum(xs.filter(x => x.status === 'Pending'), x => x.amt))}</td><td class="n">${RM(sum(xs, x => x.amt))}</td><td colspan="2"></td></tr></tfoot></table></div>`
+    const tbl = src === 'ERP' ? `<div class="tw"><table class="t cuT"><thead><tr><th>Supplier / vendor</th><th>PR no.</th><th>PO no.</th><th title="Spend is booked in the month of the PO date">PO date</th><th>Delivery date</th><th>Category</th><th>Term</th><th>Milestone</th><th class="n">Amount</th><th>ERP status</th><th>Counts?</th></tr></thead><tbody>${xs.map(x => `<tr><td>${esc(x.supplier)}</td><td class="mono small">${esc(x.prNo)}</td><td class="mono small">${esc(x.poNo)}</td><td>${fmtD(x.poDate)}</td><td>${fmtD(erpDlv(x))}</td>${catTd(x)}<td class="small">${esc(x.term)}</td>${tag(x)}<td class="n">${RM(x.amt)}</td><td><span class="b ${x.status === 'Approved' ? 'good' : x.status === 'Pending' ? 'warn' : 'mute'}">${x.status}</span></td><td class="small">${COST_OK(x) ? 'spent' : x.status === 'Pending' ? 'committed' : '—'}</td></tr>`).join('') || '<tr><td colspan="11" class="empty">No rows</td></tr>'}</tbody><tfoot><tr><td colspan="8">${xs.length} rows · approved ${RM(sum(xs.filter(COST_OK), x => x.amt))} · pending ${RM(sum(xs.filter(x => x.status === 'Pending'), x => x.amt))}</td><td class="n">${RM(sum(xs, x => x.amt))}</td><td colspan="2"></td></tr></tfoot></table></div>`
       : `<div class="tw"><table class="t cuT"><thead><tr><th>Month</th><th>Name</th><th>Position</th><th class="n">Rate</th><th class="n" data-tip="Total of the 1.0, 1.5 and 2.0 hour bands">Hours</th><th class="n">Sub total</th><th class="n">Ded./add.</th><th class="n">Grand total</th><th>Milestone</th><th>Remark</th></tr></thead><tbody>${xs.map(x => `<tr><td>${ymLabel(x.month)}</td><td>${esc(x.name)}</td><td>${esc(x.pos)}</td><td class="n">${x.rate ?? '—'}</td><td class="n">${x.days ?? '—'}${x.h15 || x.h20 ? `<div class="small muted">${[x.h10 ? x.h10 + ' @1.0' : '', x.h15 ? x.h15 + ' @1.5' : '', x.h20 ? x.h20 + ' @2.0' : ''].filter(Boolean).join(' · ')}</div>` : ''}</td><td class="n">${x.sub == null ? '—' : RM(x.sub)}</td><td class="n">${x.adj ? RM(x.adj) : ''}</td><td class="n"><b>${RM(x.amt)}</b></td>${tag(x)}<td class="small">${esc(x.rm || '')}</td></tr>`).join('') || '<tr><td colspan="10" class="empty">No rows</td></tr>'}</tbody><tfoot><tr><td colspan="7">${xs.length} rows · ${new Set(xs.map(x => x.month + x.name)).size} person-months</td><td class="n">${RM(sum(xs, x => x.amt))}</td><td colspan="2"></td></tr></tfoot></table></div>`;
     body = card(src === 'ERP' ? 'ERP cost lines' : 'Manpower cost (HR list)', filt + tbl, { src: src === 'ERP' ? 'ERP extract upload · key PO + PR + supplier · only "Approved" counts in spent' : 'HR manpower list upload · key month + name + position · counts in full (payroll already paid)' });
   }
@@ -6101,7 +6123,7 @@ function ccAct(cid, id, act) {
 }
 /* cost — bulk upload (ERP extract · HR manpower list), same shape as the project side */
 const CC_HDR = {
-  ERP: { cols: [['supplier', /supplier|vendor/i, 'Supplier / Vendor'], ['prNo', /^\s*pr\b|pr\s*no|purchase\s*req/i, 'PR No.'], ['poNo', /our\s*po|^\s*po\b|po\.?\s*no|purchase\s*order/i, 'PO No. (ours)'], ['date', /delivery\s*date|^\s*date/i, 'Date'], ['amt', /amount|value/i, 'Amount'], ['status', /status/i, 'Status'], ['cat', /categ/i, 'Category'], ['po', /client\s*po|call.?off|contract\s*po/i, 'Client PO No.']], need: ['amt', 'status'] },
+  ERP: { cols: [['supplier', /supplier|vendor/i, 'Supplier / Vendor'], ['prNo', /^\s*pr\b|pr\s*no|purchase\s*req/i, 'PR No.'], ['poDate', /(\bpo\b|purc\w*(\s*order)?|order)\s*\.?\s*date/i, 'Purchase Order Date'], ['poNo', /^(?!.*date)(?:.*our\s*po|\s*po\b|.*po\.?\s*no|.*purchase\s*order)/i, 'PO No. (ours)'], ['date', /delivery\s*date|^\s*date/i, 'Delivery Date'], ['amt', /amount|value/i, 'Amount'], ['status', /status/i, 'Status'], ['cat', /categ/i, 'Category'], ['po', /client\s*po|call.?off|contract\s*po/i, 'Client PO No.']], need: ['amt', 'status'] },
   Manpower: { cols: [['month', /month|period/i, 'Payment Month'], ['name', /^\s*name|employee|staff/i, 'Name'], ['pos', /position|designation|trade|role/i, 'Position'], ['rate', /rate/i, 'Rate'], ['days', /days|hours|qty/i, 'Days'], ['amt', /grand|net\s*pay|^\s*total|amount/i, 'Amount'], ['po', /client\s*po|call.?off|contract\s*po/i, 'Client PO No.']], need: ['month', 'name', 'pos'] }
 };
 function ccParse(src, rows, cid) {
@@ -6113,7 +6135,7 @@ function ccParse(src, rows, cid) {
   const miss = H.need.filter(k => !(k in map)).concat(src === 'ERP' ? [] : ('amt' in map ? [] : ['Amount']));
   if (miss.length) return { err: `Missing column(s): ${miss.map(k => (H.cols.find(c => c[0] === k) || [0, 0, k])[2]).join(', ')}` };
   const POs = new Set(ordOf(cid).map(o => String(o.po).toLowerCase()));
-  const out = [], rej = [], warn = [], unPO = new Set();
+  let noDt = 0; const out = [], rej = [], warn = [], unPO = new Set();
   for (let i = h + 1; i < rows.length; i++) {
     const r = rows[i] || [], g = k => k in map ? r[map[k]] : null;
     if (r.every(x => x == null || String(x).trim() === '')) continue;
@@ -6122,16 +6144,25 @@ function ccParse(src, rows, cid) {
     let po = String(g('po') ?? '').trim();
     if (po && !POs.has(po.toLowerCase())) { unPO.add(po); po = ''; }
     if (src === 'ERP') {
-      const st0 = String(g('status') || '').trim(), st = /approv|complet/i.test(st0) ? 'Approved' : /pend|open|await/i.test(st0) ? 'Pending' : /cancel|void/i.test(st0) ? 'Cancelled' : null;
+      const st0 = String(g('status') || '').trim(), st = /^\s*(pend|await|open)/i.test(st0) ? 'Pending' : /approv|complet/i.test(st0) ? 'Approved' : /pend|open|await/i.test(st0) ? 'Pending' : /cancel|void/i.test(st0) ? 'Cancelled' : null;
       if (!st) { rej.push({ row: i + 1, why: `status "${st0}" — use Approved / Completed / Pending / Cancelled` }); continue; }
-      const d = xDate(g('date'));
-      out.push({ cid, src, supplier: String(g('supplier') || '').trim(), prNo: String(g('prNo') || '').trim(), poNo: String(g('poNo') || '').trim(), date: d && !String(d).startsWith('?') ? d : CFG.TODAY, month: ym(d && !String(d).startsWith('?') ? d : CFG.TODAY), cat: String(g('cat') || 'Others').trim() || 'Others', amt: Math.round(amt * 100) / 100, status: st, po, row: i + 1, desc: String(g('supplier') || '').trim() });
+      const d = xDate(g('date')), dv = d && !String(d).startsWith('?') ? d : '', px = xDate(g('poDate')), pv = px && !String(px).startsWith('?') ? px : '';
+      if (px && String(px).startsWith('?')) { rej.push({ row: i + 1, why: `Purchase Order Date "${g('poDate')}" is not a date` }); continue; }
+      /* PURCHASE ORDER DATE books the spend (CPO 2026-10-09): cost date = PO date, else delivery date, else the upload day (as before) */
+      const cd = pv || dv || CFG.TODAY; if (!pv && !dv) noDt++;
+      out.push({ cid, src, supplier: String(g('supplier') || '').trim(), prNo: String(g('prNo') || '').trim(), poNo: String(g('poNo') || '').trim(), poDate: pv, dlv: dv, date: cd, month: ym(cd), cat: String(g('cat') || 'Others').trim() || 'Others', amt: Math.round(amt * 100) / 100, status: st, po, row: i + 1, desc: String(g('supplier') || '').trim() });
     } else {
       const mo = cuMonth(g('month')), name = String(g('name') || '').trim(), pos = String(g('pos') || '').trim();
       if (!mo) { rej.push({ row: i + 1, why: `payment month "${g('month') ?? ''}" not recognised` }); continue; }
       if (!name || !pos) { rej.push({ row: i + 1, why: 'name or position missing' }); continue; }
       out.push({ cid, src, month: mo, date: mo + '-28', name, pos, rate: cuNum(g('rate')) || null, days: cuNum(g('days')) || null, amt: Math.round(amt * 100) / 100, status: 'Paid', po, row: i + 1, desc: `${name} · ${pos}` });
     }
+  }
+  if (src === 'ERP') {
+    if (!('poDate' in map)) warn.push('No "Purchase Order Date" column in this file — cost is booked on the Delivery Date. Add the PO date column so cost lands in the month the PO was raised.');
+    if (noDt) warn.push(`${noDt} row(s) have no PO date and no delivery date — booked on today's date (${fmtD(CFG.TODAY)}).`);
+    const mm = out.filter(o => o.poDate && o.poNo && (m => m && o.poDate.slice(0, 7) !== `20${m[1]}-${m[2]}`)(/^PO[-_ ]?(\d{2})(\d{2})[_-]/i.exec(o.poNo)));
+    if (mm.length) warn.push(`PO date does not match the month in the PO number — check these dates (they decide which month the cost lands in): ${mm.slice(0, 5).map(o => `${o.poNo} dated ${fmtD(o.poDate)}`).join(' · ')}${mm.length > 5 ? ` +${mm.length - 5} more` : ''}`);
   }
   if (unPO.size) warn.push(`Client PO not found on this contract — those lines are imported as contract-level (pool) cost: ${[...unPO].slice(0, 6).join(', ')}`);
   const noPO = out.filter(o => !o.po).length;
@@ -6163,6 +6194,7 @@ function ccRead(file) { if (!file) return; if (!window.XLSX) return toast('Excel
   const rd = new FileReader(); rd.onload = e => { let wb; try { wb = XLSX.read(new Uint8Array(e.target.result), { type: 'array', cellDates: true }); } catch (x) { return toast('Could not read the file'); }
     CC.res = ccParse(CC.src, XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: null }), CC.cid); CC.file = file.name; ccPreview(); }; rd.readAsArrayBuffer(file); }
 function ccPasteRead() { const t = ($('#ccPaste').value || '').trim(); if (!t) return toast('Paste the rows first'); CC.res = ccParse(CC.src, t.split(/\r?\n/).map(l => l.split('\t')), CC.cid); CC.file = 'pasted rows'; ccPreview(); }
+const ccFl = k => ({ date: 'cost date (month booked)', poDate: 'PO date', dlv: 'delivery date' }[k] || k);
 function ccPreview() {
   const R = CC.res, box = $('#ccBody'); if (R.err) { box.insertAdjacentHTML('afterbegin', `<div class="errsum">${esc(R.err)}</div>`); return; }
   /* Full refresh (CPO decision 2026-10-05): each upload is the complete current file for this
@@ -6175,20 +6207,22 @@ function ccPreview() {
      Category, so a category corrected by hand since the last upload is overwritten by the next one. A field
      is only compared when the file has that column; a blank date never clears a date; a client-PO tag is
      replaced only when the file names one (the allocation is otherwise made in the Hub). */
-  const have = k => R.tpl || (R.map && k in R.map), blank = v => v == null || v === '';
-  const SPEC = CC.src === 'ERP' ? [['amt', 'amt'], ['status', 'status'], ['date', 'date', 1], ['cat', 'cat'], ['po', 'po', 1]] : [['amt', 'amt'], ['rate', 'rate'], ['days', 'days'], ['po', 'po', 1]];
+  /* a row imported before the PO-date column existed has no dlv: its `date` WAS the delivery date */
+  const ccv = (c, k) => k === 'dlv' && c.dlv === undefined && c.poDate === undefined ? c.date : c[k];
+  const have = k => R.tpl || String(k).split('|').some(x => R.map && x in R.map), blank = v => v == null || v === '';
+  const SPEC = CC.src === 'ERP' ? [['amt', 'amt'], ['status', 'status'], ['poDate', 'poDate', 1], ['dlv', 'date', 1], ['date', 'date|poDate', 1], ['cat', 'cat'], ['po', 'po', 1]] : [['amt', 'amt'], ['rate', 'rate'], ['days', 'days'], ['po', 'po', 1]];
   const FLD = SPEC.filter(([, mk]) => have(mk));
-  fk.filter(x => curK[x.k]).forEach(x => { const c = curK[x.k], f = FLD.filter(([k, , keepBlank]) => !(keepBlank && blank(x.r[k])) && String(blank(x.r[k]) ? '' : x.r[k]) !== String(blank(c[k]) ? '' : c[k])).map(y => y[0]); (f.length ? chg : same).push({ o: x.r, c, f }); });
+  fk.filter(x => curK[x.k]).forEach(x => { const c = curK[x.k], f = FLD.filter(([k, , keepBlank]) => !(keepBlank && blank(x.r[k])) && String(blank(x.r[k]) ? '' : x.r[k]) !== String(blank(ccv(c, k)) ? '' : ccv(c, k))).map(y => y[0]); (f.length ? chg : same).push({ o: x.r, c, f }); });
   const miss = kc.filter(x => !x.r.hand && !seen.has(x.k)).map(x => x.r);
   const kept = cur.filter(c => c.hand).length;
   CC.plan = { add, chg, same, miss };
   const tagged = R.rows.filter(r => r.po).length, wipesAll = miss.length && miss.length === cur.filter(c => !c.hand).length;
-  box.innerHTML = `<div class="kpis" style="margin-bottom:12px">${kpi('Rows read', R.rows.length, esc(CC.file))}${kpi('New', add.length)}${kpi('Changed', chg.length, chg.length ? [...new Set(chg.flatMap(x => x.f))].join(', ') : '', chg.length ? 'warn' : '')}${kpi('Removed', miss.length, miss.length ? 'not in this file' : '', miss.length ? 'bad' : '')}${kpi('Tagged to a PO', `${tagged} of ${R.rows.length}`, `${R.rows.length - tagged} to the contract pool`)}${kpi('Value', RM(sum(R.rows, r => r.amt)), '', 'fin')}</div>
+  box.innerHTML = `<div class="kpis" style="margin-bottom:12px">${kpi('Rows read', R.rows.length, esc(CC.file))}${kpi('New', add.length)}${kpi('Changed', chg.length, chg.length ? [...new Set(chg.flatMap(x => x.f))].map(ccFl).join(', ') : '', chg.length ? 'warn' : '')}${kpi('Removed', miss.length, miss.length ? 'not in this file' : '', miss.length ? 'bad' : '')}${kpi('Tagged to a PO', `${tagged} of ${R.rows.length}`, `${R.rows.length - tagged} to the contract pool`)}${kpi('Value', RM(sum(R.rows, r => r.amt)), '', 'fin')}</div>
     ${wipesAll ? `<div class="warnline bad">This file matches none of the ${miss.length} previously imported row(s) — applying it would remove all of them. Check this is the right file and contract before continuing.</div>` : ''}
     ${kept ? `<div class="info-box" style="margin-bottom:10px">${kept} row(s) keyed in by hand are kept — they are never removed by an upload.</div>` : ''}
     ${R.rej.length ? `<div class="errsum">${R.rej.length} row(s) rejected: ${R.rej.slice(0, 5).map(r => `row ${r.row} — ${esc(r.why)}`).join(' · ')}</div>` : ''}
     ${R.nWarn ? `<div class="note-box" style="margin-bottom:10px"><ul style="margin:4px 0 0 16px">${R.warn.map(w => `<li>${esc(w)}</li>`).join('')}</ul></div>` : ''}
-    ${chg.length ? `<div class="tw" style="margin-top:10px;max-height:200px"><table class="t"><thead><tr><th>Changed</th><th>Field</th><th>Was</th><th>Now</th></tr></thead><tbody>${chg.flatMap(x => x.f.map(f => `<tr><td class="mono small">${esc(CC.src === 'ERP' ? x.o.poNo || x.o.prNo || x.o.supplier : x.o.name)}</td><td>${f}</td><td>${esc(f === 'amt' ? RM(x.c[f]) : x.c[f] ?? '')}</td><td><b>${esc(f === 'amt' ? RM(x.o[f]) : x.o[f])}</b></td></tr>`)).join('')}</tbody></table></div>` : ''}
+    ${chg.length ? `<div class="tw" style="margin-top:10px;max-height:200px"><table class="t"><thead><tr><th>Changed</th><th>Field</th><th>Was</th><th>Now</th></tr></thead><tbody>${chg.flatMap(x => x.f.map(f => `<tr><td class="mono small">${esc(CC.src === 'ERP' ? x.o.poNo || x.o.prNo || x.o.supplier : x.o.name)}</td><td>${ccFl(f)}</td><td>${esc(f === 'amt' ? RM(x.c[f]) : ccv(x.c, f) ?? '')}</td><td><b>${esc(f === 'amt' ? RM(x.o[f]) : x.o[f])}</b></td></tr>`)).join('')}</tbody></table></div>` : ''}
     ${miss.length ? `<details style="margin:10px 0"><summary class="small"><b>${miss.length} row(s) will be removed</b> — not in this file</summary><ul class="small">${miss.slice(0, 30).map(c => `<li>${esc(CC.src === 'ERP' ? (c.poNo || c.prNo || '') + ' · ' + (c.supplier || '') : c.month + ' · ' + c.name)} — ${RM(c.amt)}</li>`).join('')}</ul></details>` : ''}
     <div class="tw" style="max-height:280px;overflow:auto"><table class="t ccT"><thead><tr><th>${CC.src === 'ERP' ? 'Supplier / PO' : 'Name / position'}</th><th>${CC.src === 'ERP' ? 'Date' : 'Month'}</th><th>Client PO</th><th class="n">Amount</th><th>Status</th></tr></thead><tbody>
       ${R.rows.slice(0, 100).map(r => `<tr><td class="small">${esc(r.desc || '')}${r.poNo ? `<div class="small muted mono">${esc(r.poNo)}</div>` : ''}</td><td class="small">${CC.src === 'ERP' ? fmtD(r.date) : ymLabel(r.month)}</td><td class="small mono">${r.po ? esc(r.po) : '<span class="muted">pool</span>'}</td><td class="n">${RM(r.amt)}</td><td><span class="b ${r.status === 'Approved' || r.status === 'Paid' ? 'good' : 'warn'}">${r.status}</span></td></tr>`).join('')}
@@ -6200,7 +6234,7 @@ function ccApply() {
   const R = CC.res, cid = CC.cid, P = CC.plan; if (!R || !R.rows.length || !P) return;
   const T = CFG.TODAY, who = actor();
   /* matched rows: the file overwrites every field it carries (see ccPreview) */
-  P.chg.forEach(({ o, c, f }) => { f.forEach(k => { c[k] = o[k]; }); if (f.includes('date')) c.month = o.month; c.upd = T; });
+  P.chg.forEach(({ o, c, f }) => { if (c.src === 'ERP' && c.dlv === undefined && c.poDate === undefined && (f.includes('date') || f.includes('poDate'))) c.dlv = c.date; f.forEach(k => { c[k] = o[k]; }); if (f.includes('date')) c.month = o.month; c.upd = T; });
   P.add.forEach(r => { const row = Object.assign({}, r); delete row.row; DB.ccost.push(Object.assign({ id: typeof recId === 'function' ? recId('ccost') : undefined, d: T, by: who }, row)); });
   const removed = P.miss.map(c => CC.src === 'ERP' ? `${c.poNo || c.prNo || '—'} (${c.supplier || '—'})` : `${c.name} · ${ymLabel(c.month)}`);
   P.miss.forEach(c => { const i = DB.ccost.indexOf(c); if (i >= 0) DB.ccost.splice(i, 1); });
@@ -8170,11 +8204,11 @@ function exCfs(cid) { const p = pById(cid);
     ['Hub status', o => oSt(o)], ['Progress %', o => oPct(o)], ['Projected cost (SOR)', o => oProj(o)], ['SOR lines priced', o => o.lines.length]], ordOf(cid));
 }
 function exCcost(cid, src) { const p = pById(cid), rows = ccOf(cid).filter(c => !src || c.src === src);
-  xCsv(`ContractCost_${src || 'all'}_${xTag(p.code)}.csv`, [['Source', 'src'], ['Date', 'date'], ['Month', 'month'], ['Description', c => c.desc || ''], ['Our PO', c => c.poNo || ''], ['Category / Position', c => c.cat || c.pos || ''],
+  xCsv(`ContractCost_${src || 'all'}_${xTag(p.code)}.csv`, [['Source', 'src'], ['PO date', c => c.poDate || ''], ['Delivery date', c => c.src !== 'ERP' ? '' : c.poDate === undefined ? c.date || '' : c.dlv || ''], ['Date (month booked)', 'date'], ['Month', 'month'], ['Description', c => c.desc || ''], ['Our PO', c => c.poNo || ''], ['Category / Position', c => c.cat || c.pos || ''],
     ['Client PO', c => c.po || '(pool)'], ['Amount (RM)', 'amt'], ['Status', 'status'], ['Entered by', c => c.by || '']], rows);
 }
 function exPcost(pid, src) { const p = pById(pid), rows = DB.cost.filter(c => c.pid === pid && (!src || c.src === src));
-  xCsv(`ProjectCost_${src || 'all'}_${xTag(p.code)}.csv`, [['Source', 'src'], ['Date', 'date'], ['Supplier / Name', c => c.supplier || c.name || c.desc || ''], ['PR No', c => c.prNo || ''], ['PO No', c => c.poNo || ''],
+  xCsv(`ProjectCost_${src || 'all'}_${xTag(p.code)}.csv`, [['Source', 'src'], ['PO date', c => c.poDate || ''], ['Delivery date', c => c.src !== 'ERP' ? '' : c.poDate === undefined ? c.date || '' : c.dlv || ''], ['Date (month booked)', 'date'], ['Supplier / Name', c => c.supplier || c.name || c.desc || ''], ['PR No', c => c.prNo || ''], ['PO No', c => c.poNo || ''],
     ['Category / Position', c => c.cat || c.pos || ''], ['Amount (RM)', 'amt'], ['Status', 'status'], ['Milestone', c => { const m = DB.ms.find(x => x.id === c.msId); return m ? m.wbs + ' ' + m.name : ''; }]], rows);
 }
 function exDocs() { const rows = DB.drepo.filter(d => { const p = pById(d.pid); return !p || INPORT(p); });
@@ -10886,8 +10920,8 @@ function stuCards() {
   const A = stuStats(); if (!A.items) return '';
   const C = { valid: 'var(--good)', soon: 'var(--warn)', exp: 'var(--bad)', none: 'var(--ink-3)', na: 'var(--line)', qty: 'var(--info)' };
   const NM = { valid: 'Calibration valid', soon: `Due within ${STORE_CAL_SOON} d`, exp: 'Expired', none: 'No cert date', na: 'Calibration not required', qty: 'Quantity only (not unit-tracked)' };
-  const low = DB.inv.filter(i => (i.min || 0) > 0 && invAvail(i.code, -1) < i.min).length, out = A.outCal + A.repair;
-  const kp = `<div class="kpis">${kpi('Equipment & tools', A.equip, 'on hand (Equipment + Tools)')}${kpi('Unit-tracked', A.ser, `${A.serItems} serialised item${A.serItems === 1 ? '' : 's'}`)}${kpi('Calibration valid', A.valid, 'in date', A.valid ? 'good' : '')}${kpi('Due ≤ ' + STORE_CAL_SOON + ' d', A.soon, 'renew soon', A.soon ? 'warn' : 'good')}${kpi('Expired', A.exp, A.exp ? 'do not issue' : 'none', A.exp ? 'bad' : 'good')}${kpi('No cert date', A.none, 'calibration required, date missing', A.none ? 'warn' : 'good')}${kpi('Out of service', out, `${A.outCal} at calibration · ${A.repair} repair`, out ? 'warn' : '')}${kpi('Below minimum', low, 'items', low ? 'warn' : 'good')}</div>`;
+  const out = A.outCal + A.repair;
+  const kp = `<div class="kpis">${kpi('Equipment & tools', A.equip, 'on hand (Equipment + Tools)')}${kpi('Unit-tracked', A.ser, `${A.serItems} serialised item${A.serItems === 1 ? '' : 's'}`)}${kpi('Calibration valid', A.valid, 'in date', A.valid ? 'good' : '')}${kpi('Due ≤ ' + STORE_CAL_SOON + ' d', A.soon, 'renew soon', A.soon ? 'warn' : 'good')}${kpi('Expired', A.exp, A.exp ? 'do not issue' : 'none', A.exp ? 'bad' : 'good')}${kpi('No cert date', A.none, 'calibration required, date missing', A.none ? 'warn' : 'good')}${kpi('Out of service', out, `${A.outCal} at calibration · ${A.repair} repair`, out ? 'warn' : '')}</div>`;
   if (!A.ser) return kp + `<div class="info-box mt">No unit register yet. Open an item (▸) and tick <b>Serialised</b> to list its serial numbers and calibration certificates.</div>`;
   /* by category: stacked bar of the units + quantity-only stock */
   const EQ = ['Equipment', 'Tools'], cats = Object.keys(A.byCat).filter(c => EQ.includes(c) || DB.inv.some(i => i.cat === c && i.ser && (i.units || []).length));
@@ -10928,10 +10962,9 @@ function stuUnits(i, ed, cols) {
 }
 ROUTES.store = () => {
   const ed = canEdit(STORE_EDIT), r = role();
-  const low = DB.inv.filter(i => (i.min || 0) > 0 && invAvail(i.code, -1) < i.min);
   const f = (i, k, type, extra) => `<td class="${type === 'number' ? 'n' : ''}"><input class="ti" type="${type}" value="${esc(i[k] ?? '')}" ${extra || ''} onchange="invOp('set','${i.code}','${k}',this.value)"></td>`;
   const sl = (i, k, arr) => `<td><select class="ti" onchange="invOp('set','${i.code}','${k}',this.value)">${arr.map(o => `<option ${o === i[k] ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select></td>`;
-  const COLS = ed ? 12 : 10;
+  const COLS = ed ? 11 : 9;
   const rows = DB.inv.length ? DB.inv.map(i => {
     const al = invAlloc(i.code), av = invAvail(i.code, -1), tracked = i.ser && (i.units || []).length, open = S.stOpen === i.code;
     let sum2 = '<span class="muted small">By quantity</span>';
@@ -10946,7 +10979,6 @@ ROUTES.store = () => {
       ${ed && !tracked ? f(i, 'onHand', 'number', 'min="0"') : `<td class="n" title="${tracked ? 'Counted from the units In service' : ''}">${i.onHand}</td>`}
       <td class="n">${al || '—'}</td>
       <td class="n"><b class="${av < 0 ? 'bad' : ''}">${av}</b></td>
-      ${ed ? f(i, 'min', 'number', 'min="0"') : `<td class="n">${i.min || '—'}</td>`}
       <td style="min-width:140px">${sum2}</td>
       ${ed ? f(i, 'loc', 'text') : `<td>${esc(i.loc || '')}</td>`}
       ${ed ? `<td><button class="xbtn" title="Remove" onclick="invOp('del','${i.code}')">×</button></td>` : ''}</tr>${open ? stuUnits(i, ed, COLS) : ''}`;
@@ -10957,13 +10989,12 @@ ROUTES.store = () => {
       <div class="sp"></div>
       <button class="btn sm" onclick="exStore()" title="Every item, one row per serial no., with calibration cert, dates and state">⇩ Export</button>
       ${ed ? `<button class="btn sm" onclick="siOpen()">⇧ Import</button><button class="btn pri" onclick="invOp('add')">+ Add item</button>` : ''}</div>
-    ${low.length ? `<div class="note-box"><b>${low.length} item(s) below minimum:</b> ${low.map(i => `${esc(i.item)} (${invAvail(i.code, -1)} of ${i.min})`).slice(0, 6).join(' · ')}</div>` : ''}
     ${ed ? '' : `<div class="info-box">${esc(r)} views the store. Project Engineer, Project Supervisor, PSC or Mechanical Fitter maintain it.</div>`}
     ${stuCards()}
     <div class="mt">${card('Store items', `<div class="tw stuTw"><table class="t stT"><thead><tr><th style="width:34px"></th>
       <th>Code</th><th style="min-width:170px">Item</th><th style="min-width:110px">Category</th><th>UOM</th>
       <th class="n">On hand</th><th class="n" data-tip="Reserved by projects through METC">Allocated</th>
-      <th class="n">Available</th><th class="n" data-tip="Raise a re-order alert below this">Min.</th>
+      <th class="n">Available</th>
       <th style="min-width:140px">Units / calibration</th><th style="min-width:90px">Location</th>${ed ? '<th></th>' : ''}</tr></thead>
       <tbody>${rows}</tbody></table></div>`,
     { note: `${DB.inv.length} item(s) · available = on hand − allocated to projects` })}</div>
