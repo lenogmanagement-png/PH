@@ -436,7 +436,7 @@ const CFG = {
      overdue alerts, update cadence, the S-curve as-of point, document ageing,
      the LAP week and every watch list — so it must be the real date, in Labuan
      time, not the machine's UTC date and not a frozen prototype constant. */
-  BUILD: '2026-10-10b',      /* shown in Setup and on the as-of badge — check this after a republish */
+  BUILD: '2026-10-10d',      /* shown in Setup and on the as-of badge — check this after a republish */
   TODAY: (() => {
     try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur' }).format(new Date()); }
     catch (e) { return new Date(Date.now() + 288e5).toISOString().slice(0, 10); }   /* UTC+8, no DST in Malaysia */
@@ -7293,7 +7293,10 @@ ROUTES.signup = () => {
         ['Project Services Coordinator', 'Registers POs, imports the CFS, maintains MDRL, milestone tracking and documents.'],
         ['HSE Officer', 'Manhours, UCUA, incidents — no commercial data.'],
         ['QAQC Engineer', 'NCR register and quality verification — no commercial data.'],
-        ['Mechanical Fitter', 'Updates the Company Store (serial nos, calibration, stock). Reads project information — no commercial data, no HSE / QAQC, no Setup.']]
+        ['RA/WL/Task Leader', 'Site task leader (risk assessment / work leader). Same access as the Project Supervisor — project information and delivery updates, Company Store; no commercial data.'],
+        ['Workshop Foreman', 'Leads workshop work. Same access as the Project Supervisor — project information and delivery updates, Company Store; no commercial data.'],
+        ['Interim Supervisor', 'Stands in for the Project Supervisor. Same access — project information and delivery updates, Company Store; no commercial data.'],
+        ['Mechanical Tech/Fitter', 'Updates the Company Store (serial nos, calibration, stock). Reads project information — no commercial data, no HSE / QAQC, no Setup.']]
         .filter(([r]) => ROLES.includes(r)).map(([r, d]) => `<tr><td><b>${RK[r] || ''}</b> ${esc(r)}</td><td class="small">${esc(d)}</td></tr>`).join('')}
     </tbody></table></div>`, { np: true })}</div></div>`;
 };
@@ -9719,7 +9722,7 @@ function invNextCode() {
 const invAlloc = code => sum(DB.metc.filter(x => x.inv === code), x => +x.alloc || 0);
 
 function invOp(op, code, k, v) {
-  if (!canEdit(STORE_EDIT)) return toast('Blocked: the store is maintained by the Project Engineer, Project Supervisor, PSC or Mechanical Fitter');
+  if (!canEdit(STORE_EDIT)) return toast('Blocked: the store is maintained by the Project Engineer, Project Supervisor (and site supervisory roles), PSC or Mechanical Tech/Fitter');
   if (op === 'add') {
     const c = invNextCode();
     DB.inv.push({ code: c, item: '', cat: METC_CAT[0], uom: 'pcs', onHand: 0, min: 0, loc: '', note: '', ser: false, cal: false, units: [] });
@@ -9760,7 +9763,7 @@ function exStore() {
 
 let SI = null;
 function siOpen() {
-  if (!canEdit(STORE_EDIT)) return toast('Blocked: the store is maintained by the Project Engineer, Project Supervisor, PSC or Mechanical Fitter');
+  if (!canEdit(STORE_EDIT)) return toast('Blocked: the store is maintained by the Project Engineer, Project Supervisor (and site supervisory roles), PSC or Mechanical Tech/Fitter');
   SI = { res: null, file: '' }; siRender();
 }
 function siRender() {
@@ -9847,7 +9850,7 @@ ROUTES.store = () => {
       <button class="btn sm" onclick="exStore()">⇩ Export</button>
       ${ed ? `<button class="btn sm" onclick="siOpen()">⇧ Import</button><button class="btn pri" onclick="invOp('add')">+ Add item</button>` : ''}</div>
     ${low.length ? `<div class="note-box"><b>${low.length} item(s) below minimum:</b> ${low.map(i => `${esc(i.item)} (${invAvail(i.code, -1)} of ${i.min})`).slice(0, 6).join(' · ')}</div>` : ''}
-    ${ed ? '' : `<div class="info-box">${esc(r)} views the store. Project Engineer, Project Supervisor or PSC maintain it.</div>`}
+    ${ed ? '' : `<div class="info-box">${esc(r)} views the store. Project Engineer, Project Supervisor (and site supervisory roles) or PSC maintain it.</div>`}
     ${card('Store items', `<div class="tw"><table class="t stT"><thead><tr>
       <th>Code</th><th style="min-width:220px">Item</th><th style="min-width:130px">Category</th><th>UOM</th>
       <th class="n">On hand</th><th class="n" data-tip="Reserved by projects through METC">Allocated</th>
@@ -10803,7 +10806,7 @@ function stuStats() {
 }
 
 /* ---------------- operations ---------------- */
-const stuOk = () => canEdit(STORE_EDIT) || toast('Blocked: the store is maintained by the Project Engineer, Project Supervisor, PSC or Mechanical Fitter') && false;
+const stuOk = () => canEdit(STORE_EDIT) || toast('Blocked: the store is maintained by the Project Engineer, Project Supervisor (and site supervisory roles), PSC or Mechanical Tech/Fitter') && false;
 function stuToggle(code) { S.stOpen = S.stOpen === code ? null : code; route(); }
 function stuItem(code, k, v) {
   if (!stuOk()) return; const i = DB.inv.find(x => x.code === code); if (!i) return;
@@ -10989,7 +10992,7 @@ ROUTES.store = () => {
       <div class="sp"></div>
       <button class="btn sm" onclick="exStore()" title="Every item, one row per serial no., with calibration cert, dates and state">⇩ Export</button>
       ${ed ? `<button class="btn sm" onclick="siOpen()">⇧ Import</button><button class="btn pri" onclick="invOp('add')">+ Add item</button>` : ''}</div>
-    ${ed ? '' : `<div class="info-box">${esc(r)} views the store. Project Engineer, Project Supervisor, PSC or Mechanical Fitter maintain it.</div>`}
+    ${ed ? '' : `<div class="info-box">${esc(r)} views the store. Project Engineer, Project Supervisor (and site supervisory roles), PSC or Mechanical Tech/Fitter maintain it.</div>`}
     ${stuCards()}
     <div class="mt">${card('Store items', `<div class="tw stuTw"><table class="t stT"><thead><tr><th style="width:34px"></th>
       <th>Code</th><th style="min-width:170px">Item</th><th style="min-width:110px">Category</th><th>UOM</th>
@@ -11122,7 +11125,7 @@ window.addEventListener('resize', () => { if (MPK.id) mpkPos(); });
 </script>
 <script>
 /* ================================================================
-   MECHANICAL FITTER ROLE                                                build 2026-10-07f
+   MECHANICAL TECH/FITTER ROLE (was "Mechanical Fitter" until 2026-10-10c)     build 2026-10-07f
    ----------------------------------------------------------------
    Registers like any other role (server/auth.js ROLES carries it too). Scope, as asked by the CPO:
      · UPDATE  — Company Store only (STORE_EDIT): items, units / serial nos, calibration, stock.
@@ -11135,13 +11138,33 @@ window.addEventListener('resize', () => { if (MPK.id) mpkPos(); });
                  Account Settings stay.
    Same pattern as the Procurement role: menu link removed + route replaced by a "restricted" card + workspace tab hidden. */
 (function () {
-  if (!ROLES.includes('Mechanical Fitter')) { ROLES.push('Mechanical Fitter'); RASCI.forEach(r => { while (r.length < 2 + ROLES.length) r.push('-'); }); }
-  RK['Mechanical Fitter'] = 'MF';
-  ACC_DEF['Mechanical Fitter'] = { commercial: 'H' };
-  if (!STORE_EDIT.includes('Mechanical Fitter')) STORE_EDIT.push('Mechanical Fitter');
+  if (!ROLES.includes('Mechanical Tech/Fitter')) { ROLES.push('Mechanical Tech/Fitter'); RASCI.forEach(r => { while (r.length < 2 + ROLES.length) r.push('-'); }); }
+  RK['Mechanical Tech/Fitter'] = 'MF';
+  ACC_DEF['Mechanical Tech/Fitter'] = { commercial: 'H' };
+  if (!STORE_EDIT.includes('Mechanical Tech/Fitter')) STORE_EDIT.push('Mechanical Tech/Fitter');
 })();
-const MF_ROLE = 'Mechanical Fitter';
+const MF_ROLE = 'Mechanical Tech/Fitter';
 const MF_BLOCK = { budget: 'Commercial', qaqc: 'QAQC', hse: 'HSE', ucua: 'HSE', mhr: 'HSE', cthse: 'HSE', docrepo: 'Setup', master: 'Setup', users: 'Setup', rules: 'Setup', signup: 'Setup' };
+
+/* 2026-10-10c: the role was renamed "Mechanical Fitter" -> "Mechanical Tech/Fitter". Accounts already registered keep the old
+   string in the database (server maps it on read); records that point at the ROLE keep it too. This renames those references
+   in memory when the server copy is loaded (called from restore() in zz_server.js). It touches ONLY role references —
+   parties[].v where k==='role', ownerRole, owner, and the DB.acc override key — never the manpower TRADE of the same name
+   (crew / load / alloc / mhr / mh / tbm / ucua / metc / mdrl / inv / tools are skipped). Nothing is written back on load;
+   a register is saved with the new name the next time it is edited. */
+const MF_OLD = 'Mechanical Fitter';
+function mfMigrate() {
+  const SKIP = ['crew', 'load', 'alloc', 'mhr', 'mh', 'tbm', 'ucua', 'metc', 'mdrl', 'inv', 'tools', 'acc'];
+  const fix = o => { if (!o || typeof o !== 'object') return;
+    if (Array.isArray(o)) { o.forEach(fix); return; }
+    if (Array.isArray(o.parties)) o.parties.forEach(pt => { if (pt && pt.k === 'role' && pt.v === MF_OLD) pt.v = MF_ROLE; });
+    if (o.ownerRole === MF_OLD) o.ownerRole = MF_ROLE; if (o.owner === MF_OLD) o.owner = MF_ROLE;
+    Object.keys(o).forEach(k => { const v = o[k]; if (v && typeof v === 'object' && k !== 'parties') fix(v); }); };
+  try {
+    (typeof PERSIST !== 'undefined' ? PERSIST : []).forEach(k => { if (!SKIP.includes(k) && DB[k]) fix(DB[k]); });
+    if (DB.acc && DB.acc[MF_OLD]) { DB.acc[MF_ROLE] = Object.assign({}, DB.acc[MF_OLD], DB.acc[MF_ROLE] || {}); delete DB.acc[MF_OLD]; }
+  } catch (e) { /* a migration problem must never block the app from loading */ }
+}
 const isMF = () => role() === MF_ROLE;
 const mfBlocked = k => isMF() && Object.prototype.hasOwnProperty.call(MF_BLOCK, k);
 /* pages — ROUTES entries, and the generic module view (Roles & Access, Rules have no ROUTES entry of their own) */
@@ -11162,7 +11185,7 @@ Object.keys(ROUTES).forEach(k => { const f = ROUTES[k]; ROUTES[k] = (...a) => mf
 (function () { const __ma = myAlerts; myAlerts = function (all) { const A = __ma(all); return isMF() ? A.filter(a => !mfBlocked(a.mod)) : A; }; })();
 /* Creating records that are open to every role (raise an action, new MOM, capture a lesson, register a risk) is
    blocked too — the Fitter is read-only outside the Company Store. Updating an action they are tagged on is unchanged. */
-const mfGuard = fn => function () { if (isMF()) return toast('Blocked: the Mechanical Fitter updates the Company Store only — project records are read-only'); return fn.apply(this, arguments); };
+const mfGuard = fn => function () { if (isMF()) return toast('Blocked: the Mechanical Tech/Fitter updates the Company Store only — project records are read-only'); return fn.apply(this, arguments); };
 anToggle = mfGuard(anToggle); anSave = mfGuard(anSave); momNew = mfGuard(momNew); llSave = mfGuard(llSave); rkOp = mfGuard(rkOp);
 /* dashboard / project-dashboard cards that are HSE or QAQC statistics are removed from the page for this role */
 const MF_CARD = /^\s*(HSE|QAQC|Quality|NCR|Incident|Manhours|UCUA|Safety)\b/i;
@@ -11244,7 +11267,7 @@ function abkDate(v) {
 }
 function abkParty(txt, typed) {
   txt = String(txt || '').trim(); if (!txt) return null;
-  const n = txt.toLowerCase().replace(/\s+/g, ' '), role = ROLES.find(r => r.toLowerCase() === n) || (n.length <= 4 ? ROLES.find(r => RK[r] && RK[r].toLowerCase() === n) : null);
+  const n = txt.toLowerCase().replace(/\s+/g, ' '), role = ROLES.find(r => r.toLowerCase() === (n === 'mechanical fitter' ? 'mechanical tech/fitter' : n))  /* 10c: old name still accepted */ || (n.length <= 4 ? ROLES.find(r => RK[r] && RK[r].toLowerCase() === n) : null);
   if (role) return { k: 'role', v: role };
   const us = (DB.users || []).filter(u => u.st === 'Active' && (String(u.name).toLowerCase().replace(/\s+/g, ' ') === n || String(u.email || '').toLowerCase() === n));
   if (us.length) return { k: 'user', v: us[0].id };
@@ -11638,6 +11661,30 @@ const INT_NAV = ['internal', 'imeet', 'iact', 'ilog', 'store'];
   };
 })();
 </script>
+<script>
+/* ================================================================
+   SITE SUPERVISORY ROLES                                                build 2026-10-10d
+   ----------------------------------------------------------------
+   RA/WL/Task Leader · Workshop Foreman · Interim Supervisor
+   Registered like any other role (server/auth.js ROLES carries them too). Access = Project Supervisor, exactly:
+     · Commercial = Hidden by default (ACC_DEF) — budget / baseline, cost, VO, claims, contract value and every RM figure
+       still on a page is masked (t_access.js). The CPO / HOD may change it per role in Setup → Roles, RASCI & Access.
+     · Company Store maintenance (STORE_EDIT) as the Project Supervisor has.
+     · Everything else follows the same canEdit() lists the Project Supervisor is (not) on; Internal section, Update Log and
+       My Actions are open to any registered user.
+   To give these roles the Project Supervisor's access in any NEW rule, extend the Project Supervisor entry and add SITE_ROLES.
+   ================================================================ */
+const SITE_ROLES = ['RA/WL/Task Leader', 'Workshop Foreman', 'Interim Supervisor'];
+(function () {
+  const KEY = { 'RA/WL/Task Leader': 'RWT', 'Workshop Foreman': 'WF', 'Interim Supervisor': 'IS' };
+  SITE_ROLES.forEach(r => {
+    if (!ROLES.includes(r)) { ROLES.push(r); RASCI.forEach(row => { while (row.length < 2 + ROLES.length) row.push('-'); }); }
+    RK[r] = KEY[r];
+    ACC_DEF[r] = Object.assign({}, ACC_DEF['Project Supervisor'] || { commercial: 'H' });
+    if (!STORE_EDIT.includes(r)) STORE_EDIT.push(r);
+  });
+})();
+</script>
 <style>
 .svBar{position:fixed;left:50%;transform:translateX(-50%);bottom:14px;z-index:90;display:flex;align-items:center;gap:9px;
   padding:7px 14px;border-radius:22px;font-size:12.5px;font-weight:600;box-shadow:0 6px 22px rgba(0,0,0,.3);border:1px solid var(--line)}
@@ -11693,6 +11740,7 @@ const INT_NAV = ['internal', 'imeet', 'iact', 'ilog', 'store'];
       if (Array.isArray(DB[k]) && Array.isArray(d[k])) { DB[k].length = 0; d[k].forEach(r => DB[k].push(r)); }
       else DB[k] = d[k];
     });
+    try { if (typeof mfMigrate === 'function') mfMigrate(); } catch (e) { }   /* 10c: role rename — see av_fitter.js */
     PERSIST.forEach(k => { last[k] = snap(k); });
   };
 
