@@ -436,7 +436,7 @@ const CFG = {
      overdue alerts, update cadence, the S-curve as-of point, document ageing,
      the LAP week and every watch list — so it must be the real date, in Labuan
      time, not the machine's UTC date and not a frozen prototype constant. */
-  BUILD: '2026-10-10e',      /* shown in Setup and on the as-of badge — check this after a republish */
+  BUILD: '2026-10-10f',      /* shown in Setup and on the as-of badge — check this after a republish */
   TODAY: (() => {
     try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur' }).format(new Date()); }
     catch (e) { return new Date(Date.now() + 288e5).toISOString().slice(0, 10); }   /* UTC+8, no DST in Malaysia */
@@ -3895,7 +3895,7 @@ function momView(p) {
 ROUTES.meetings = (id, tab) => {
   const pid = +(id || (S.pid !== 'all' ? S.pid : 0)), p = pid ? pById(pid) : null;
   if (tab) S.atTab = tab; if (tab === 'new') { S.atTab = 'tracker'; S.anOpen = true; } const tb = S.atTab || 'tracker';
-  if (!p || p.kind !== 'Project') {
+  if (!p) {
     const P = DB.projects.filter(q => q.kind === 'Project' && actsOf(q.id).length), all = DB.actions.filter(a => P.some(q => q.id === a.pid)), xs = atFilter(all);
     return `<div class="ph"><div><div class="crumb">Execute · all sections</div><h1>Action Tracker</h1><div class="sub">One register per project — every action from the weekly meeting, recovery plans, risks, issues, NCRs, incidents, or outside the system. <b>My Actions</b> is your personal lens on it. Pick a project to raise actions and run the weekly meeting.</div></div></div>
       <div class="kpis">${kpi('Open', all.filter(a => a.st !== 'Closed').length, P.length + ' projects')}${kpi('Overdue', all.filter(actLate).length, 'past due', all.some(actLate) ? 'bad' : 'good')}${kpi('Due in 7 days', all.filter(a => a.st !== 'Closed' && !actLate(a) && days(CFG.TODAY, a.due) <= 7).length, '')}${kpi('Closed', all.filter(a => a.st === 'Closed').length, '')}</div>
@@ -3920,8 +3920,9 @@ function aiTabsHtml(p, cur) {
   return `<div class="aiTabs" role="tablist">${T.map(([k, l, n]) => `<button role="tab" class="${(cur === 'new' ? 'tracker' : cur) === k ? 'on' : ''}" onclick="aiGo(${p.id},'${k}')">${l}<span class="b ${n ? (k === 'issues' ? 'warn' : 'mute') : 'good'}">${n}</span></button>`).join('')}</div>`;
 }
 function aiGo(pid, tab) {
-  if (tab === 'issues') return go(`#/project/${pid}/execute/issues`);
-  S.atTab = tab; const h = `#/project/${pid}/execute/meetings`; if (location.hash === h) planRender(); else go(h);
+  const rt = ((pById(pid) || {}).kind === 'Contract') ? 'contract' : 'project';   /* 10f: contracts have the same card */
+  if (tab === 'issues') return go(`#/${rt}/${pid}/execute/issues`);
+  S.atTab = tab; const h = `#/${rt}/${pid}/execute/meetings`; if (location.hash === h) planRender(); else go(h);
 }
 </script>
 <script>
@@ -10297,7 +10298,7 @@ const PROTO_TABS = {
   },
   Contract: {
     plan: ['ctbase', 'ctterms'],
-    execute: ['orders', 'ctprog', 'ctcost', 'cthse'],
+    execute: ['meetings', 'issues', 'orders', 'ctprog', 'ctcost', 'cthse'],   /* 10f: meetings + issues = the "All sections" Actions & Issues card, as for Projects */
     closure: []   /* no Close-out module exists yet for contracts — flagged, not silently skipped */
   }
 };
@@ -10389,7 +10390,8 @@ const PROTO_DEPT_MAP = {
    a department with none of them is dropped from the chip row. Edit here to move a contract module between departments. */
 const PROTO_DEPT_MAP_CT = {
   plan: [{ k: 'Project Control', title: 'Project Control', mods: ['ctbase', 'ctterms'] }],
-  execute: [{ k: 'Project Control', title: 'Project Control', mods: ['orders', 'ctprog', 'ctcost'] },
+  execute: [{ k: 'All sections', s1: 'All sections & departments', title: 'Actions & Issues', mods: ['meetings', 'issues'] },
+    { k: 'Project Control', title: 'Project Control', mods: ['orders', 'ctprog', 'ctcost'] },
     { k: 'HSE', title: 'HSE', mods: ['cthse'] }],
   closure: []
 };
@@ -10467,6 +10469,8 @@ function protoRoute(kind, h) {
   const id = h[0];
   if (!id) return protoListHtml(kind);
   const p = (typeof pById === 'function') ? pById(+id) : null;
+  /* 10f: a link written for one kind that points at a record of the other (e.g. an issue/action link `#/project/<contractId>/…`) is sent to the right workspace instead of "not found" */
+  if (p && p.kind !== kind && (p.kind === 'Project' || p.kind === 'Contract')) { const rt = p.kind === 'Project' ? 'project' : 'contract'; setTimeout(() => location.replace('#/' + rt + '/' + h.join('/')), 0); return `<div class="note-box mt">Opening ${esc(p.code)}…</div>`; }
   if (!p || p.kind !== kind) return protoListHtml(kind) + `<div class="note-box bad mt">#${esc(String(id))} not found.</div>`;
   if (!protoReady(p)) return protoInitiateHtml(p);
   return protoDetailHtml(p, h[1], h[2]);
@@ -10511,7 +10515,9 @@ renderNav = function () {
   };
   const grp = kind => {
     const mods = PROTO_ALL_MODS[kind === 'project' ? 'Project' : 'Contract'];
-    const a2 = mine.filter(a => mods.includes(a.mod));
+    const SHARED = ['meetings', 'issues'];   /* both kinds have these tabs now — count an alert under the kind of the record it belongs to */
+    const kd = kind === 'project' ? 'Project' : 'Contract';
+    const a2 = mine.filter(a => mods.includes(a.mod) && (!SHARED.includes(a.mod) || ((typeof pById === 'function' && pById(a.pid)) || { kind: 'Project' }).kind === kd));
     const hot = a2.some(a => a.sev === 'bad');
     const on = hereKey === kind || mods.includes(hereKey);
     const t = kind === 'project' ? 'Project' : 'Contract';
@@ -11764,25 +11770,42 @@ MOD.ilog = { g: 'Internal', ic: '✎', t: 'Update Log', built: true };
 MOD.store.g = 'Internal';
 if (typeof PROC_MODS !== 'undefined') PROC_MODS.push('internal', 'imeet', 'iact', 'ilog');
 const INT_NAV = ['internal', 'imeet', 'iact', 'ilog', 'store'];
+const INT_LBL = { internal: 'Overview', imeet: 'Weekly Meeting', iact: 'Action Tracker', ilog: 'Update Log', store: 'Company Store' };
+/* Sidebar: ONE "Internal" entry in the Workspace group, straight under "Dashboard Only" (same markup as Project / Contract). */
 (function () {
   const __rn = renderNav;
   renderNav = function () {
     __rn.apply(this, arguments);
-    const navEl = $('#nav'); if (!navEl) return;
+    const navEl = $('#nav'); if (!navEl || navEl.querySelector('[data-intlink]')) return;
     const here = (location.hash || '#/dashboard').slice(2).split('/')[0], mine = (function () { try { return myAlerts(); } catch (e) { return []; } })();
-    const items = INT_NAV.filter(k => !(k === 'store' && role() === 'Procurement')).map(k => { const m = MOD[k], n = mine.filter(a => a.mod === k).length, hot = mine.some(a => a.mod === k && a.sev === 'bad');
-      return `<a href="#/${k}" class="${here === k ? 'on' : ''}"><span class="ic">${m.ic}</span>${k === 'store' ? 'Company Store' : m.t}${n ? `<span class="cnt ${hot ? 'hot' : ''}">${n}</span>` : ''}</a>`; }).join('');
-    const tools = navEl.querySelector('.cg.toolgrp') || navEl.querySelector('.cg'); if (navEl.querySelector('[data-intgrp]')) return;
-    /* Collapsible like "Other LENOG Tools": same markup/classes/navToggle/localStorage key ('int'); collapsed by
-       default, forced open while the page being viewed is inside it so the active link is never hidden. */
-    let o = false; try { o = !!JSON.parse(localStorage.getItem('lenog.nav.open') || '{}').int; } catch (e) { o = false; }
-    const act = INT_NAV.includes(here), open = act || o, cnt = INT_NAV.reduce((n, k) => n + mine.filter(a => a.mod === k).length, 0), hot = INT_NAV.some(k => mine.some(a => a.mod === k && a.sev === 'bad'));
-    const badge = (!open && cnt) ? `<span class="cnt ${hot ? 'hot' : ''}">${cnt}</span>` : '';
-    const g = document.createElement('div'); g.setAttribute('data-intgrp', '1');
-    g.innerHTML = `<div class="grp cg intgrp ${open ? 'open' : ''}" role="button" tabindex="0" aria-expanded="${open}" aria-controls="cg-int" data-cg="int" onclick="navToggle('int')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();navToggle('int')}"><span>Internal</span><span class="cgr">${badge}<span class="chev" aria-hidden="true">\u203A</span></span></div><div class="cgbody ${open ? '' : 'shut'}" id="cg-int">${items}</div>`;
-    while (g.firstChild) navEl.insertBefore(g.firstChild, tools || null);
+    const n = mine.filter(a => INT_NAV.includes(a.mod)).length, hot = mine.some(a => INT_NAV.includes(a.mod) && a.sev === 'bad');
+    const html = `<a href="#/internal" data-intlink="1" class="${INT_NAV.includes(here) ? 'on' : ''}"><span class="ic">◈</span>Internal${n ? `<span class="cnt ${hot ? 'hot' : ''}">${n}</span>` : ''}</a>`;
+    const anchor = navEl.querySelector('a[href="#/pdash"]') || [...navEl.querySelectorAll('a')].filter(a => /^#\/(contract|project)/.test(a.getAttribute('href') || '')).pop();
+    if (anchor) anchor.insertAdjacentHTML('afterend', html);
   };
 })();
+/* Workspace shell — the project style: header, a chip row (one chip per page, with its open count), a banner for the page
+   you are on, then the page itself (its own leading header is removed, as protoEmbed() does for the project tabs). */
+function intChip(k) {
+  const A = DB.iact, wk = DB.ilog.filter(ilPer('week')); let b = '';
+  if (k === 'iact') { const o = A.filter(a => a.st !== 'Closed').length, late = A.filter(iaLate).length; b = `<span class="b ${late ? 'bad' : o ? 'warn' : 'good'}">${o ? o + ' open' : 'OK'}</span>`; }
+  else if (k === 'imeet') { const d = DB.imeet.filter(m => m.st === 'Draft').length; b = `<span class="b ${d ? 'warn' : 'good'}">${d ? d + ' draft' : 'OK'}</span>`; }
+  else if (k === 'ilog') b = `<span class="b ${wk.length ? 'good' : 'mute'}">${wk.length} this week</span>`;
+  else if (k === 'store') b = `<span class="b good">${DB.inv.length} items</span>`;
+  return b;
+}
+function intShell(k, html) {
+  const tmp = document.createElement('div'); tmp.innerHTML = html; let sub = '', extra = '';
+  for (let i = 0; i < 3; i++) { const f = tmp.firstElementChild; if (f && f.classList.contains('ph')) { const s = f.querySelector('.sub'); sub = s ? s.innerHTML : ''; const sp = f.querySelector('.sp'); extra = sp ? [...f.children].slice([...f.children].indexOf(sp) + 1).map(x => x.outerHTML).join('') : ''; f.remove(); } else if (f && (f.classList.contains('strip') || f.classList.contains('secbar'))) f.remove(); else break; }
+  const pages = INT_NAV.filter(x => !(x === 'store' && role() === 'Procurement'));
+  const chips = `<div class="dept" role="tablist" aria-label="Internal">${pages.map(x => `<a role="tab" aria-selected="${x === k}" href="#/${x}" class="${x === k ? 'on' : ''}">${INT_LBL[x]}${intChip(x)}</a>`).join('')}</div>`;
+  const head = `<div class="ph"><div><div class="crumb">Workspace · Internal</div><h1>Internal</h1><div class="sub">Department work kept apart from project delivery — weekly meeting, internal actions, the daily Update Log and the Company Store.</div></div></div>`;
+  const banner = `<div class="secbar"><a href="javascript:void(0)" class="on"><span class="s1">Internal</span><span class="s2">${esc(INT_LBL[k])}${intChip(k)}</span></a></div>`;
+  const note = (sub || extra) ? `<div class="btnrow" style="margin:0 0 10px;align-items:center">${sub ? `<div class="small muted" style="flex:1;min-width:240px">${sub}</div>` : ''}${extra}</div>` : '';
+  setTimeout(() => { const t = $('#pgTitle'); if (t) t.textContent = 'Internal'; }, 0);
+  return head + chips + banner + `<div class="mt">${note}${tmp.innerHTML}</div>`;
+}
+INT_NAV.forEach(k => { const f = ROUTES[k]; ROUTES[k] = function () { return intShell(k, f.apply(this, arguments)); }; });
 (function () {
   const __ma = myAlerts;
   myAlerts = function (all) {
@@ -11818,6 +11841,18 @@ const SITE_ROLES = ['RA/WL/Task Leader', 'Workshop Foreman', 'Interim Supervisor
     ACC_DEF[r] = Object.assign({}, ACC_DEF['Project Supervisor'] || { commercial: 'H' });
     if (!STORE_EDIT.includes(r)) STORE_EDIT.push(r);
   });
+})();
+
+/* 10f — the Register page (login.html) takes its role list from the SERVER (auth.js), not from this file. If a build is
+   deployed without auth.js, newly added roles simply do not appear on Register. Warn the CPO / HOD instead of letting
+   people discover it. Only runs when served over http(s) (no call in the offline copy). */
+const SRV_ROLE = { miss: [] };
+(function () {
+  const bar = () => { let b = document.getElementById('srvWarn'); if (!b) { b = document.createElement('div'); b.id = 'srvWarn'; b.setAttribute('role', 'alert'); b.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);top:8px;z-index:9000;max-width:92vw;background:var(--bad-bg,#fde8e8);color:var(--bad-ink,#8a1c1c);border:1px solid var(--bad,#c0392b);border-radius:10px;padding:8px 14px;font-size:12.5px;box-shadow:var(--shadow,0 2px 8px rgba(0,0,0,.2))'; document.body.appendChild(b); } return b; };
+  function paint() { const b = document.getElementById('srvWarn'), show = SRV_ROLE.miss.length && ['CPO', 'HOD'].includes(role()); if (!show) { if (b) b.style.display = 'none'; return; }
+    const x = bar(); x.style.display = ''; x.innerHTML = `<b>Server files are older than this app.</b> The Register page cannot offer: ${SRV_ROLE.miss.map(esc).join(', ')}. Deploy <b>auth.js</b> (and <b>db.js</b>) from the build zip and restart the server.`; }
+  const __rn = renderNav; renderNav = function () { __rn.apply(this, arguments); try { paint(); } catch (e) { } };
+  if (/^https?:$/.test(location.protocol)) fetch('/api/auth/me', { headers: { Accept: 'application/json' } }).then(r => r.json()).then(o => { if (o && Array.isArray(o.roles)) { SRV_ROLE.miss = ROLES.filter(r => r !== 'CPO' && !o.roles.includes(r)); try { paint(); } catch (e) { } } }).catch(() => { });
 })();
 </script>
 <style>
