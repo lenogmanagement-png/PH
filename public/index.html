@@ -436,7 +436,7 @@ const CFG = {
      overdue alerts, update cadence, the S-curve as-of point, document ageing,
      the LAP week and every watch list — so it must be the real date, in Labuan
      time, not the machine's UTC date and not a frozen prototype constant. */
-  BUILD: '2026-10-09a',      /* shown in Setup and on the as-of badge — check this after a republish */
+  BUILD: '2026-10-10b',      /* shown in Setup and on the as-of badge — check this after a republish */
   TODAY: (() => {
     try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur' }).format(new Date()); }
     catch (e) { return new Date(Date.now() + 288e5).toISOString().slice(0, 10); }   /* UTC+8, no DST in Malaysia */
@@ -10984,7 +10984,7 @@ ROUTES.store = () => {
       ${ed ? `<td><button class="xbtn" title="Remove" onclick="invOp('del','${i.code}')">×</button></td>` : ''}</tr>${open ? stuUnits(i, ed, COLS) : ''}`;
   }).join('') : `<tr><td colspan="${COLS}"><div class="empty">No store items yet. ${ed ? 'Add one, or import your stock list.' : ''}</div></td></tr>`;
 
-  return `<div class="ph"><div><div class="crumb">Setup</div><h1>Company Store</h1>
+  return `<div class="ph"><div><div class="crumb">Internal</div><h1>Company Store</h1>
       <div class="sub">Stock held by LENOG and shared by every project. METC readiness checks against this list, and what a project allocates is reserved here. Open an item (▸) to list its serial numbers and calibration certificates.</div></div>
       <div class="sp"></div>
       <button class="btn sm" onclick="exStore()" title="Every item, one row per serial no., with calibration cert, dates and state">⇩ Export</button>
@@ -11309,6 +11309,334 @@ function abkApply() {
   hist(pid, `Action tracker import: ${r.rows.length} action(s) from "${ABK.file}" (batch ${batch}) — ${r.dup.length} skipped as duplicates, ${r.rej.length} rejected`);
   persist(); closeModal(); toast(`${r.rows.length} action(s) imported`); ABK = null; planRender();
 }
+</script>
+<style>
+.iaWs{display:inline-block;font-size:11px;font-weight:600;padding:1px 8px;border-radius:10px;border:1px solid var(--line);color:var(--ink-2);white-space:nowrap}
+.ilForm textarea{width:100%;min-height:54px;resize:vertical;font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--ink)}
+.ilBy{display:flex;align-items:center;min-height:32px;font-weight:650}
+.iaSub{margin:14px 0 6px;font-size:12px;color:var(--ink-2);text-transform:uppercase;letter-spacing:.5px}
+.ilTxt{min-width:180px;max-width:380px;white-space:pre-wrap}
+.iaDet td{background:var(--surface-2,transparent)}
+.iaTot{display:flex;gap:16px;flex-wrap:wrap;margin:6px 0 10px;font-size:12.5px}
+</style>
+<script>
+/* ================================================================
+   INTERNAL  —  department work kept apart from project delivery
+   (CPO request 2026-10-10)
+   Own registers, never mixed into the project registers:
+     DB.iact   internal actions   (same shape as a project action: Lead + Support parties, due, priority, status, history)
+     DB.imeet  department weekly meeting (MOM), same structure as the project MOM
+     DB.ilog   Update Log — one entry per person per piece of work: progress, issue, manpower (pax), hours, status
+   Update Log <-> Action are ONE status: a log entry that sets In Progress / Closed moves the action; a manual change on the
+   action (Start / Close / Reopen / Note) writes the same entry to the Update Log. Every internal item carries a Workstream
+   (Setup -> Master Data -> Internal workstreams). Company Store lives here too (MOD.store moved from Setup).
+   Any registered user posts update-log entries; raising actions / opening the weekly meeting is INT_RAISE.
+   No schema change: three new registers, saved like every other (zz_server saves any key in PERSIST).
+   ================================================================ */
+DB.iact = DB.iact || []; DB.imeet = DB.imeet || []; DB.ilog = DB.ilog || []; PERSIST.push('iact', 'imeet', 'ilog');
+const INT_RAISE = ['Project Manager', 'Project Control', 'Project Engineer', 'Project Services Coordinator', 'HOD', 'CPO'];   /* raise actions, open the weekly meeting, re-date, reopen */
+const INT_ISSUE = ['Project Manager', 'HOD', 'CPO'];                                                                         /* issue the MOM */
+const INT_WS = ['Department', 'Workshop', 'Company Store', 'Development'];
+const INT_ST = ['Open', 'In Progress', 'Closed'];
+LISTS.push({ k: 'intWs', g: 'Internal', t: 'Internal workstreams', arr: INT_WS, lock: [], where: 'Internal · Action Tracker, Weekly Meeting and Update Log "Workstream"',
+  use: v => DB.iact.filter(a => a.ws === v).length + DB.ilog.filter(l => l.ws === v).length + DB.imeet.filter(m => m.ws === v).length,
+  ren: (o, n) => { [DB.iact, DB.ilog, DB.imeet].forEach(R => R.forEach(x => { if (x.ws === o) x.ws = n; })); } });
+DEL_REG.iact = { lbl: 'Internal action', nm: r => r.t, guard: r => DB.ilog.some(l => l.aid === r.id && l.src === 'log') ? 'it already has update-log entries from the team — close it instead' : null };
+DEL_REG.imeet = { lbl: 'Internal weekly meeting (MOM)', nm: r => r.id, guard: r => r.st === 'Draft' ? null : 'an issued MOM is a closed record' };
+S.ian = { pri: 'Medium', ws: '' }; S.iaF = { st: 'open', ws: '', own: '', mine: false, q: '' }; S.iaView = 'list'; S.iaOpen = null; S.imOpen = null;
+S.il = { aid: '', d: '', ws: '', prog: '', issue: '', pax: '', hrs: '', st: '' }; S.ilF = { ws: '', who: '', per: 'week', q: '' };
+
+/* ---------- helpers ---------- */
+const intWho = () => { try { const u = me(); return (u && u.name) || actor(); } catch (e) { return actor(); } };
+const intWs = () => INT_WS.slice();
+const intNext = (arr, pfx) => pfx + String(Math.max(0, ...arr.map(x => +String(x.id).slice(pfx.length) || 0)) + 1).padStart(4, '0');
+const iaLate = a => a.st !== 'Closed' && a.due < CFG.TODAY;
+const ilMH = l => (+l.pax || 0) * (+l.hrs || 0);
+const wsTag = w => w ? `<span class="iaWs">${esc(w)}</span>` : '';
+const iaById = id => DB.iact.find(a => a.id === id);
+const intOpt = (arr, cur, blank) => (blank ? `<option value="">${blank}</option>` : '') + arr.map(x => `<option ${x === cur ? 'selected' : ''}>${esc(x)}</option>`).join('');
+const intMon = d => { const t = D(d), day = (t.getUTCDay() + 6) % 7; return addDays(d, -day); };
+function ilPer(per) { const T = CFG.TODAY; return per === 'week' ? l => l.d >= intMon(T) && l.d <= T : per === '7' ? l => l.d >= addDays(T, -6) && l.d <= T : per === 'month' ? l => ym(l.d) === ym(T) : () => true; }
+const ilOf = aid => DB.ilog.filter(l => l.aid === aid).sort((a, b) => (b.d.localeCompare(a.d)) || ((b.at || 0) - (a.at || 0)));
+const fx1 = n => (Math.round(n * 10) / 10).toString();
+
+/* ---------- parties: reuse the project widget for internal actions ---------- */
+(function () {
+  const __t = ptTarget;
+  ptTarget = function (ctx) {
+    if (ctx === 'ian') { S.ian.parties = S.ian.parties || [{ k: 'role', v: role(), lead: true }]; return { P: S.ian.parties, save: () => planRender() }; }
+    if (typeof ctx === 'string' && ctx.startsWith('ia:')) {
+      const a = iaById(ctx.slice(3)); if (!a) return null;
+      if (a.st === 'Closed') { toast('Blocked: reopen the action first'); return null; }
+      if (!(INT_RAISE.includes(role()) || isLeadNow(a))) { toast('Blocked: PM, Project Control, PE, PSC, HOD, CPO or the Lead change the parties'); return null; }
+      return { P: a.parties = a.parties || partiesOf(a).map(y => Object.assign({}, y)), save: () => { ptSync(a); a.log.push({ d: CFG.TODAY, by: intWho(), a: 'Action parties: ' + ptSummary(a) }); persist(); planRender(); } };
+    }
+    return __t.apply(this, arguments);
+  };
+})();
+
+/* ---------- actions ---------- */
+function iaMake(o) {
+  const a = Object.assign({ id: intNext(DB.iact, 'IA-'), pid: 0, desc: '', owner: '', pri: 'Medium', st: 'Open', raised: CFG.TODAY, raisedBy: role(), by: intWho(), log: [], src: { type: 'General', ref: '' } }, o);
+  if (!a.parties || !a.parties.length) a.parties = [{ k: 'role', v: 'Project Manager', lead: true }];
+  ptSync(a); a.log.push({ d: CFG.TODAY, by: a.by, a: `raised · ${a.ws} · ${a.src.type === 'Weekly meeting' ? 'from ' + a.src.ref + ' · ' : ''}${ptSummary(a)} · due ${fmtD(a.due)}` });
+  DB.iact.push(a); return a;
+}
+function iaRaise() {
+  if (!INT_RAISE.includes(role())) return toast('Blocked: PM, Project Control, PE, PSC, HOD or CPO raise internal actions');
+  const n = S.ian, t = (n.t || '').trim(), P = (n.parties || [{ k: 'role', v: role(), lead: true }]).map(x => Object.assign({}, x));
+  if (!t) return toast('Blocked: enter the action'); if (!n.ws) return toast('Blocked: choose the workstream'); if (!n.due) return toast('Blocked: enter the due date');
+  if (!P.length || !P[0].v) return toast('Blocked: tag at least one action party (the Lead)'); if (!P.some(x => x.lead)) P[0].lead = true;
+  const a = iaMake({ t, desc: (n.desc || '').trim(), ws: n.ws, pri: n.pri || 'Medium', due: n.due, parties: P });
+  S.ian = { pri: 'Medium', ws: n.ws }; S.iaOpenForm = false; persist(); toast(`${a.id} raised → ${leadLabel(a)}`); planRender();
+}
+/* the one place a status changes — used by the Update Log AND by the Action Tracker buttons, so both always agree */
+function iaSet(a, st, text, via, ex) {
+  const T = CFG.TODAY, prev = a.st, who = intWho(), lbl = st === prev ? 'Note' : (st === 'Open' && prev === 'Closed') ? 'Reopened' : st;
+  a.st = st; if (st === 'Closed') { a.closed = (ex && ex.d) || T; a.closeNote = text; } else if (prev === 'Closed') { a.closed = null; }
+  const tail = ex && ex.pax != null ? ` · ${ex.pax} pax · ${ex.hrs} h` : '';
+  a.log.push({ d: (ex && ex.d) || T, by: who, a: `${lbl} — ${text}${tail}${via === 'log' ? ' (Update Log)' : ''}` });
+}
+function ilAdd(o) {
+  const e = Object.assign({ id: intNext(DB.ilog, 'UL-'), pid: 0, d: CFG.TODAY, at: Date.now(), by: intWho(), uid: meUid(), role: role(), aid: '', ws: '', prog: '', issue: '', pax: null, hrs: null, st: '', src: 'log' }, o);
+  DB.ilog.push(e); return e;
+}
+function iaDo(id, op) {
+  const a = iaById(id); if (!a) return; const n = (($('#ia_' + id) || {}).value || '').trim();
+  if (op === 'start') { if (a.st !== 'Open') return; iaSet(a, 'In Progress', n || 'Started'); }
+  else if (op === 'close') { if (a.st === 'Closed') return; if (!n) return toast('Blocked: enter the closing note (what was done / evidence) in the box'); iaSet(a, 'Closed', n); }
+  else if (op === 'reopen') { if (!INT_RAISE.includes(role())) return toast('Blocked: PM, Project Control, PE, PSC, HOD or CPO reopen'); if (!n) return toast('Blocked: enter the reason in the box'); iaSet(a, 'Open', n); }
+  else if (op === 'note') { if (a.st === 'Closed') return toast('Blocked: reopen the action first'); if (!n) return toast('Type the progress note first'); iaSet(a, a.st, n); }
+  else return;
+  ilAdd({ aid: a.id, ws: a.ws, prog: n || (op === 'start' ? 'Started' : ''), st: a.st, src: 'tracker' });
+  persist(); toast(`${a.id} · ${a.st}`); planRender();
+}
+function iaDue(id, v) { const a = iaById(id); if (!a || !v) return; if (!INT_RAISE.includes(role())) return toast('Blocked: PM, Project Control, PE, PSC, HOD or CPO re-date actions'); a.log.push({ d: CFG.TODAY, by: intWho(), a: `due moved ${fmtD(a.due)} → ${fmtD(v)}` }); a.due = v; persist(); planRender(); }
+function iaWsSet(id, v) { const a = iaById(id); if (!a || !v || a.ws === v) return; if (!INT_RAISE.includes(role())) return toast('Blocked: PM, Project Control, PE, PSC, HOD or CPO change the workstream'); a.log.push({ d: CFG.TODAY, by: intWho(), a: `workstream ${a.ws} → ${v}` }); a.ws = v; persist(); planRender(); }
+function iaWsGo(w) { S.iaF.ws = decodeURIComponent(w); S.iaF.st = 'open'; go('#/iact'); }
+const iaFSet = (k, v) => { S.iaF[k] = v; planRender(); };
+function iaFilter(xs) {
+  const F = S.iaF, q = (F.q || '').trim().toLowerCase();
+  return xs.filter(a => (F.st === 'all' || (F.st === 'open' ? a.st !== 'Closed' : F.st === 'late' ? iaLate(a) : a.st === 'Closed')) && (!F.ws || a.ws === F.ws) && (!F.own || partyRoles(a).includes(F.own) || leadRole(a) === F.own) && (!F.mine || isParty(a)) && (!q || (a.id + ' ' + a.t + ' ' + (a.desc || '')).toLowerCase().includes(q)))
+    .sort((a, b) => (iaLate(b) - iaLate(a)) || String(a.due).localeCompare(String(b.due)));
+}
+function iaFilters(board) {
+  const F = S.iaF;
+  return `<div class="btnrow" style="margin:0 0 10px;align-items:center"><div class="vtog"><button class="${S.iaView === 'list' ? 'on' : ''}" onclick="S.iaView='list';planRender()">☰ List</button><button class="${S.iaView === 'board' ? 'on' : ''}" onclick="S.iaView='board';planRender()">▥ Board</button></div><span style="flex:1"></span>
+    <input class="ti" style="width:150px" placeholder="Search…" value="${esc(F.q || '')}" onchange="iaFSet('q',this.value)" aria-label="Search actions">
+    ${board ? '' : `<select class="ti" style="width:auto" onchange="iaFSet('st',this.value)">${[['open', 'Open + in progress'], ['late', 'Overdue'], ['closed', 'Closed'], ['all', 'All']].map(([v, l]) => `<option value="${v}" ${F.st === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`}
+    <select class="ti" style="width:auto" onchange="iaFSet('ws',this.value)">${intOpt(intWs(), F.ws, 'All workstreams')}</select>
+    <select class="ti" style="width:auto" onchange="iaFSet('own',this.value)">${intOpt(ROLES.slice(), F.own, 'All action parties')}</select>
+    <label class="small" style="display:flex;gap:4px;align-items:center"><input type="checkbox" ${F.mine ? 'checked' : ''} onchange="iaFSet('mine',this.checked)"> mine only (${esc(role())}${meUid() ? ' · me' : ''})</label></div>`;
+}
+function iaCtl(a, compact) {
+  const closed = a.st === 'Closed';
+  return `<div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center"><input class="ti" id="ia_${a.id}" placeholder="${closed ? 'reason to reopen' : 'note / closing evidence'}" style="width:${compact ? 110 : 120}px" aria-label="Note for ${a.id}">${a.st === 'Open' ? `<button class="btn sm" onclick="iaDo('${a.id}','start')">Start</button>` : ''}${!closed ? `<button class="btn sm pri" onclick="iaDo('${a.id}','close')">Close</button><button class="btn sm" title="Add progress note" onclick="iaDo('${a.id}','note')">Note</button>` : (INT_RAISE.includes(role()) ? `<button class="btn sm" onclick="iaDo('${a.id}','reopen')">Reopen</button>` : '')}${!closed ? `<button class="btn sm" title="Post a full update-log entry (progress, issue, manpower, hours)" onclick="ilFor('${a.id}')">Log update</button>` : ''}${delBtn('iact', a)}</div>`;
+}
+function iaDetail(a, cols) {
+  const L = ilOf(a.id), mh = sum(L, ilMH), ppl = [...new Set(L.map(l => l.by))].length, ed = a.st !== 'Closed' && (INT_RAISE.includes(role()) || isLeadNow(a));
+  return `<tr class="iaDet"><td colspan="${cols}"><div class="small" style="margin-bottom:6px">${esc(a.desc || '')}${a.desc ? ' · ' : ''}raised ${fmtD(a.raised)} by ${esc(a.by || a.raisedBy)}${a.closed ? ` · closed ${fmtD(a.closed)}${a.closeNote ? ' — ' + esc(a.closeNote) : ''}` : ''}</div>
+    <div class="fpty" style="margin-bottom:8px">Action party${ptWidget('ia:' + a.id, partiesOf(a), ed)}</div>
+    <div class="iaTot"><span><b>${L.length}</b> update${L.length === 1 ? '' : 's'}</span><span><b>${fx1(mh)}</b> man-hours</span><span><b>${ppl}</b> people reported</span>${INT_RAISE.includes(role()) ? `<label class="small">Workstream <select class="ti" style="width:auto" onchange="iaWsSet('${a.id}',this.value)">${intOpt(intWs(), a.ws)}</select></label>` : ''}</div>
+    ${L.length ? `<div class="tw"><table class="t"><thead><tr><th>Date</th><th>By</th><th>Progress / issue</th><th class="n">Pax</th><th class="n">Hrs</th><th>Status</th></tr></thead><tbody>${L.map(l => `<tr><td class="small">${fmtD(l.d)}</td><td class="small">${esc(l.by)}</td><td class="ilTxt small">${esc(l.prog)}${l.issue ? `<div><b>Issue:</b> ${esc(l.issue)}</div>` : ''}${l.src === 'tracker' ? '<div class="muted">via Action Tracker</div>' : ''}</td><td class="n">${l.pax == null ? '—' : l.pax}</td><td class="n">${l.hrs == null ? '—' : l.hrs}</td><td><span class="b ${l.st === 'Closed' ? 'good' : l.st === 'In Progress' ? 'info' : 'mute'}">${esc(l.st || '—')}</span></td></tr>`).join('')}</tbody></table></div>` : '<div class="small muted">No update-log entries yet.</div>'}
+    <details style="margin-top:8px"><summary class="small">Action history (${a.log.length})</summary><ul class="small">${a.log.slice().reverse().map(l => `<li><span class="muted">${fmtD(l.d)} · ${esc(l.by)}</span> — ${esc(l.a)}</li>`).join('')}</ul></details></td></tr>`;
+}
+function iaTable(xs, compact) {
+  const cols = 9;
+  return `<div class="tw"><table class="t"><thead><tr><th>ID</th><th style="min-width:220px">Action</th><th>Workstream</th><th>Action party</th><th>Priority</th><th>Raised</th><th>Due</th><th>Status</th><th style="min-width:${compact ? 220 : 270}px"></th></tr></thead><tbody>${xs.map(a => { const late = iaLate(a), L = ilOf(a.id), last = L[0];
+    return `<tr><td class="mono small"><a href="javascript:void(0)" onclick="S.iaOpen=S.iaOpen==='${a.id}'?null:'${a.id}';planRender()">${a.id}</a></td>
+      <td><div>${esc(a.t)}</div>${a.src && a.src.type === 'Weekly meeting' ? `<div class="small muted">from ${esc(a.src.ref)}</div>` : ''}${last ? `<div class="small muted">Last update ${fmtD(last.d)} · ${esc(last.by)}</div>` : '<div class="small muted">no update yet</div>'}</td><td>${wsTag(a.ws)}</td><td>${ptCell(a)}</td>
+      <td><span class="b ${a.pri === 'High' ? 'bad' : a.pri === 'Medium' ? 'warn' : 'mute'}">${esc(a.pri)}</span></td><td class="small">${fmtD(a.raised)}</td>
+      <td style="white-space:nowrap">${INT_RAISE.includes(role()) && a.st !== 'Closed' ? `<input type="date" class="ti" style="width:130px" value="${a.due}" onchange="iaDue('${a.id}',this.value)">` : fmtD(a.due)}${late ? `<div><span class="b bad">${days(a.due, CFG.TODAY)} d late</span></div>` : a.st !== 'Closed' && days(CFG.TODAY, a.due) <= 3 ? '<div><span class="b warn">due soon</span></div>' : ''}</td>
+      <td><span class="b ${a.st === 'Closed' ? 'good' : a.st === 'In Progress' ? 'info' : 'mute'}">${a.st}</span></td><td>${iaCtl(a, compact)}</td></tr>${S.iaOpen === a.id ? iaDetail(a, cols) : ''}`; }).join('') || `<tr><td colspan="${cols}" class="empty">No internal actions match.</td></tr>`}</tbody></table></div>`;
+}
+function iaBoard(xs) {
+  const cols = [['Open', 'Open'], ['In Progress', 'In progress'], ['Closed', 'Closed']];
+  return `<div class="kanban">${cols.map(([k, l]) => { const cs = xs.filter(a => a.st === k).sort((a, b) => (iaLate(b) - iaLate(a)) || a.due.localeCompare(b.due)); return `<div class="kcol ${k === 'Open' ? 'warn' : k === 'Closed' ? '' : 'info'}"><div class="kh"><span>${l}</span><b>${cs.length}</b></div><div class="kbody">${cs.map(a => `<div class="kcard ${iaLate(a) ? 'bad' : a.pri === 'High' ? 'warn' : ''}"><div class="t1">${esc(a.t)}</div><div class="t3"><span class="tag">${a.id}</span>${wsTag(a.ws)}<span>${esc(leadLabel(a))}</span><span>due ${fmtD(a.due)}</span></div><div style="margin-top:6px">${iaCtl(a, 1)}</div></div>`).join('') || '<div class="small muted">—</div>'}</div></div>`; }).join('')}</div>`;
+}
+function iaForm() {
+  const n = S.ian, P = n.parties || (n.parties = [{ k: 'role', v: role(), lead: true }]);
+  return `<div class="form"><label class="s4">Action <i>*</i><input value="${esc(n.t || '')}" onchange="S.ian.t=this.value" placeholder="What must be done"></label><label class="s2">Workstream <i>*</i><select onchange="S.ian.ws=this.value"><option value="">— choose —</option>${intWs().map(x => `<option ${n.ws === x ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></label>
+    <label class="s2">Priority <select onchange="S.ian.pri=this.value">${intOpt(ACT_PRI, n.pri)}</select></label><label class="s2">Due <i>*</i><input type="date" value="${n.due || ''}" onchange="S.ian.due=this.value"></label>
+    <div class="fpty">Action party <i style="color:var(--bad-ink);font-style:normal">*</i>${ptWidget('ian', P, true)}</div>
+    <label class="s4">Description <input value="${esc(n.desc || '')}" onchange="S.ian.desc=this.value" placeholder="optional detail / acceptance"></label><label class="s2">&nbsp;<span style="display:flex;gap:6px"><button class="btn pri" onclick="iaRaise()">Raise action</button><button class="btn" onclick="S.iaOpenForm=false;planRender()">Cancel</button></span></label></div>`;
+}
+const intHead = (crumb, h, sub, extra) => `<div class="ph"><div><div class="crumb">${crumb}</div><h1>${h}</h1><div class="sub">${sub}</div></div>${extra ? `<div class="sp"></div>${extra}` : ''}</div>`;
+
+ROUTES.iact = () => {
+  const A = DB.iact, xs = iaFilter(A), canR = INT_RAISE.includes(role());
+  const kp = `<div class="kpis">${kpi('Open', A.filter(a => a.st === 'Open').length, '')}${kpi('In progress', A.filter(a => a.st === 'In Progress').length, '')}${kpi('Overdue', A.filter(iaLate).length, A.filter(iaLate).map(leadRole).filter((v, i, s) => s.indexOf(v) === i).map(r => RK[r] || r).join(' · '), A.some(iaLate) ? 'bad' : 'good')}${kpi('Closed', A.filter(a => a.st === 'Closed').length, A.length ? pct(A.filter(a => a.st === 'Closed').length / A.length * 100, 0) + ' of all' : '')}${kpi('Man-hours this week', fx1(sum(DB.ilog.filter(ilPer('week')), ilMH)), 'from the Update Log')}</div>`;
+  return `${intHead('Internal', 'Action Tracker', 'Internal actions — department tasks, workshop work, store and development. Each has one <b>Lead</b> (accountable, closes with evidence) and any Support parties. The team reports against an action in the <a href="#/ilog">Update Log</a>; the status is the same in both places.', canR ? `<button class="btn pri" onclick="S.iaOpenForm=!S.iaOpenForm;planRender()">+ Raise action</button>` : '')}
+    ${kp}${S.iaOpenForm && canR ? `<div class="mt">${card('Raise an internal action', iaForm())}</div>` : ''}
+    <div class="mt">${card('Internal actions', iaFilters(S.iaView === 'board') + (S.iaView === 'board' ? iaBoard(iaFilter(A).concat(S.iaF.st === 'open' ? A.filter(a => a.st === 'Closed' && days(a.closed || CFG.TODAY, CFG.TODAY) <= 30) : [])) : iaTable(xs)), { np: false, note: `${xs.length} shown` })}</div>`;
+};
+
+/* ---------- Update Log ---------- */
+function ilFor(aid) { const a = iaById(aid); if (!a) return; ilPick(aid, 1); go('#/ilog'); }
+function ilPick(aid, silent) {
+  const a = aid ? iaById(aid) : null; S.il.aid = a ? a.id : ''; S.il.ws = a ? a.ws : S.il.ws;
+  S.il.st = a ? (a.st === 'Open' ? 'In Progress' : a.st) : ''; if (!silent) planRender();
+}
+const ilSet = (k, v) => { S.il[k] = v; };
+const ilFSet = (k, v) => { S.ilF[k] = v; planRender(); };
+function ilPost() {
+  const f = S.il, T = CFG.TODAY, a = f.aid ? iaById(f.aid) : null, d = f.d || T, prog = (f.prog || '').trim(), issue = (f.issue || '').trim();
+  if (f.aid && !a) return toast('Blocked: that action no longer exists — pick it again');
+  if (!intWho()) return toast('Blocked: sign in first');
+  if (d > T) return toast('Blocked: the date cannot be in the future');
+  if (prog.length < 3) return toast('Blocked: write the progress update — what was done');
+  const pax = f.pax === '' || f.pax == null ? NaN : +f.pax, hrs = f.hrs === '' || f.hrs == null ? NaN : +f.hrs;
+  if (!Number.isInteger(pax) || pax < 0) return toast('Blocked: enter the manpower (pax) — whole number, 0 if none');
+  if (!(hrs >= 0) || hrs > 24) return toast('Blocked: enter the hours worked (0 – 24)');
+  if (pax > 0 && !(hrs > 0)) return toast('Blocked: manpower is booked but hours are 0 — enter the hours worked');
+  if (!a && !f.ws) return toast('Blocked: choose the workstream (or link an action)');
+  let st = '';
+  if (a) {
+    if (a.st === 'Closed') return toast('Blocked: this action is closed — PM / HOD / CPO reopen it first');
+    st = f.st || a.st; if (!INT_ST.includes(st)) return toast('Blocked: choose the status');
+    if (st === 'Open' && a.st !== 'Open') return toast('Blocked: an action in progress cannot go back to Open — keep In Progress or close it');
+    if (st === 'Closed' && prog.length < 3) return toast('Blocked: closing needs the progress update as evidence');
+  }
+  const ex = { d, pax, hrs };
+  if (a) { iaSet(a, st, prog, 'log', ex); if (issue) a.log.push({ d, by: intWho(), a: `Issue — ${issue}` }); }
+  ilAdd({ d, aid: a ? a.id : '', ws: a ? a.ws : f.ws, prog, issue, pax, hrs, st, src: 'log' });
+  S.il = { aid: '', d, ws: a ? '' : f.ws, prog: '', issue: '', pax: '', hrs: '', st: '' };
+  persist(); toast(a ? `Update posted · ${a.id} is ${a.st}` : 'Update posted'); planRender();
+}
+function exIlog() {
+  const rows = ilFiltered();
+  xCsv(`InternalUpdateLog_${xTag('INT')}.csv`, [['Date', 'd'], ['Updated by', 'by'], ['Workstream', 'ws'], ['Action', 'aid'], ['Action title', l => (iaById(l.aid) || {}).t || ''], ['Progress update', 'prog'], ['Issue', 'issue'], ['Manpower (pax)', l => l.pax == null ? '' : l.pax], ['Hours worked', l => l.hrs == null ? '' : l.hrs], ['Man-hours', l => l.pax == null ? '' : ilMH(l)], ['Status', 'st'], ['Entered via', l => l.src === 'tracker' ? 'Action Tracker' : 'Update Log']], rows);
+}
+function ilFiltered() {
+  const F = S.ilF, q = (F.q || '').trim().toLowerCase(), me0 = intWho();
+  return DB.ilog.filter(ilPer(F.per)).filter(l => (!F.ws || l.ws === F.ws) && (!F.who || (F.who === 'me' ? (l.by === me0 || (l.uid && l.uid === meUid())) : l.by === F.who)) && (!q || (l.aid + ' ' + l.prog + ' ' + (l.issue || '') + ' ' + ((iaById(l.aid) || {}).t || '')).toLowerCase().includes(q)))
+    .sort((a, b) => b.d.localeCompare(a.d) || (b.at || 0) - (a.at || 0));
+}
+function ilForm() {
+  const f = S.il, a = f.aid ? iaById(f.aid) : null, T = CFG.TODAY, me0 = intWho();
+  const open = DB.iact.filter(x => x.st !== 'Closed').sort((x, y) => String(x.due).localeCompare(String(y.due))), mine = open.filter(isParty), rest = open.filter(x => !mine.includes(x));
+  const lab = x => `${x.id} · ${x.t.length > 60 ? x.t.slice(0, 58) + '…' : x.t} · ${x.ws} · due ${fmtD(x.due)}${iaLate(x) ? ' (late)' : ''}`;
+  const og = (t, xs) => xs.length ? `<optgroup label="${t}">${xs.map(x => `<option value="${x.id}" ${f.aid === x.id ? 'selected' : ''}>${esc(lab(x))}</option>`).join('')}</optgroup>` : '';
+  const sts = a ? (a.st === 'Open' ? ['Open', 'In Progress', 'Closed'] : ['In Progress', 'Closed']) : [];
+  return `<div class="form ilForm"><label class="s2">Date <i>*</i><input type="date" max="${T}" value="${f.d || T}" onchange="ilSet('d',this.value)"></label>
+    <label class="s4">Linked action<select onchange="ilPick(this.value)"><option value="">— general activity (no action) —</option>${og('Tagged to me', mine)}${og('Other open internal actions', rest)}</select></label>
+    <label class="s2">Workstream ${a ? '' : '<i>*</i>'}${a ? `<span class="ilBy">${wsTag(a.ws)}</span>` : `<select onchange="ilSet('ws',this.value)"><option value="">— choose —</option>${intWs().map(x => `<option ${f.ws === x ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>`}</label>
+    <label class="s2">Status ${a ? `<span class="hint" style="display:inline">now ${a.st}</span>` : ''}${a ? `<select onchange="ilSet('st',this.value)">${sts.map(x => `<option ${f.st === x ? 'selected' : ''}>${x}</option>`).join('')}</select>` : '<span class="ilBy muted small">link an action to change its status</span>'}</label>
+    <label class="s2">Updated by<span class="ilBy">${esc(me0)}</span></label>
+    <label class="s6">Progress update <i>*</i><textarea onchange="ilSet('prog',this.value)" placeholder="What was done today">${esc(f.prog || '')}</textarea></label>
+    <label class="s6">Issue / blocker<textarea onchange="ilSet('issue',this.value)" placeholder="optional — anything holding the work up">${esc(f.issue || '')}</textarea></label>
+    <label class="s2">Manpower (pax) <i>*</i><input type="number" min="0" step="1" value="${esc(f.pax)}" onchange="ilSet('pax',this.value)"></label>
+    <label class="s2">Hours worked <i>*</i><input type="number" min="0" max="24" step="0.25" value="${esc(f.hrs)}" onchange="ilSet('hrs',this.value)"></label>
+    <label class="s2">&nbsp;<span style="display:flex;gap:6px"><button class="btn pri" onclick="ilPost()">Post update</button></span></label></div>
+    <div class="small muted" style="margin-top:6px">Closing an action from here needs the progress update as the closing evidence. Man-hours = pax × hours.</div>`;
+}
+ROUTES.ilog = () => {
+  const F = S.ilF, rows = ilFiltered(), T = CFG.TODAY, all = DB.ilog, wk = all.filter(ilPer('week')), people = [...new Set(all.map(l => l.by))].sort();
+  const stale = DB.iact.filter(a => a.st === 'In Progress' && days((ilOf(a.id)[0] || { d: a.raised }).d, T) >= 3);
+  const kp = `<div class="kpis">${kpi('Updates this week', wk.length, 'since ' + fmtD(intMon(T)))}${kpi('Man-hours this week', fx1(sum(wk, ilMH)), 'pax × hours')}${kpi('People reporting', [...new Set(wk.map(l => l.by))].length, 'this week')}${kpi('In progress, no update ≥ 3 d', stale.length, stale.slice(0, 3).map(a => a.id).join(' · '), stale.length ? 'warn' : 'good')}</div>`;
+  const tbl = `<div class="tw"><table class="t"><thead><tr><th>Date</th><th>Updated by</th><th>Workstream</th><th>Action</th><th style="min-width:180px">Progress update</th><th style="min-width:130px">Issue</th><th class="n">Pax</th><th class="n">Hrs</th><th class="n">Man-hrs</th><th>Status</th></tr></thead><tbody>${rows.slice(0, 200).map(l => { const a = iaById(l.aid); return `<tr><td class="small" style="white-space:nowrap">${fmtD(l.d)}</td><td class="small">${esc(l.by)}</td><td>${wsTag(l.ws)}</td>
+      <td class="small">${a ? `<a href="javascript:void(0)" onclick="S.iaOpen='${a.id}';go('#/iact')" class="mono">${a.id}</a><div>${esc(a.t)}</div><span class="b ${a.st === 'Closed' ? 'good' : a.st === 'In Progress' ? 'info' : 'mute'}" title="the action's status now">${a.st}</span>` : (l.aid ? `<span class="mono">${esc(l.aid)}</span> <span class="muted">(deleted)</span>` : '<span class="muted">general activity</span>')}</td>
+      <td class="ilTxt small">${esc(l.prog)}${l.src === 'tracker' ? '<div class="muted">via Action Tracker</div>' : ''}</td><td class="ilTxt small">${esc(l.issue || '')}</td><td class="n">${l.pax == null ? '—' : l.pax}</td><td class="n">${l.hrs == null ? '—' : l.hrs}</td><td class="n">${l.pax == null ? '—' : fx1(ilMH(l))}</td>
+      <td>${l.st ? `<span class="b ${l.st === 'Closed' ? 'good' : l.st === 'In Progress' ? 'info' : 'mute'}">${esc(l.st)}</span>` : '—'}</td></tr>`; }).join('') || '<tr><td colspan="10" class="empty">No update-log entries for this filter.</td></tr>'}</tbody><tfoot><tr><td colspan="6">${rows.length} entr${rows.length === 1 ? 'y' : 'ies'}${rows.length > 200 ? ' (latest 200 shown — export for all)' : ''}</td><td class="n">${sum(rows, l => +l.pax || 0)}</td><td class="n">${fx1(sum(rows, l => +l.hrs || 0))}</td><td class="n">${fx1(sum(rows, ilMH))}</td><td></td></tr></tfoot></table></div>`;
+  const filt = `<div class="btnrow" style="margin:0 0 10px;align-items:center"><span style="flex:1"></span><input class="ti" style="width:150px" placeholder="Search…" value="${esc(F.q || '')}" onchange="ilFSet('q',this.value)" aria-label="Search the update log">
+    <select class="ti" style="width:auto" onchange="ilFSet('per',this.value)">${[['week', 'This week'], ['7', 'Last 7 days'], ['month', 'This month'], ['all', 'All dates']].map(([v, l]) => `<option value="${v}" ${F.per === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
+    <select class="ti" style="width:auto" onchange="ilFSet('ws',this.value)">${intOpt(intWs(), F.ws, 'All workstreams')}</select>
+    <select class="ti" style="width:auto" onchange="ilFSet('who',this.value)"><option value="">Everyone</option><option value="me" ${F.who === 'me' ? 'selected' : ''}>Only me</option>${people.map(p => `<option ${F.who === p ? 'selected' : ''}>${esc(p)}</option>`).join('')}</select>
+    <button class="btn sm" onclick="exIlog()" title="Download what this filter shows as a CSV">⇩ Export</button></div>`;
+  return `${intHead('Internal', 'Update Log', 'The daily record of internal work. Whoever does the work posts here — progress, issue, manpower and hours — against the action. Choosing a status here <b>updates the action</b> (Closed closes it); a change made on the <a href="#/iact">Action Tracker</a> shows here too.')}
+    ${kp}<div class="mt">${card('Post an update', ilForm())}</div><div class="mt">${card('Updates', filt + tbl, { np: false })}</div>`;
+};
+
+/* ---------- Weekly meeting (department MOM) ---------- */
+function imNew() {
+  if (!INT_RAISE.includes(role())) return toast('Blocked: PM, Project Control, PE, PSC, HOD or CPO open the meeting');
+  const T = CFG.TODAY, wk = isoWeek(T), id = `MOM-INT-${T.slice(2, 4)}W${String(wk).padStart(2, '0')}`;
+  if (DB.imeet.some(m => m.st === 'Draft')) return toast('Blocked: issue the open draft MOM first');
+  if (DB.imeet.some(m => m.id === id)) return toast(`Blocked: ${id} already exists this week`);
+  DB.imeet.push({ id, pid: 0, wk, date: T, type: 'Department weekly meeting', att: '', notes: '', st: 'Draft', by: intWho() }); S.imOpen = id; persist(); planRender();
+}
+function imSet(id, k, v) { const m = DB.imeet.find(x => x.id === id); if (!m || m.st !== 'Draft' || !INT_RAISE.includes(role())) return toast('Blocked: MOM is issued / read-only'); m[k] = v; persist(); }
+function imAction(meetId) {
+  const m = DB.imeet.find(x => x.id === meetId); if (!m || m.st !== 'Draft' || !INT_RAISE.includes(role())) return toast('Blocked: MOM is issued / read-only');
+  const t = (($('#imT') || {}).value || '').trim(), due = ($('#imD') || {}).value, ws = ($('#imW') || {}).value, lead = ($('#imO') || {}).value;
+  if (!t) return toast('Blocked: enter the action'); if (!due) return toast('Blocked: enter the due date'); if (!ws) return toast('Blocked: choose the workstream'); if (!lead) return toast('Blocked: choose the Lead');
+  const a = iaMake({ t, ws, pri: ($('#imP') || {}).value || 'Medium', due, parties: [{ k: 'role', v: lead, lead: true }], src: { type: 'Weekly meeting', ref: meetId } });
+  persist(); toast(`${a.id} raised → ${leadLabel(a)}`); planRender();
+}
+function imIssue(id) {
+  const m = DB.imeet.find(x => x.id === id); if (!m) return; if (!INT_ISSUE.includes(role())) return toast('Blocked: the PM, HOD or CPO issues the MOM'); if (!(m.att || '').trim()) return toast('Blocked: record the attendees');
+  const A = DB.iact, wkL = DB.ilog.filter(l => l.d >= addDays(m.date, -6) && l.d <= m.date);
+  m.snap = { reviewed: A.filter(a => a.raised < m.date && (a.st !== 'Closed' || a.closed === m.date)).length, closed: A.filter(a => a.closed === m.date).length, raised: A.filter(a => a.src && a.src.ref === m.id).length, late: A.filter(iaLate).length, upd: wkL.length, mh: Math.round(sum(wkL, ilMH) * 10) / 10 };
+  m.st = 'Issued'; m.issued = CFG.TODAY; persist(); toast(`${m.id} issued`); planRender();
+}
+ROUTES.imeet = () => {
+  const M = DB.imeet.slice().sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id)), cur = M.find(m => m.id === S.imOpen) || M[0], canR = INT_RAISE.includes(role()), ed = cur && cur.st === 'Draft' && canR;
+  const list = card('Department weekly meetings', `${canR ? `<div class="btnrow" style="margin:0 0 8px"><button class="btn pri" onclick="imNew()">+ Open this week's meeting</button></div>` : ''}<div class="tw"><table class="t"><thead><tr><th>MOM</th><th>Date</th><th>Status</th><th class="n">New</th><th class="n">Closed</th><th class="n">Overdue c/f</th></tr></thead><tbody>${M.map(m => `<tr class="cl ${cur && cur.id === m.id ? 'sel' : ''}" onclick="S.imOpen='${m.id}';planRender()"><td class="mono">${m.id}</td><td>${fmtD(m.date)}</td><td><span class="b ${m.st === 'Issued' ? 'good' : 'warn'}">${m.st}</span></td><td class="n">${DB.iact.filter(a => a.src && a.src.ref === m.id).length}</td><td class="n">${m.snap ? m.snap.closed : '—'}</td><td class="n">${m.snap ? m.snap.late : '—'}</td></tr>`).join('') || '<tr><td colspan="6" class="empty">No meeting yet — open this week\'s meeting.</td></tr>'}</tbody></table></div>`, { note: `${M.length} meeting${M.length === 1 ? '' : 's'}` });
+  const head = intHead('Internal', 'Weekly Meeting', 'The department\'s weekly meeting — same structure as the project MOM: review the open internal actions, raise new ones, record the discussion, and the PM / HOD / CPO issues the MOM.');
+  if (!cur) return head + list;
+  const open = DB.iact.filter(a => a.raised < cur.date && (a.st !== 'Closed' || (a.closed && a.closed >= cur.date))).sort((a, b) => iaLate(b) - iaLate(a) || a.due.localeCompare(b.due)), raised = DB.iact.filter(a => a.src && a.src.ref === cur.id);
+  const wkL = DB.ilog.filter(l => l.d >= addDays(cur.date, -6) && l.d <= cur.date), byWs = intWs().concat([...new Set(wkL.map(l => l.ws))].filter(w => w && !intWs().includes(w))).map(w => { const L = wkL.filter(l => l.ws === w); return { w, n: L.length, mh: sum(L, ilMH), ppl: [...new Set(L.map(l => l.by))].length, blk: L.filter(l => l.issue) }; }).filter(x => x.n);
+  const detail = card(`${cur.id} · ${esc(cur.type)}`, `<div class="form"><label class="s2">Date <b>${fmtD(cur.date)}</b></label><label class="s4">Attendees ${ed ? `<input value="${esc(cur.att)}" onchange="imSet('${cur.id}','att',this.value)" placeholder="PM, PC, PE, workshop lead, store keeper…">` : `<b>${esc(cur.att || '—')}</b>`}</label></div>
+    <h4 class="iaSub">A · Review of open internal actions (carried forward) — ${open.length}</h4>${iaTable(open, 1)}
+    <h4 class="iaSub">B · New actions raised — ${raised.length}</h4>${raised.length ? iaTable(raised, 1) : ''}
+    ${ed ? `<div class="form" style="margin-top:8px"><label class="s6" style="grid-column:span 2">Action<input id="imT" placeholder="New action from this meeting"></label><label style="grid-column:span 1">Workstream<select id="imW"><option value="">—</option>${intWs().map(x => `<option>${esc(x)}</option>`).join('')}</select></label><label style="grid-column:span 1">Lead<select id="imO">${ROLES.map(x => `<option>${x}</option>`).join('')}</select></label><label style="grid-column:span 1">Due<input id="imD" type="date" value="${addDays(CFG.TODAY, 7)}"></label><label style="grid-column:span 1">Priority<select id="imP">${intOpt(ACT_PRI, 'Medium')}</select></label><label style="grid-column:span 1">&nbsp;<button class="btn pri" onclick="imAction('${cur.id}')">+ Raise</button></label></div>` : ''}
+    <h4 class="iaSub">C · Activity in the week to ${fmtD(cur.date)} (from the Update Log)</h4>${byWs.length ? `<div class="tw"><table class="t"><thead><tr><th>Workstream</th><th class="n">Updates</th><th class="n">People</th><th class="n">Man-hours</th><th>Issues reported</th></tr></thead><tbody>${byWs.map(x => `<tr><td>${wsTag(x.w)}</td><td class="n">${x.n}</td><td class="n">${x.ppl}</td><td class="n">${fx1(x.mh)}</td><td class="small">${x.blk.length ? x.blk.slice(0, 3).map(l => `${esc(l.issue)} <span class="muted">(${esc(l.by)})</span>`).join('<br>') + (x.blk.length > 3 ? `<br>+${x.blk.length - 3} more` : '') : '—'}</td></tr>`).join('')}</tbody></table></div>` : '<div class="small muted">No update-log entries in that week.</div>'}
+    <h4 class="iaSub">D · Discussion / decisions</h4>${ed ? `<div class="actbox"><textarea onchange="imSet('${cur.id}','notes',this.value)" placeholder="Key discussion points and decisions">${esc(cur.notes)}</textarea></div>` : `<div class="small">${esc(cur.notes || '—')}</div>`}
+    <div class="btnrow">${cur.st === 'Draft' ? (INT_ISSUE.includes(role()) ? `<button class="btn pri" onclick="imIssue('${cur.id}')">Issue MOM</button>` : '<span class="small muted">Draft · the <b>PM, HOD or CPO</b> issues the MOM.</span>') : `<span class="small muted">Issued ${fmtD(cur.issued)} · ${cur.snap.raised} new · ${cur.snap.closed} closed · ${cur.snap.late} overdue carried forward · ${cur.snap.upd} update-log entries / ${cur.snap.mh} man-hours that week.</span>`}${delBtn('imeet', cur)}</div>`, { note: cur.st });
+  return `${head}${list}<div class="mt">${detail}</div>`;
+};
+
+/* ---------- Overview ---------- */
+ROUTES.internal = () => {
+  const A = DB.iact, T = CFG.TODAY, wk = DB.ilog.filter(ilPer('week')), wss = intWs().concat([...new Set(A.map(a => a.ws).concat(DB.ilog.map(l => l.ws)))].filter(w => w && !intWs().includes(w)));
+  const mineA = A.filter(a => a.st !== 'Closed' && isParty(a)).sort((a, b) => String(a.due).localeCompare(String(b.due))), recent = DB.ilog.slice().sort((a, b) => b.d.localeCompare(a.d) || (b.at || 0) - (a.at || 0)).slice(0, 8);
+  const kp = `<div class="kpis">${kpi('Open actions', A.filter(a => a.st !== 'Closed').length, A.filter(a => a.st === 'In Progress').length + ' in progress', '', '#/iact')}${kpi('Overdue', A.filter(iaLate).length, 'past due', A.some(iaLate) ? 'bad' : 'good', '#/iact')}${kpi('Updates this week', wk.length, 'since ' + fmtD(intMon(T)), '', '#/ilog')}${kpi('Man-hours this week', fx1(sum(wk, ilMH)), 'pax × hours', '', '#/ilog')}${kpi('Items in store', DB.inv.length, 'Company Store', '', '#/store')}</div>`;
+  const byWs = `<div class="tw"><table class="t"><thead><tr><th>Workstream</th><th class="n">Open</th><th class="n">Overdue</th><th class="n">Closed</th><th class="n">Updates (wk)</th><th class="n">Man-hrs (wk)</th><th>Last update</th></tr></thead><tbody>${wss.map(w => { const X = A.filter(a => a.ws === w), L = DB.ilog.filter(l => l.ws === w), Lw = wk.filter(l => l.ws === w), last = L.slice().sort((a, b) => b.d.localeCompare(a.d))[0]; return `<tr class="cl" onclick="iaWsGo('${encodeURIComponent(w)}')"><td>${wsTag(w)}</td><td class="n">${X.filter(a => a.st !== 'Closed').length}</td><td class="n">${X.filter(iaLate).length || '—'}</td><td class="n">${X.filter(a => a.st === 'Closed').length}</td><td class="n">${Lw.length}</td><td class="n">${fx1(sum(Lw, ilMH))}</td><td class="small">${last ? fmtD(last.d) : '—'}</td></tr>`; }).join('')}</tbody></table></div>`;
+  const mine = mineA.length ? `<div class="tw"><table class="t"><thead><tr><th>ID</th><th>Action</th><th>Workstream</th><th>Due</th><th>Status</th><th></th></tr></thead><tbody>${mineA.slice(0, 8).map(a => `<tr><td class="mono small">${a.id}</td><td>${esc(a.t)}</td><td>${wsTag(a.ws)}</td><td class="small">${fmtD(a.due)}${iaLate(a) ? ' <span class="b bad">late</span>' : ''}</td><td><span class="b ${a.st === 'In Progress' ? 'info' : 'mute'}">${a.st}</span></td><td><button class="btn sm" onclick="ilFor('${a.id}')">Log update</button></td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">Nothing open is tagged to you.</div>';
+  const rec = recent.length ? `<ul class="tl">${recent.map(l => `<li><div class="when">${fmtD(l.d)} · ${esc(l.by)} ${wsTag(l.ws)}${l.pax != null ? ` · ${l.pax} pax · ${l.hrs} h` : ''}</div>${l.aid ? `<span class="mono small">${l.aid}</span> ` : ''}${esc(l.prog)}${l.issue ? `<div class="small" style="color:var(--warn-ink)">Issue: ${esc(l.issue)}</div>` : ''}</li>`).join('')}</ul>` : '<div class="empty">No updates yet — post the first one in the Update Log.</div>';
+  return `${intHead('Internal', 'Internal Overview', 'Department work kept apart from project delivery — weekly meeting, internal actions, the daily Update Log and the Company Store. Workstreams are maintained in Setup → Master Data &amp; Dropdowns.', `<a class="btn pri" href="#/ilog">+ Post an update</a>`)}
+    ${kp}<div class="grid mt">${card('By workstream', byWs, { note: 'click a row to open its actions' })}${card('Tagged to me', mine, { note: esc(role()) })}</div><div class="mt">${card('Latest updates', rec, { note: '<a href="#/ilog">open the Update Log →</a>' })}</div>`;
+};
+
+/* ---------- navigation, titles, alerts ---------- */
+MOD.internal = { g: 'Internal', ic: '◈', t: 'Internal Overview', built: true };
+MOD.imeet = { g: 'Internal', ic: '☷', t: 'Weekly Meeting', built: true };
+MOD.iact = { g: 'Internal', ic: '☑', t: 'Action Tracker', built: true };
+MOD.ilog = { g: 'Internal', ic: '✎', t: 'Update Log', built: true };
+MOD.store.g = 'Internal';
+if (typeof PROC_MODS !== 'undefined') PROC_MODS.push('internal', 'imeet', 'iact', 'ilog');
+const INT_NAV = ['internal', 'imeet', 'iact', 'ilog', 'store'];
+(function () {
+  const __rn = renderNav;
+  renderNav = function () {
+    __rn.apply(this, arguments);
+    const navEl = $('#nav'); if (!navEl) return;
+    const here = (location.hash || '#/dashboard').slice(2).split('/')[0], mine = (function () { try { return myAlerts(); } catch (e) { return []; } })();
+    const items = INT_NAV.filter(k => !(k === 'store' && role() === 'Procurement')).map(k => { const m = MOD[k], n = mine.filter(a => a.mod === k).length, hot = mine.some(a => a.mod === k && a.sev === 'bad');
+      return `<a href="#/${k}" class="${here === k ? 'on' : ''}"><span class="ic">${m.ic}</span>${k === 'store' ? 'Company Store' : m.t}${n ? `<span class="cnt ${hot ? 'hot' : ''}">${n}</span>` : ''}</a>`; }).join('');
+    const tools = navEl.querySelector('.cg.toolgrp') || navEl.querySelector('.cg'); if (navEl.querySelector('[data-intgrp]')) return;
+    /* Collapsible like "Other LENOG Tools": same markup/classes/navToggle/localStorage key ('int'); collapsed by
+       default, forced open while the page being viewed is inside it so the active link is never hidden. */
+    let o = false; try { o = !!JSON.parse(localStorage.getItem('lenog.nav.open') || '{}').int; } catch (e) { o = false; }
+    const act = INT_NAV.includes(here), open = act || o, cnt = INT_NAV.reduce((n, k) => n + mine.filter(a => a.mod === k).length, 0), hot = INT_NAV.some(k => mine.some(a => a.mod === k && a.sev === 'bad'));
+    const badge = (!open && cnt) ? `<span class="cnt ${hot ? 'hot' : ''}">${cnt}</span>` : '';
+    const g = document.createElement('div'); g.setAttribute('data-intgrp', '1');
+    g.innerHTML = `<div class="grp cg intgrp ${open ? 'open' : ''}" role="button" tabindex="0" aria-expanded="${open}" aria-controls="cg-int" data-cg="int" onclick="navToggle('int')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();navToggle('int')}"><span>Internal</span><span class="cgr">${badge}<span class="chev" aria-hidden="true">\u203A</span></span></div><div class="cgbody ${open ? '' : 'shut'}" id="cg-int">${items}</div>`;
+    while (g.firstChild) navEl.insertBefore(g.firstChild, tools || null);
+  };
+})();
+(function () {
+  const __ma = myAlerts;
+  myAlerts = function (all) {
+    const A = __ma(all); if (all) return A;
+    const r = role(), uid = meUid(), T = CFG.TODAY, out = [];
+    DB.iact.filter(a => a.st !== 'Closed').forEach(a => {
+      const roles = partyRoles(a), users = partyUsers(a); if (!(r === 'CPO' || roles.includes(r) || (uid && users.includes(uid)))) return; const d = days(T, a.due);
+      out.push({ mod: 'iact', pid: 0, href: '#/iact', roles, users, due: a.due, act: 'Update action', sev: d < 0 ? 'warn' : 'info', t: d < 0 ? 'Internal action overdue' : d <= CFG.actDueSoon ? `Internal action due ${d === 0 ? 'today' : 'in ' + d + ' d'}` : 'Open internal action', d: `${a.id} · ${a.t} · ${a.ws}${d > CFG.actDueSoon ? ' · due ' + fmtD(a.due) : ''}` });
+    });
+    return A.concat(out);
+  };
+})();
 </script>
 <style>
 .svBar{position:fixed;left:50%;transform:translateX(-50%);bottom:14px;z-index:90;display:flex;align-items:center;gap:9px;
