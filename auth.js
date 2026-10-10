@@ -28,7 +28,8 @@ const MIN_PW = 8;
 const ROLES = [
   'Project Manager', 'Project Engineer', 'Project Supervisor', 'Project Control',
   'Project Services Coordinator', 'HSE Officer', 'QAQC Engineer',
-  'Procurement', 'HOD',
+  'Procurement', 'Mechanical Tech/Fitter', 'HOD',
+  'RA/WL/Task Leader', 'Workshop Foreman', 'Interim Supervisor',
 ];
 
 /* ---------- schema ---------- */
@@ -126,9 +127,13 @@ const clearCookie = (req, res) => res.setHeader('Set-Cookie',
   `${COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0` + (https(req) ? '; Secure' : ''));
 
 /* ---------- directory ---------- */
+/* 2026-10-10c: "Mechanical Fitter" was renamed. Accounts registered under the old name are mapped on read — the
+   database row is not rewritten (it takes the new name the next time the CPO / HOD changes the role). */
+const LEGACY_ROLE = { 'Mechanical Fitter': 'Mechanical Tech/Fitter' };
+const nrole = v => LEGACY_ROLE[v] || v;
 const toUser = r => ({
-  id: r.email, name: r.name, email: r.email, role: r.role,
-  title: r.title || r.role, phone: r.phone || '', st: r.status,
+  id: r.email, name: r.name, email: r.email, role: nrole(r.role),
+  title: nrole(r.title || r.role), phone: r.phone || '', st: r.status,
   on: (r.created_at instanceof Date ? r.created_at : new Date(r.created_at)).toISOString().slice(0, 10),
   mustPw: r.must_change,
 });
