@@ -436,7 +436,7 @@ const CFG = {
      overdue alerts, update cadence, the S-curve as-of point, document ageing,
      the LAP week and every watch list — so it must be the real date, in Labuan
      time, not the machine's UTC date and not a frozen prototype constant. */
-  BUILD: '2026-10-10d',      /* shown in Setup and on the as-of badge — check this after a republish */
+  BUILD: '2026-10-10e',      /* shown in Setup and on the as-of badge — check this after a republish */
   TODAY: (() => {
     try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur' }).format(new Date()); }
     catch (e) { return new Date(Date.now() + 288e5).toISOString().slice(0, 10); }   /* UTC+8, no DST in Malaysia */
@@ -10681,6 +10681,7 @@ function delAsk(c, id) {
   const n = delLinked(c, r).length, box = document.createElement('div'); box.className = 'delBg'; box.id = 'delBg';
   box.innerHTML = `<div class="delBx" role="dialog" aria-modal="true" aria-label="Delete ${esc(d.lbl)}"><h3>Delete ${esc(d.lbl.toLowerCase())} ${esc(String(r.id))}?</h3>
     <div class="small">${esc(delName(c, r)).slice(0, 160)}</div>
+    ${d.note ? `<div class="small" style="color:var(--warn-ink)">${esc(d.note(r))}</div>` : ''}
     ${n ? `<div class="small" style="color:var(--warn-ink)">Its ${n} linked action${n === 1 ? '' : 's'} will be removed with it.</div>` : ''}
     <div class="small muted">It disappears from every list and total. A copy stays in the history log and the CPO can restore it.</div>
     <textarea id="delWhy" placeholder="Reason for deleting (required)"></textarea>
@@ -11341,6 +11342,39 @@ function abkApply() {
 .ilTxt{min-width:180px;max-width:380px;white-space:pre-wrap}
 .iaDet td{background:var(--surface-2,transparent)}
 .iaTot{display:flex;gap:16px;flex-wrap:wrap;margin:6px 0 10px;font-size:12.5px}
+.imAg{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:10px 0;background:var(--surface)}
+.imAgH{display:flex;align-items:center;gap:10px;margin-bottom:6px}
+.imNo{display:inline-flex;align-items:center;justify-content:center;min-width:34px;height:24px;padding:0 6px;border-radius:6px;background:var(--brand);color:#fff;font-size:12px;font-weight:700}
+.imHint{margin:0 0 6px}.imTxt{white-space:pre-wrap}
+.imKpi{display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px;margin:4px 0}.imKpi b{font-size:15px}.imKpi .bad{color:var(--bad-ink)}
+.imIss{margin:4px 0 8px 18px;padding:0}.imIss li{margin:3px 0;font-size:12.5px}
+.imAtt{display:flex;flex-wrap:wrap;gap:6px;margin:2px 0 6px}
+.imChip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:999px;padding:3px 6px 3px 10px;background:var(--surface-2,var(--surface));font-size:12.5px}
+.imChip i{font-style:normal;font-size:11px;color:var(--ink-2)}
+.imChip button{border:0;background:transparent;cursor:pointer;color:var(--ink-2);font-size:15px;line-height:1;padding:0 4px}
+#momPrint{display:none}
+@page mom{size:A4 portrait;margin:12mm}   /* named page: does not touch the landscape @page rules the dashboards print with */
+@media print{
+  body>*:not(#momPrint){display:none!important}
+  html,body{background:#fff!important}
+  #momPrint,#momPrint *{visibility:visible!important}   /* other print rules (dashboards, toolbox) hide every `body *` */
+  #momPrint{display:block!important;page:mom;color:#000;background:#fff;font:12px/1.45 Calibri,Arial,sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  #momPrint .mpCo{font-size:11px;letter-spacing:1px;color:#444}
+  #momPrint h1{font-size:17px;margin:2px 0 8px}
+  #momPrint h2{font-size:14px;margin:14px 0 6px;text-decoration:underline}
+  #momPrint table{width:100%;border-collapse:collapse;margin:0 0 6px}
+  #momPrint th,#momPrint td{border:1.5px solid #000;padding:5px 7px;vertical-align:top;text-align:left}
+  #momPrint th{background:#66e0d0;font-weight:700}
+  #momPrint .c{text-align:center}
+  #momPrint .ag{font-weight:600}
+  #momPrint .mpMeta td{border:1px solid #000}
+  #momPrint tr{page-break-inside:avoid}
+  #momPrint .sub td{background:#e8f7f4;font-weight:700}
+  #momPrint .nil{color:#666;font-style:italic}
+  #momPrint .mpK,#momPrint .mpS{font-size:11px;color:#222;margin-top:4px}
+  #momPrint ul{margin:3px 0 3px 16px;padding:0}
+  #momPrint .mpFt{margin-top:10px;font-size:10px;color:#555}
+}
 </style>
 <script>
 /* ================================================================
@@ -11366,6 +11400,8 @@ LISTS.push({ k: 'intWs', g: 'Internal', t: 'Internal workstreams', arr: INT_WS, 
   ren: (o, n) => { [DB.iact, DB.ilog, DB.imeet].forEach(R => R.forEach(x => { if (x.ws === o) x.ws = n; })); } });
 DEL_REG.iact = { lbl: 'Internal action', nm: r => r.t, guard: r => DB.ilog.some(l => l.aid === r.id && l.src === 'log') ? 'it already has update-log entries from the team — close it instead' : null };
 DEL_REG.imeet = { lbl: 'Internal weekly meeting (MOM)', nm: r => r.id, guard: r => r.st === 'Draft' ? null : 'an issued MOM is a closed record' };
+DEL_REG.ilog = { lbl: 'Update-log entry', nm: r => `${r.d} · ${r.by} · ${(r.prog || '').slice(0, 70)}`, note: r => r.aid ? `Only this log entry is removed. ${r.aid} keeps its current status and its own action log — change the status from the Action Tracker if needed.` : 'Only this log entry is removed.' };
+(function () { const __dic = delIsCreator; delIsCreator = function (r) { if (r && !r.cb && r.uid && r.src && r.d && r.prog != null && 'pax' in r) return r.uid === delUid(); return __dic.apply(this, arguments); }; })();
 S.ian = { pri: 'Medium', ws: '' }; S.iaF = { st: 'open', ws: '', own: '', mine: false, q: '' }; S.iaView = 'list'; S.iaOpen = null; S.imOpen = null;
 S.il = { aid: '', d: '', ws: '', prog: '', issue: '', pax: '', hrs: '', st: '' }; S.ilF = { ws: '', who: '', per: 'week', q: '' };
 
@@ -11557,10 +11593,10 @@ ROUTES.ilog = () => {
   const F = S.ilF, rows = ilFiltered(), T = CFG.TODAY, all = DB.ilog, wk = all.filter(ilPer('week')), people = [...new Set(all.map(l => l.by))].sort();
   const stale = DB.iact.filter(a => a.st === 'In Progress' && days((ilOf(a.id)[0] || { d: a.raised }).d, T) >= 3);
   const kp = `<div class="kpis">${kpi('Updates this week', wk.length, 'since ' + fmtD(intMon(T)))}${kpi('Man-hours this week', fx1(sum(wk, ilMH)), 'pax × hours')}${kpi('People reporting', [...new Set(wk.map(l => l.by))].length, 'this week')}${kpi('In progress, no update ≥ 3 d', stale.length, stale.slice(0, 3).map(a => a.id).join(' · '), stale.length ? 'warn' : 'good')}</div>`;
-  const tbl = `<div class="tw"><table class="t"><thead><tr><th>Date</th><th>Updated by</th><th>Workstream</th><th>Action</th><th style="min-width:180px">Progress update</th><th style="min-width:130px">Issue</th><th class="n">Pax</th><th class="n">Hrs</th><th class="n">Man-hrs</th><th>Status</th></tr></thead><tbody>${rows.slice(0, 200).map(l => { const a = iaById(l.aid); return `<tr><td class="small" style="white-space:nowrap">${fmtD(l.d)}</td><td class="small">${esc(l.by)}</td><td>${wsTag(l.ws)}</td>
+  const tbl = `<div class="tw"><table class="t"><thead><tr><th>Date</th><th>Updated by</th><th>Workstream</th><th>Action</th><th style="min-width:180px">Progress update</th><th style="min-width:130px">Issue</th><th class="n">Pax</th><th class="n">Hrs</th><th class="n">Man-hrs</th><th>Status</th><th></th></tr></thead><tbody>${rows.slice(0, 200).map(l => { const a = iaById(l.aid); return `<tr><td class="small" style="white-space:nowrap">${fmtD(l.d)}</td><td class="small">${esc(l.by)}</td><td>${wsTag(l.ws)}</td>
       <td class="small">${a ? `<a href="javascript:void(0)" onclick="S.iaOpen='${a.id}';go('#/iact')" class="mono">${a.id}</a><div>${esc(a.t)}</div><span class="b ${a.st === 'Closed' ? 'good' : a.st === 'In Progress' ? 'info' : 'mute'}" title="the action's status now">${a.st}</span>` : (l.aid ? `<span class="mono">${esc(l.aid)}</span> <span class="muted">(deleted)</span>` : '<span class="muted">general activity</span>')}</td>
       <td class="ilTxt small">${esc(l.prog)}${l.src === 'tracker' ? '<div class="muted">via Action Tracker</div>' : ''}</td><td class="ilTxt small">${esc(l.issue || '')}</td><td class="n">${l.pax == null ? '—' : l.pax}</td><td class="n">${l.hrs == null ? '—' : l.hrs}</td><td class="n">${l.pax == null ? '—' : fx1(ilMH(l))}</td>
-      <td>${l.st ? `<span class="b ${l.st === 'Closed' ? 'good' : l.st === 'In Progress' ? 'info' : 'mute'}">${esc(l.st)}</span>` : '—'}</td></tr>`; }).join('') || '<tr><td colspan="10" class="empty">No update-log entries for this filter.</td></tr>'}</tbody><tfoot><tr><td colspan="6">${rows.length} entr${rows.length === 1 ? 'y' : 'ies'}${rows.length > 200 ? ' (latest 200 shown — export for all)' : ''}</td><td class="n">${sum(rows, l => +l.pax || 0)}</td><td class="n">${fx1(sum(rows, l => +l.hrs || 0))}</td><td class="n">${fx1(sum(rows, ilMH))}</td><td></td></tr></tfoot></table></div>`;
+      <td>${l.st ? `<span class="b ${l.st === 'Closed' ? 'good' : l.st === 'In Progress' ? 'info' : 'mute'}">${esc(l.st)}</span>` : '—'}</td><td>${delBtn('ilog', l)}</td></tr>`; }).join('') || '<tr><td colspan="11" class="empty">No update-log entries for this filter.</td></tr>'}</tbody><tfoot><tr><td colspan="6">${rows.length} entr${rows.length === 1 ? 'y' : 'ies'}${rows.length > 200 ? ' (latest 200 shown — export for all)' : ''}</td><td class="n">${sum(rows, l => +l.pax || 0)}</td><td class="n">${fx1(sum(rows, l => +l.hrs || 0))}</td><td class="n">${fx1(sum(rows, ilMH))}</td><td></td><td></td></tr></tfoot></table></div>`;
   const filt = `<div class="btnrow" style="margin:0 0 10px;align-items:center"><span style="flex:1"></span><input class="ti" style="width:150px" placeholder="Search…" value="${esc(F.q || '')}" onchange="ilFSet('q',this.value)" aria-label="Search the update log">
     <select class="ti" style="width:auto" onchange="ilFSet('per',this.value)">${[['week', 'This week'], ['7', 'Last 7 days'], ['month', 'This month'], ['all', 'All dates']].map(([v, l]) => `<option value="${v}" ${F.per === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
     <select class="ti" style="width:auto" onchange="ilFSet('ws',this.value)">${intOpt(intWs(), F.ws, 'All workstreams')}</select>
@@ -11570,44 +11606,143 @@ ROUTES.ilog = () => {
     ${kp}<div class="mt">${card('Post an update', ilForm())}</div><div class="mt">${card('Updates', filt + tbl, { np: false })}</div>`;
 };
 
-/* ---------- Weekly meeting (department MOM) ---------- */
+/* ---------- Weekly meeting (department MOM) — agenda 1.1–1.8, each item with its own update; print to PDF ---------- */
+const IM_AGENDA = [
+  ['1.1', 'Opening & Good News', 5, 'Welcome, apologies, recognise the wins and good news of the week.', 'Good news, recognition, apologies…'],
+  ['1.2', 'Review Departmental KPI\'s & Deliverables', 10, 'Walk the numbers below, then every carried-forward action: done, slipping, or re-planned.', 'Comments on the KPIs and on the carried-forward actions…'],
+  ['1.3', 'Project Updates', 15, 'Each project in turn — progress, next 7 days, support needed from the department.', 'Project-by-project update…'],
+  ['1.4', 'Minor Project Update', 5, 'Small jobs and enquiries that do not warrant their own slot.', 'Minor projects / enquiries…'],
+  ['1.5', 'Bottleneck and issues', 10, 'The issues posted in the Update Log are listed below — agree who unblocks what, and by when.', 'Bottlenecks, decisions taken…'],
+  ['1.6', 'Resources/Workload planning within the team', 5, 'Man-hours and people by workstream last week are below — rebalance for the coming week.', 'Who does what next week, shortages, overtime…'],
+  ['1.7', 'Department Improvements', 5, 'One improvement idea at a time — what, who, by when. Large ones become an action.', 'Improvement ideas agreed…'],
+  ['1.8', 'Action Item & Owner Confirmation', 5, 'Raise every new action here, with one named Lead and a due date; read them back before closing.', '']
+];
+const imUsers = () => (DB.users || []).filter(u => u.st === 'Active').sort((a, b) => String(a.name).localeCompare(String(b.name)));
+const imCan = m => !!m && m.st === 'Draft' && INT_RAISE.includes(role());
+const imAttX = m => m.attX != null ? m.attX : (m.attU ? '' : (m.att || ''));
+function imAttList(m) {
+  if (m.st === 'Issued' && m.attS) return m.attS;
+  return (m.attU || []).map(id => { const u = (DB.users || []).find(x => x.id === id); return { id, name: u ? u.name : id, role: u ? u.role : '' }; });
+}
+const imAttStr = m => imAttList(m).map(x => x.name).concat(imAttX(m).trim() ? [imAttX(m).trim()] : []).join(', ');
+const imAttCount = m => imAttList(m).length + (imAttX(m).trim() ? 1 : 0) + (!m.attU && (m.att || '').trim() && !imAttX(m).trim() ? 1 : 0);
+function imTouch(m) { if (m.attX == null) m.attX = imAttX(m); if (!m.attU) m.attU = []; if (!m.ag) m.ag = {}; }
+function imSet(id, k, v) { const m = DB.imeet.find(x => x.id === id); if (!m || m.st !== 'Draft' || !INT_RAISE.includes(role())) return toast('Blocked: MOM is issued / read-only'); m[k] = v; if (k === 'attX') { imTouch(m); m.att = imAttStr(m); } persist(); }
+function imAg(id, no, v) { const m = DB.imeet.find(x => x.id === id); if (!imCan(m)) return toast('Blocked: MOM is issued / read-only'); imTouch(m); m.ag[no] = v; persist(); }
+function imAttAdd(id, uid) { const m = DB.imeet.find(x => x.id === id); if (!uid) return; if (!imCan(m)) return toast('Blocked: MOM is issued / read-only'); imTouch(m); if (!m.attU.includes(uid)) m.attU.push(uid); m.att = imAttStr(m); persist(); planRender(); }
+function imAttDel(id, uid) { const m = DB.imeet.find(x => x.id === id); if (!imCan(m)) return toast('Blocked: MOM is issued / read-only'); imTouch(m); m.attU = m.attU.filter(x => x !== uid); m.att = imAttStr(m); persist(); planRender(); }
+function imAttPrev(id) {
+  const m = DB.imeet.find(x => x.id === id); if (!imCan(m)) return toast('Blocked: MOM is issued / read-only');
+  const prev = DB.imeet.filter(x => x.id !== id && x.date < m.date && ((x.attS || []).length || (x.attU || []).length)).sort((a, b) => b.date.localeCompare(a.date))[0];
+  if (!prev) return toast('No earlier meeting with attendees to copy');
+  imTouch(m); (prev.attS ? prev.attS.map(x => x.id) : prev.attU).forEach(u => { if (u && !m.attU.includes(u) && (DB.users || []).some(x => x.id === u && x.st === 'Active')) m.attU.push(u); }); m.att = imAttStr(m); persist(); planRender(); toast(`Attendees copied from ${prev.id}`);
+}
 function imNew() {
   if (!INT_RAISE.includes(role())) return toast('Blocked: PM, Project Control, PE, PSC, HOD or CPO open the meeting');
   const T = CFG.TODAY, wk = isoWeek(T), id = `MOM-INT-${T.slice(2, 4)}W${String(wk).padStart(2, '0')}`;
   if (DB.imeet.some(m => m.st === 'Draft')) return toast('Blocked: issue the open draft MOM first');
   if (DB.imeet.some(m => m.id === id)) return toast(`Blocked: ${id} already exists this week`);
-  DB.imeet.push({ id, pid: 0, wk, date: T, type: 'Department weekly meeting', att: '', notes: '', st: 'Draft', by: intWho() }); S.imOpen = id; persist(); planRender();
+  DB.imeet.push({ id, pid: 0, wk, date: T, type: 'Department weekly meeting', att: '', attU: [], attX: '', ag: {}, notes: '', st: 'Draft', by: intWho() }); S.imOpen = id; persist(); planRender();
 }
-function imSet(id, k, v) { const m = DB.imeet.find(x => x.id === id); if (!m || m.st !== 'Draft' || !INT_RAISE.includes(role())) return toast('Blocked: MOM is issued / read-only'); m[k] = v; persist(); }
 function imAction(meetId) {
-  const m = DB.imeet.find(x => x.id === meetId); if (!m || m.st !== 'Draft' || !INT_RAISE.includes(role())) return toast('Blocked: MOM is issued / read-only');
+  const m = DB.imeet.find(x => x.id === meetId); if (!imCan(m)) return toast('Blocked: MOM is issued / read-only');
   const t = (($('#imT') || {}).value || '').trim(), due = ($('#imD') || {}).value, ws = ($('#imW') || {}).value, lead = ($('#imO') || {}).value;
-  if (!t) return toast('Blocked: enter the action'); if (!due) return toast('Blocked: enter the due date'); if (!ws) return toast('Blocked: choose the workstream'); if (!lead) return toast('Blocked: choose the Lead');
-  const a = iaMake({ t, ws, pri: ($('#imP') || {}).value || 'Medium', due, parties: [{ k: 'role', v: lead, lead: true }], src: { type: 'Weekly meeting', ref: meetId } });
+  if (!t) return toast('Blocked: enter the action'); if (!due) return toast('Blocked: enter the due date'); if (!ws) return toast('Blocked: choose the workstream'); if (!lead) return toast('Blocked: choose the Lead (owner)');
+  const pt = lead.startsWith('u:') ? { k: 'user', v: lead.slice(2), lead: true } : { k: 'role', v: lead.slice(2), lead: true };
+  const a = iaMake({ t, ws, pri: ($('#imP') || {}).value || 'Medium', due, parties: [pt], src: { type: 'Weekly meeting', ref: meetId } });
   persist(); toast(`${a.id} raised → ${leadLabel(a)}`); planRender();
 }
+/* what the meeting looks at: live while Draft, frozen at issue so a printed MOM never changes afterwards */
+const imRow = a => ({ id: a.id, t: a.t, ws: a.ws, lead: leadLabel(a), due: a.due, st: a.st, late: iaLate(a) });
+function imData(m) {
+  if (m.st === 'Issued' && m.frz) return Object.assign({ live: false }, m.frz);
+  const A = DB.iact, d = m.date, w0 = addDays(d, -6), wkL = DB.ilog.filter(l => l.d >= w0 && l.d <= d);
+  const open = A.filter(a => a.raised < d && (a.st !== 'Closed' || (a.closed && a.closed >= d))).sort((a, b) => iaLate(b) - iaLate(a) || a.due.localeCompare(b.due)), raised = A.filter(a => a.src && a.src.ref === m.id);
+  const wss = intWs().concat([...new Set(wkL.map(l => l.ws))].filter(w => w && !intWs().includes(w)));
+  const byWs = wss.map(w => { const L = wkL.filter(l => l.ws === w); return { w, n: L.length, mh: Math.round(sum(L, ilMH) * 10) / 10, ppl: [...new Set(L.map(l => l.by))].length }; }).filter(x => x.n);
+  const issues = wkL.filter(l => l.issue).sort((a, b) => a.d.localeCompare(b.d)).map(l => ({ d: l.d, by: l.by, ws: l.ws, aid: l.aid || '', issue: l.issue }));
+  const kpi = { open: A.filter(a => a.st !== 'Closed').length, late: A.filter(iaLate).length, closed: A.filter(a => a.closed && a.closed >= w0 && a.closed <= d).length, upd: wkL.length, mh: Math.round(sum(wkL, ilMH) * 10) / 10, ppl: [...new Set(wkL.map(l => l.by))].length };
+  return { live: true, open, raised, byWs, issues, kpi };
+}
 function imIssue(id) {
-  const m = DB.imeet.find(x => x.id === id); if (!m) return; if (!INT_ISSUE.includes(role())) return toast('Blocked: the PM, HOD or CPO issues the MOM'); if (!(m.att || '').trim()) return toast('Blocked: record the attendees');
-  const A = DB.iact, wkL = DB.ilog.filter(l => l.d >= addDays(m.date, -6) && l.d <= m.date);
+  const m = DB.imeet.find(x => x.id === id); if (!m) return; if (!INT_ISSUE.includes(role())) return toast('Blocked: the PM, HOD or CPO issues the MOM'); if (!imAttCount(m)) return toast('Blocked: record the attendees');
+  const A = DB.iact, wkL = DB.ilog.filter(l => l.d >= addDays(m.date, -6) && l.d <= m.date), D = imData(m);
   m.snap = { reviewed: A.filter(a => a.raised < m.date && (a.st !== 'Closed' || a.closed === m.date)).length, closed: A.filter(a => a.closed === m.date).length, raised: A.filter(a => a.src && a.src.ref === m.id).length, late: A.filter(iaLate).length, upd: wkL.length, mh: Math.round(sum(wkL, ilMH) * 10) / 10 };
+  m.frz = { kpi: D.kpi, open: D.open.map(imRow), raised: D.raised.map(imRow), byWs: D.byWs, issues: D.issues };
+  m.attS = imAttList(m).map(x => ({ id: x.id, name: x.name, role: x.role })); m.attXs = imAttX(m).trim(); m.issuedBy = intWho();
   m.st = 'Issued'; m.issued = CFG.TODAY; persist(); toast(`${m.id} issued`); planRender();
 }
-ROUTES.imeet = () => {
-  const M = DB.imeet.slice().sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id)), cur = M.find(m => m.id === S.imOpen) || M[0], canR = INT_RAISE.includes(role()), ed = cur && cur.st === 'Draft' && canR;
-  const list = card('Department weekly meetings', `${canR ? `<div class="btnrow" style="margin:0 0 8px"><button class="btn pri" onclick="imNew()">+ Open this week's meeting</button></div>` : ''}<div class="tw"><table class="t"><thead><tr><th>MOM</th><th>Date</th><th>Status</th><th class="n">New</th><th class="n">Closed</th><th class="n">Overdue c/f</th></tr></thead><tbody>${M.map(m => `<tr class="cl ${cur && cur.id === m.id ? 'sel' : ''}" onclick="S.imOpen='${m.id}';planRender()"><td class="mono">${m.id}</td><td>${fmtD(m.date)}</td><td><span class="b ${m.st === 'Issued' ? 'good' : 'warn'}">${m.st}</span></td><td class="n">${DB.iact.filter(a => a.src && a.src.ref === m.id).length}</td><td class="n">${m.snap ? m.snap.closed : '—'}</td><td class="n">${m.snap ? m.snap.late : '—'}</td></tr>`).join('') || '<tr><td colspan="6" class="empty">No meeting yet — open this week\'s meeting.</td></tr>'}</tbody></table></div>`, { note: `${M.length} meeting${M.length === 1 ? '' : 's'}` });
-  const head = intHead('Internal', 'Weekly Meeting', 'The department\'s weekly meeting — same structure as the project MOM: review the open internal actions, raise new ones, record the discussion, and the PM / HOD / CPO issues the MOM.');
-  if (!cur) return head + list;
-  const open = DB.iact.filter(a => a.raised < cur.date && (a.st !== 'Closed' || (a.closed && a.closed >= cur.date))).sort((a, b) => iaLate(b) - iaLate(a) || a.due.localeCompare(b.due)), raised = DB.iact.filter(a => a.src && a.src.ref === cur.id);
-  const wkL = DB.ilog.filter(l => l.d >= addDays(cur.date, -6) && l.d <= cur.date), byWs = intWs().concat([...new Set(wkL.map(l => l.ws))].filter(w => w && !intWs().includes(w))).map(w => { const L = wkL.filter(l => l.ws === w); return { w, n: L.length, mh: sum(L, ilMH), ppl: [...new Set(L.map(l => l.by))].length, blk: L.filter(l => l.issue) }; }).filter(x => x.n);
-  const detail = card(`${cur.id} · ${esc(cur.type)}`, `<div class="form"><label class="s2">Date <b>${fmtD(cur.date)}</b></label><label class="s4">Attendees ${ed ? `<input value="${esc(cur.att)}" onchange="imSet('${cur.id}','att',this.value)" placeholder="PM, PC, PE, workshop lead, store keeper…">` : `<b>${esc(cur.att || '—')}</b>`}</label></div>
-    <h4 class="iaSub">A · Review of open internal actions (carried forward) — ${open.length}</h4>${iaTable(open, 1)}
-    <h4 class="iaSub">B · New actions raised — ${raised.length}</h4>${raised.length ? iaTable(raised, 1) : ''}
-    ${ed ? `<div class="form" style="margin-top:8px"><label class="s6" style="grid-column:span 2">Action<input id="imT" placeholder="New action from this meeting"></label><label style="grid-column:span 1">Workstream<select id="imW"><option value="">—</option>${intWs().map(x => `<option>${esc(x)}</option>`).join('')}</select></label><label style="grid-column:span 1">Lead<select id="imO">${ROLES.map(x => `<option>${x}</option>`).join('')}</select></label><label style="grid-column:span 1">Due<input id="imD" type="date" value="${addDays(CFG.TODAY, 7)}"></label><label style="grid-column:span 1">Priority<select id="imP">${intOpt(ACT_PRI, 'Medium')}</select></label><label style="grid-column:span 1">&nbsp;<button class="btn pri" onclick="imAction('${cur.id}')">+ Raise</button></label></div>` : ''}
-    <h4 class="iaSub">C · Activity in the week to ${fmtD(cur.date)} (from the Update Log)</h4>${byWs.length ? `<div class="tw"><table class="t"><thead><tr><th>Workstream</th><th class="n">Updates</th><th class="n">People</th><th class="n">Man-hours</th><th>Issues reported</th></tr></thead><tbody>${byWs.map(x => `<tr><td>${wsTag(x.w)}</td><td class="n">${x.n}</td><td class="n">${x.ppl}</td><td class="n">${fx1(x.mh)}</td><td class="small">${x.blk.length ? x.blk.slice(0, 3).map(l => `${esc(l.issue)} <span class="muted">(${esc(l.by)})</span>`).join('<br>') + (x.blk.length > 3 ? `<br>+${x.blk.length - 3} more` : '') : '—'}</td></tr>`).join('')}</tbody></table></div>` : '<div class="small muted">No update-log entries in that week.</div>'}
-    <h4 class="iaSub">D · Discussion / decisions</h4>${ed ? `<div class="actbox"><textarea onchange="imSet('${cur.id}','notes',this.value)" placeholder="Key discussion points and decisions">${esc(cur.notes)}</textarea></div>` : `<div class="small">${esc(cur.notes || '—')}</div>`}
-    <div class="btnrow">${cur.st === 'Draft' ? (INT_ISSUE.includes(role()) ? `<button class="btn pri" onclick="imIssue('${cur.id}')">Issue MOM</button>` : '<span class="small muted">Draft · the <b>PM, HOD or CPO</b> issues the MOM.</span>') : `<span class="small muted">Issued ${fmtD(cur.issued)} · ${cur.snap.raised} new · ${cur.snap.closed} closed · ${cur.snap.late} overdue carried forward · ${cur.snap.upd} update-log entries / ${cur.snap.mh} man-hours that week.</span>`}${delBtn('imeet', cur)}</div>`, { note: cur.st });
-  return `${head}${list}<div class="mt">${detail}</div>`;
+const imTbl = rows => rows.length ? `<div class="tw"><table class="t"><thead><tr><th>ID</th><th>Action</th><th>Workstream</th><th>Lead</th><th>Due</th><th>Status</th></tr></thead><tbody>${rows.map(r => `<tr><td class="mono small">${esc(r.id)}</td><td>${esc(r.t)}</td><td>${wsTag(r.ws)}</td><td class="small">${esc(r.lead)}</td><td class="small">${fmtD(r.due)}${r.late ? ' <span class="b bad">late</span>' : ''}</td><td><span class="b ${r.st === 'Closed' ? 'good' : r.st === 'In Progress' ? 'info' : 'mute'}">${esc(r.st)}</span></td></tr>`).join('')}</tbody></table></div>` : '<div class="small muted">None.</div>';
+const imActs = (m, list, D) => D.live && m.st === 'Draft' ? (list.length ? iaTable(list, 1) : '<div class="small muted">None.</div>') : imTbl(D.live ? list.map(imRow) : list);
+const imKpiStrip = k => `<div class="imKpi"><span><b>${k.open}</b> open</span><span class="${k.late ? 'bad' : ''}"><b>${k.late}</b> overdue</span><span><b>${k.closed}</b> closed in the week</span><span><b>${k.upd}</b> update-log entries</span><span><b>${k.ppl}</b> ${k.ppl === 1 ? 'person' : 'people'} reporting</span><span><b>${fx1(k.mh)}</b> man-hours</span></div>`;
+const imWsTbl = D => D.byWs.length ? `<div class="tw"><table class="t"><thead><tr><th>Workstream</th><th class="n">Updates</th><th class="n">People</th><th class="n">Man-hours</th></tr></thead><tbody>${D.byWs.map(x => `<tr><td>${wsTag(x.w)}</td><td class="n">${x.n}</td><td class="n">${x.ppl}</td><td class="n">${fx1(x.mh)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="small muted">No update-log entries in that week.</div>';
+const imIssList = D => D.issues.length ? `<ul class="imIss">${D.issues.map(x => `<li><span class="muted small">${fmtD(x.d)} · ${esc(x.by)}</span> ${wsTag(x.ws)} ${x.aid ? `<span class="mono small">${esc(x.aid)}</span> ` : ''}${esc(x.issue)}</li>`).join('')}</ul>` : '<div class="small muted">No issue was posted in the Update Log that week.</div>';
+
+const IM_GUIDE = `<details class="guide"><summary>How to run the weekly department meeting — guide</summary><div class="gdBody">
+  <div class="gsteps">${IM_AGENDA.map(a => `<div><b>${a[0]} · ${a[1]} <span class="muted">(~${a[2]} min)</span></b>${a[3]}</div>`).join('')}</div>
+  <b>Before the meeting</b><ol><li>The PM / PC / PE / PSC / HOD / CPO opens this week's meeting (one per week) and tags the <b>attendees</b> from the registered users — <i>Copy last meeting's attendees</i> saves time.</li><li>Everyone posts the week's work in the <b>Update Log</b> — the KPIs, issues and workload tables below are built from it, so an empty log means an empty meeting.</li><li>Close what is done in the Action Tracker before the meeting, not during it.</li></ol>
+  <b>During</b><ol><li>Work top-down, 1.1 → 1.8. Type each agenda item's update <b>as it is discussed</b> — one box per item, short and factual.</li><li>Every decision gets an <b>owner and a date</b>: raise it in 1.8 as an action (one Lead, due date, workstream). Nothing is "agreed" without an owner.</li><li>Read the new actions back before closing — that is the owner confirmation.</li></ol>
+  <b>After</b><ol><li>The PM, HOD or CPO <b>issues</b> the MOM — it freezes the KPI, issue and action tables as they stood in the meeting.</li><li>Press <b>Print / PDF</b> to produce the minutes (A4) and circulate. Raised actions run in the Action Tracker; progress is logged in the Update Log.</li></ol>
+  <b>Ground rules</b><ol><li>Facts and decisions, not blame.</li><li>Keep to the time boxes — park long topics as an action.</li><li>An item that has no update is written "Nil", not left blank.</li></ol></div></details>`;
+const imAttBlock = (m, ed) => {
+  const L = imAttList(m), have = new Set(L.map(x => x.id)), us = imUsers().filter(u => !have.has(u.id)), legacy = !m.attU && (m.att || '').trim() && m.attX == null;
+  const chips = L.map(x => `<span class="imChip"><b>${esc(x.name)}</b>${x.role ? `<i>${esc((typeof RK !== 'undefined' && RK[x.role]) || x.role)}</i>` : ''}${ed ? `<button type="button" title="Remove" onclick="imAttDel('${m.id}','${esc(x.id)}')">×</button>` : ''}</span>`).join('');
+  return `<div class="imAtt">${chips || '<span class="small muted">no attendee tagged yet</span>'}</div>
+    ${ed ? `<div class="apAdd"><select onchange="imAttAdd('${m.id}',this.value);this.selectedIndex=0" aria-label="Add attendee"><option value="">+ Add attendee — registered users…</option>${us.map(u => `<option value="${esc(u.id)}">${esc(u.name)} · ${esc(u.role || '')}</option>`).join('')}</select><button class="btn sm" type="button" onclick="imAttPrev('${m.id}')">Copy last meeting's attendees</button></div>` : ''}
+    ${ed ? `<label class="s4" style="margin-top:6px">Others (not registered — name, company)<input value="${esc(imAttX(m))}" onchange="imSet('${m.id}','attX',this.value)" placeholder="optional"></label>` : (imAttX(m).trim() ? `<div class="small" style="margin-top:4px">Others: <b>${esc(imAttX(m))}</b></div>` : '')}${legacy && ed ? '<div class="small muted">Free-text attendees from the earlier version are kept under "Others".</div>' : ''}`;
 };
+const imAgBlock = (m, a, ed, auto) => {
+  const v = (m.ag || {})[a[0]] || '';
+  const body = a[0] === '1.8' ? '' : (ed ? `<div class="actbox"><textarea onchange="imAg('${m.id}','${a[0]}',this.value)" placeholder="${esc(a[4])}">${esc(v)}</textarea></div>` : `<div class="small imTxt">${v.trim() ? esc(v) : '<span class="muted">—</span>'}</div>`);
+  return `<div class="imAg"><div class="imAgH"><span class="imNo">${a[0]}</span><b>${a[1]}</b><span class="muted small">~${a[2]} min</span></div>${ed || a[0] === '1.8' ? `<div class="small muted imHint">${a[3]}</div>` : ''}${auto || ''}${body}</div>`;
+};
+ROUTES.imeet = () => {
+  const M = DB.imeet.slice().sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id)), cur = M.find(m => m.id === S.imOpen) || M[0], canR = INT_RAISE.includes(role()), ed = imCan(cur);
+  const list = card('Department weekly meetings', `${canR ? `<div class="btnrow" style="margin:0 0 8px"><button class="btn pri" onclick="imNew()">+ Open this week's meeting</button></div>` : ''}<div class="tw"><table class="t"><thead><tr><th>MOM</th><th>Date</th><th>Status</th><th class="n">New</th><th class="n">Closed</th><th class="n">Overdue c/f</th></tr></thead><tbody>${M.map(m => `<tr class="cl ${cur && cur.id === m.id ? 'sel' : ''}" onclick="S.imOpen='${m.id}';planRender()"><td class="mono">${m.id}</td><td>${fmtD(m.date)}</td><td><span class="b ${m.st === 'Issued' ? 'good' : 'warn'}">${m.st}</span></td><td class="n">${DB.iact.filter(a => a.src && a.src.ref === m.id).length}</td><td class="n">${m.snap ? m.snap.closed : '—'}</td><td class="n">${m.snap ? m.snap.late : '—'}</td></tr>`).join('') || '<tr><td colspan="6" class="empty">No meeting yet — open this week\'s meeting.</td></tr>'}</tbody></table></div>`, { note: `${M.length} meeting${M.length === 1 ? '' : 's'}` });
+  const head = intHead('Internal', 'Weekly Meeting', 'The department\'s weekly meeting — agenda 1.1 to 1.8, each item with its own update; new actions are raised in 1.8; the PM / HOD / CPO issues the MOM and it is printed as a PDF.');
+  if (!cur) return head + IM_GUIDE + `<div class="mt">${list}</div>`;
+  const D = imData(cur), frozen = !D.live;
+  const auto = {
+    '1.2': `${imKpiStrip(D.kpi)}<h4 class="iaSub" style="margin-top:8px">Carried-forward actions reviewed — ${D.open.length}</h4>${imActs(cur, D.open, D)}`,
+    '1.5': `<h4 class="iaSub">Issues posted in the Update Log that week — ${D.issues.length}</h4>${imIssList(D)}`,
+    '1.6': `<h4 class="iaSub">Activity by workstream (Update Log, week to ${fmtD(cur.date)})</h4>${imWsTbl(D)}`,
+    '1.8': `<h4 class="iaSub">New actions raised in this meeting — ${D.raised.length}</h4>${imActs(cur, D.raised, D)}${ed ? `<div class="form" style="margin-top:8px"><label class="s6" style="grid-column:span 2">Action<input id="imT" placeholder="New action from this meeting"></label><label style="grid-column:span 1">Workstream<select id="imW"><option value="">—</option>${intWs().map(x => `<option>${esc(x)}</option>`).join('')}</select></label><label style="grid-column:span 1">Lead (owner)<select id="imO"><option value="">— choose —</option><optgroup label="People (registered)">${imUsers().map(u => `<option value="u:${esc(u.id)}">${esc(u.name)} · ${esc(RK[u.role] || u.role || '')}</option>`).join('')}</optgroup><optgroup label="Roles">${ROLES.map(x => `<option value="r:${esc(x)}">${esc(x)}</option>`).join('')}</optgroup></select></label><label style="grid-column:span 1">Due<input id="imD" type="date" value="${addDays(CFG.TODAY, 7)}"></label><label style="grid-column:span 1">Priority<select id="imP">${intOpt(ACT_PRI, 'Medium')}</select></label><label style="grid-column:span 1">&nbsp;<button class="btn pri" onclick="imAction('${cur.id}')">+ Raise</button></label></div>` : ''}`
+  };
+  const legacyNotes = ed || (cur.notes || '').trim() ? `<div class="imAg"><div class="imAgH"><span class="imNo">+</span><b>Other notes / decisions</b><span class="muted small">optional</span></div>${ed ? `<div class="actbox"><textarea onchange="imSet('${cur.id}','notes',this.value)" placeholder="Anything not covered by the agenda">${esc(cur.notes)}</textarea></div>` : `<div class="small imTxt">${esc(cur.notes)}</div>`}</div>` : '';
+  const detail = card(`${cur.id} · ${esc(cur.type)}`, `<div class="form"><label class="s2">Date <b>${fmtD(cur.date)}</b></label><label class="s2">Prepared by <b>${esc(cur.by || '—')}</b></label><label class="s2">Status <b>${cur.st}${cur.issued ? ' · ' + fmtD(cur.issued) : ''}</b></label></div>
+    <div class="imAg"><div class="imAgH"><span class="imNo">⚑</span><b>Attendees</b><span class="muted small">${imAttList(cur).length + (imAttX(cur).trim() ? ' + others' : '')}</span></div>${imAttBlock(cur, ed)}</div>
+    ${frozen ? '<div class="small muted" style="margin:6px 0">KPI, issue, workload and action tables are as they stood when the MOM was issued.</div>' : ''}
+    ${IM_AGENDA.map(a => imAgBlock(cur, a, ed, auto[a[0]])).join('')}${legacyNotes}
+    <div class="btnrow">${cur.st === 'Draft' ? (INT_ISSUE.includes(role()) ? `<button class="btn pri" onclick="imIssue('${cur.id}')">Issue MOM</button>` : '<span class="small muted">Draft · the <b>PM, HOD or CPO</b> issues the MOM.</span>') : `<span class="small muted">Issued ${fmtD(cur.issued)}${cur.issuedBy ? ' by ' + esc(cur.issuedBy) : ''} · ${cur.snap.raised} new · ${cur.snap.closed} closed · ${cur.snap.late} overdue carried forward · ${cur.snap.upd} update-log entries / ${cur.snap.mh} man-hours that week.</span>`}<button class="btn" onclick="imPrint('${cur.id}')" title="Opens the print dialog — choose “Save as PDF”">⎙ Print / PDF</button>${delBtn('imeet', cur)}</div>`, { note: cur.st });
+  return `${head}${IM_GUIDE}${list}<div class="mt">${detail}</div>`;
+};
+/* ---------- print / PDF: a clean A4 minutes document built from the same data ---------- */
+function imPrintHtml(m) {
+  const D = imData(m), att = imAttList(m), X = m.st === 'Issued' ? (m.attXs != null ? m.attXs : imAttX(m)).trim() : imAttX(m).trim(), P = D.live ? { open: D.open.map(imRow), raised: D.raised.map(imRow) } : { open: D.open, raised: D.raised };
+  const tx = s => esc(s || '').replace(/\n/g, '<br>');
+  const row = (a) => {
+    const v = (m.ag || {})[a[0]] || ''; let extra = '';
+    if (a[0] === '1.2') extra = `<div class="mpK">${D.kpi.open} open · ${D.kpi.late} overdue · ${D.kpi.closed} closed in the week · ${D.kpi.upd} update-log entries · ${D.kpi.ppl} ${D.kpi.ppl === 1 ? 'person' : 'people'} reporting · ${fx1(D.kpi.mh)} man-hours</div>${P.open.length ? `<div class="mpS">Carried-forward actions reviewed: ${P.open.length} — ${P.open.filter(r => r.late).length} overdue (see section 2).</div>` : ''}`;
+    if (a[0] === '1.5') extra = D.issues.length ? `<div class="mpS"><b>Issues posted in the Update Log:</b></div><ul>${D.issues.map(x => `<li>${fmtD(x.d)} · ${esc(x.by)} · ${esc(x.ws || '')}${x.aid ? ' · ' + esc(x.aid) : ''} — ${esc(x.issue)}</li>`).join('')}</ul>` : '<div class="mpS">No issue posted in the Update Log that week.</div>';
+    if (a[0] === '1.6') extra = D.byWs.length ? `<div class="mpS"><b>Activity by workstream:</b> ${D.byWs.map(x => `${esc(x.w)} — ${x.n} update${x.n === 1 ? '' : 's'}, ${x.ppl} ${x.ppl === 1 ? 'person' : 'people'}, ${fx1(x.mh)} man-hours`).join(' · ')}</div>` : '';
+    if (a[0] === '1.8') extra = P.raised.length ? `<div class="mpS"><b>${P.raised.length} new action${P.raised.length === 1 ? '' : 's'} raised</b> — owners and due dates in section 2.</div>` : '<div class="mpS">No new action raised.</div>';
+    return `<tr><td class="c">${a[0]}</td><td class="ag">${esc(a[1])}</td><td>${a[0] === '1.8' ? '' : (v.trim() ? tx(v) : '<span class="nil">Nil</span>')}${extra}</td></tr>`;
+  };
+  const acts = (title, rs) => `<tr class="sub"><td colspan="7">${title} — ${rs.length}</td></tr>` + (rs.length ? rs.map(r => `<tr><td class="c">${esc(r.id)}</td><td>${esc(r.t)}</td><td>${esc(r.ws || '')}</td><td>${esc(r.lead)}</td><td class="c">${fmtD(r.due)}</td><td class="c">${esc(r.st)}${r.late ? ' (late)' : ''}</td></tr>`).join('') : '<tr><td colspan="6" class="nil">None</td></tr>');
+  return `<div class="mpHd"><div class="mpCo">LENOG SDN BHD · PROJECT DEPARTMENT</div><h1>MINUTES OF MEETING — DEPARTMENT WEEKLY MEETING</h1></div>
+  <table class="mpMeta"><tr><td><b>MOM no.</b></td><td>${esc(m.id)}</td><td><b>Date</b></td><td>${fmtD(m.date)}</td></tr><tr><td><b>Prepared by</b></td><td>${esc(m.by || '')}</td><td><b>Status</b></td><td>${m.st === 'Issued' ? 'Issued ' + fmtD(m.issued) + (m.issuedBy ? ' by ' + esc(m.issuedBy) : '') : 'DRAFT — not yet issued'}</td></tr></table>
+  <h2>Attendees</h2><table class="mpAt"><thead><tr><th class="c">No.</th><th>Name</th><th>Role</th></tr></thead><tbody>${att.map((x, i) => `<tr><td class="c">${i + 1}</td><td>${esc(x.name)}</td><td>${esc(x.role || '')}</td></tr>`).join('')}${X ? `<tr><td class="c">${att.length + 1}</td><td colspan="2">${esc(X)} (others)</td></tr>` : ''}${!att.length && !X ? '<tr><td colspan="3" class="nil">—</td></tr>' : ''}</tbody></table>
+  <h2>1. AGENDA</h2><table class="mpAg"><thead><tr><th class="c" style="width:42px">No.</th><th style="width:30%">Agenda</th><th>Update / Discussion</th></tr></thead><tbody>${IM_AGENDA.map(row).join('')}${(m.notes || '').trim() ? `<tr><td class="c">+</td><td class="ag">Other notes / decisions</td><td>${tx(m.notes)}</td></tr>` : ''}</tbody></table>
+  <h2>2. ACTION ITEMS &amp; OWNER CONFIRMATION</h2><table class="mpAc"><colgroup><col style="width:9%"><col style="width:37%"><col style="width:14%"><col style="width:18%"><col style="width:11%"><col style="width:11%"></colgroup><thead><tr><th>ID</th><th>Action</th><th>Workstream</th><th>Lead (owner)</th><th class="c">Due</th><th class="c">Status</th></tr></thead><tbody>${acts('New actions raised in this meeting', P.raised)}${acts('Carried-forward actions reviewed', P.open)}</tbody></table>
+  <div class="mpFt">Printed ${fmtD(CFG.TODAY)} from LENOG Project Hub · ${esc(m.id)}${m.st === 'Issued' ? '' : ' · DRAFT'}</div>`;
+}
+function imPrint(id) {
+  const m = DB.imeet.find(x => x.id === id); if (!m) return;
+  let el = document.getElementById('momPrint'); if (el) el.remove();
+  el = document.createElement('div'); el.id = 'momPrint'; el.innerHTML = imPrintHtml(m); document.body.appendChild(el);
+  const done = () => { const e = document.getElementById('momPrint'); if (e) e.remove(); window.removeEventListener('afterprint', done); };
+  window.addEventListener('afterprint', done); setTimeout(() => { try { window.print(); } catch (e) { done(); } }, 150);
+}
 
 /* ---------- Overview ---------- */
 ROUTES.internal = () => {
