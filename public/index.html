@@ -436,7 +436,7 @@ const CFG = {
      overdue alerts, update cadence, the S-curve as-of point, document ageing,
      the LAP week and every watch list — so it must be the real date, in Labuan
      time, not the machine's UTC date and not a frozen prototype constant. */
-  BUILD: '2026-10-11a',      /* shown in Setup and on the as-of badge — check this after a republish */
+  BUILD: '2026-10-11b',      /* shown in Setup and on the as-of badge — check this after a republish */
   TODAY: (() => {
     try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur' }).format(new Date()); }
     catch (e) { return new Date(Date.now() + 288e5).toISOString().slice(0, 10); }   /* UTC+8, no DST in Malaysia */
@@ -6592,9 +6592,14 @@ function spFit() {
   });
 }
 { let tm; window.addEventListener('resize', () => { clearTimeout(tm); tm = setTimeout(spFit, 150); }); }
+/* BOOKING MONTH of a cost row = the month of its PO date (CPO decision 2026-10-09: the PO date books the spend); a row with
+   no PO date falls back to its stored cost date (delivery date / upload day), and a row with neither is "undated". */
+const SP_ISO = /^(19|20)\d\d-(0[1-9]|1[0-2])-\d\d/;
+const spBook = c => (c.poDate && SP_ISO.test(c.poDate) ? c.poDate : c.date) || '';
 function spendRows(p) {
-  if (p.kind === 'Contract') return ccOf(p.id).filter(CC_OK).map(c => ({ k: ccMonth(c), src: c.src, cat: c.src === 'ERP' ? (c.cat || 'Others') : c.src, amt: c.amt || 0 }));
-  return DB.cost.filter(c => c.pid === p.id && c.date <= CFG.TODAY && COST_OK(c)).map(c => ({ k: ym(c.date), src: c.src, cat: c.src === 'ERP' ? (c.cat || 'Others') : c.src, amt: c.amt || 0 }));
+  const who = { id: p.id, code: p.code, kind: p.kind };
+  if (p.kind === 'Contract') return ccOf(p.id).filter(CC_OK).map(c => ({ k: c.poDate && SP_ISO.test(c.poDate) ? ym(c.poDate) : ccMonth(c), src: c.src, cat: c.src === 'ERP' ? (c.cat || 'Others') : c.src, amt: c.amt || 0, w: who }));
+  return DB.cost.filter(c => c.pid === p.id && c.date <= CFG.TODAY && COST_OK(c)).map(c => ({ k: ym(spBook(c)), src: c.src, cat: c.src === 'ERP' ? (c.cat || 'Others') : c.src, amt: c.amt || 0, w: who }));
 }
 const spFmt = (v, tip) => tip ? RM(v) : v >= 1e6 ? (v / 1e6).toFixed(1) + 'M' : v >= 1e3 ? (v / 1e3).toFixed(0) + 'k' : String(Math.round(v));
 /* ---- month series for the spend charts. HARDENED (2026-10-05e hotfix): the first cut built its axis from the earliest
@@ -6607,20 +6612,27 @@ const SP_MK = /^(19|20)\d\d-(0[1-9]|1[0-2])$/;
 const spIdx = k => +k.slice(0, 4) * 12 + (+k.slice(5, 7) - 1), spKey = i => String(Math.floor(i / 12)) + '-' + String(i % 12 + 1).padStart(2, '0');
 function spendSeries(rows, planKeys, maxM) {
   const T = ym(CFG.TODAY), ti = spIdx(T), good = k => SP_MK.test(k || '') && k >= '2000-01' && k <= '2100-12';
-  const ks0 = rows.map(r => r.k).filter(good).concat((planKeys || []).filter(good));
+  /* 2026-10-11 fix: the axis is built from spend booked up to THIS month (plus the baseline plan, where there is one).
+     Before, a single row dated years ahead — a mistyped PO date — pulled the 24-month window forward until today fell off
+     its left edge and ALL real spend was filed under "booked before …". A future-dated row is now counted and named, not drawn. */
+  const ks0 = rows.map(r => r.k).filter(k => good(k) && k <= T).concat((planKeys || []).filter(good));
   let lo = ti, hi = ti; ks0.forEach(k => { const i = spIdx(k); if (i < lo) lo = i; if (i > hi) hi = i; });
   hi = Math.min(hi, ti + 24); lo = Math.max(lo, hi - (maxM - 1));
   const n = hi - lo + 1, ks = Array.from({ length: n }, (_, i) => spKey(lo + i));
   const by = { ERP: new Array(n).fill(0), Manpower: new Array(n).fill(0), MISC: new Array(n).fill(0) };
-  let prior = 0, after = 0, undated = 0;
+  let prior = 0, after = 0, undated = 0; const wP = {}, wA = {}, wU = {};
+  const tag = (m, r) => { if (!r.w) return; const o = m[r.w.code] || (m[r.w.code] = { id: r.w.id, code: r.w.code, kind: r.w.kind, amt: 0, max: '' }); o.amt += r.amt; if (good(r.k) && r.k > o.max) o.max = r.k; };
   rows.forEach(r => {
-    if (!good(r.k)) { undated += r.amt; return; }
-    const i = spIdx(r.k) - lo; if (i < 0) prior += r.amt; else if (i >= n) after += r.amt; else (by[r.src] || by.MISC)[i] += r.amt;
+    if (!good(r.k)) { undated += r.amt; tag(wU, r); return; }
+    const i = spIdx(r.k) - lo; if (i < 0) { prior += r.amt; tag(wP, r); } else if (i >= n) { after += r.amt; tag(wA, r); } else (by[r.src] || by.MISC)[i] += r.amt;
   });
+  const lst = m => Object.values(m).sort((a, b) => b.amt - a.amt);
   const tot = ks.map((_, i) => by.ERP[i] + by.Manpower[i] + by.MISC[i]);
-  return { ks, by, tot, prior, after, undated, ti: ks.indexOf(T), T };
+  return { ks, by, tot, prior, after, undated, ti: ks.indexOf(T), T, wPrior: lst(wP), wAfter: lst(wA), wUndated: lst(wU) };
 }
-const spNote = s => (s.prior || s.after || s.undated) ? `<div class="small muted" style="margin-top:6px">Also counted in the totals but not drawn: ${s.prior ? `<b>${RMc(s.prior)}</b> booked before ${ymLabel(s.ks[0])}` : ''}${s.prior && (s.after || s.undated) ? ' · ' : ''}${s.after ? `<b>${RMc(s.after)}</b> dated after ${ymLabel(s.ks[s.ks.length - 1])}` : ''}${s.after && s.undated ? ' · ' : ''}${s.undated ? `<b>${RMc(s.undated)}</b> with no usable booking date` : ''}.</div>` : '';
+/* "— P26-024 RM 952k, C26-003 RM 2k" : who is behind a bucket, linked to that record's cost page, so the stray row / the file to re-import can be found */
+const spWho = (l, max) => l && l.length > 1 ? ` (${l.slice(0, 4).map(o => `<a href="#/${o.kind === 'Contract' ? 'ctcost' : 'cost'}/${o.id}">${esc(o.code)}</a> ${RMc(o.amt)}`).join(', ')}${l.length > 4 ? ` +${l.length - 4} more` : ''})` : l && l.length ? ` (<a href="#/${l[0].kind === 'Contract' ? 'ctcost' : 'cost'}/${l[0].id}">${esc(l[0].code)}</a>)` : '';
+const spNote = s => (s.prior || s.after || s.undated) ? `<div class="small muted" style="margin-top:6px">Also counted in the totals but not drawn: ${s.prior ? `<b>${RMc(s.prior)}</b> booked before ${ymLabel(s.ks[0])}${spWho(s.wPrior)}` : ''}${s.prior && (s.after || s.undated) ? ' · ' : ''}${s.after ? `<b>${RMc(s.after)}</b> dated after ${ymLabel(s.ks[s.ks.length - 1])} — check the PO date${s.wAfter.length ? ' (latest ' + ymLabel(s.wAfter.reduce((m, o) => o.max > m ? o.max : m, '')) + ')' : ''}${spWho(s.wAfter)}` : ''}${s.after && s.undated ? ' · ' : ''}${s.undated ? `<b>${RMc(s.undated)}</b> with no usable booking date — re-import with the PO date column${spWho(s.wUndated)}` : ''}.</div>` : '';
 function pfSpendCard() {
   const t = pfTotals(), rows = [].concat(...t.P.map(spendRows), ...t.C.map(spendRows));
   if (!rows.length) return card('Total spending by month', '<div class="empty">No approved cost booked yet.</div>', { fin: 1 });
@@ -10743,6 +10755,7 @@ function delInstall() {
 .stuTog{border:0;background:none;cursor:pointer;color:var(--ink-2);font-size:13px;padding:2px 6px;border-radius:6px}
 .stuTog:hover{background:var(--surface-2);color:var(--ink)}
 .stuTw{container-type:inline-size}
+.stBar{display:inline-flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
 .stuPanel{background:var(--surface-2);padding:10px 12px 12px;border-radius:8px;position:sticky;left:0;box-sizing:border-box;width:calc(100cqw - 4px);max-width:100%}
 .stuHead{display:flex;gap:10px 16px;align-items:center;flex-wrap:wrap;margin:0 0 8px}
 .stuHead label{display:inline-flex;gap:6px;align-items:center;font-size:12.5px;white-space:nowrap}
@@ -10998,9 +11011,7 @@ ROUTES.store = () => {
 
   return `<div class="ph"><div><div class="crumb">Internal</div><h1>Company Store</h1>
       <div class="sub">Stock held by LENOG and shared by every project. METC readiness checks against this list, and what a project allocates is reserved here. Open an item (▸) to list its serial numbers and calibration certificates.</div></div>
-      <div class="sp"></div>
-      <button class="btn sm" onclick="exStore()" title="Every item, one row per serial no., with calibration cert, dates and state">⇩ Export</button>
-      ${ed ? `<button class="btn sm" onclick="siOpen()">⇧ Import</button><button class="btn pri" onclick="invOp('add')">+ Add item</button>` : ''}</div>
+      </div>
     ${ed ? '' : `<div class="info-box">${esc(r)} views the store. Project Engineer, Project Supervisor (and site supervisory roles), PSC or Mechanical Tech/Fitter maintain it.</div>`}
     ${stuCards()}
     <div class="mt">${card('Store items', `<div class="tw stuTw"><table class="t stT"><thead><tr><th style="width:34px"></th>
@@ -11009,7 +11020,9 @@ ROUTES.store = () => {
       <th class="n">Available</th>
       <th style="min-width:140px">Units / calibration</th><th style="min-width:90px">Location</th>${ed ? '<th></th>' : ''}</tr></thead>
       <tbody>${rows}</tbody></table></div>`,
-    { note: `${DB.inv.length} item(s) · available = on hand − allocated to projects` })}</div>
+    { note: `${DB.inv.length} item(s) · available = on hand − allocated to projects`,
+      /* 2026-10-11b: Export / Import / Add item live on the table they act on, not in the page header */
+      right: `<span class="stBar"><button class="btn sm" onclick="exStore()" title="Every item, one row per serial no., with calibration cert, dates and state">⇩ Export</button>${ed ? `<button class="btn sm" onclick="siOpen()">⇧ Import</button><button class="btn pri sm" onclick="invOp('add')">+ Add item</button>` : ''}</span>` })}</div>
     <div class="small muted" style="margin-top:10px">Hub build <b>${CFG.BUILD}</b></div>`;
 };
 /* a full refresh from the Excel import must never leave a serialised item with a typed quantity */
