@@ -436,7 +436,7 @@ const CFG = {
      overdue alerts, update cadence, the S-curve as-of point, document ageing,
      the LAP week and every watch list — so it must be the real date, in Labuan
      time, not the machine's UTC date and not a frozen prototype constant. */
-  BUILD: '2026-10-12c',      /* shown in Setup and on the as-of badge — check this after a republish */
+  BUILD: '2026-10-12e',      /* shown in Setup and on the as-of badge — check this after a republish */
   TODAY: (() => {
     try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur' }).format(new Date()); }
     catch (e) { return new Date(Date.now() + 288e5).toISOString().slice(0, 10); }   /* UTC+8, no DST in Malaysia */
@@ -3484,7 +3484,8 @@ function cuParse(src, rows, pid) {
       o.key = cuKey(o); out.push(o);
     }
   }
-  const dup = {}; out.forEach(o => { if (dup[o.key]) warn.push(`Row ${o.row} duplicates row ${dup[o.key]} (same ${src === 'ERP' ? 'PO + PR + supplier' : 'month + name + position'}) — last one wins`); dup[o.key] = o.row; });
+  /* Manpower: two payment lines for the same person / month / position are NORMAL (a top-up, a second run, an adjustment-only line) — every one is kept; cuPreview numbers them (#2, #3 …). Only ERP keeps the 'last one wins' warning. */
+  const dup = {}; out.forEach(o => { if (src !== 'ERP') return; if (dup[o.key]) warn.push(`Row ${o.row} duplicates row ${dup[o.key]} (same PO + PR + supplier) — last one wins`); dup[o.key] = o.row; });
   if (src === 'ERP') {
     const lst = a => a.slice(0, 5).join(' · ') + (a.length > 5 ? ` +${a.length - 5} more` : '');
     if (!('poDate' in map)) warn.push('No "Purchase Order Date" column in this file — spend is booked on the Delivery Date. Add the PO date column so spend lands in the month the PO was raised.');
@@ -3537,7 +3538,14 @@ function cuShow(k, v) { if (v == null || v === '') return '—'; if (k === 'amt'
 function cuPreview() {
   const r = CU.res, body = $('#cuBody');
   if (r.err) { body.insertAdjacentHTML('afterbegin', `<div class="errsum">${esc(r.err)}</div>`); return; }
-  const ex = costOf(CU.pid, CU.src), byK = Object.fromEntries(ex.map(c => [cuKey(c), c])), last = {}; r.rows.forEach(o => last[o.key] = o);
+  /* MANPOWER LINES ARE KEYED month + name + position + OCCURRENCE (2026-10-12d). The sheet legitimately carries several payment lines for one person in one month
+     (a second run, a top-up, an adjustment-only line); keying on month + name + position alone made the later line silently replace the earlier one — 47 rows
+     in the file, 36 in the Hub, RM 33.8k of payroll missing. The first occurrence keeps the plain key (so every row already in the Hub still matches); the 2nd, 3rd …
+     become 'key#2', 'key#3' — the same rule the contract importer already uses (ccKeyed). */
+  const ordK = (list, kf) => { const n = {}; return list.map(x => { const b = kf(x); n[b] = (n[b] || 0) + 1; return CU.src === 'Manpower' && n[b] > 1 ? b + '#' + n[b] : b; }); };
+  const ex = costOf(CU.pid, CU.src), exK = new Map(); ordK(ex, cuKey).forEach((k, i) => exK.set(ex[i], k));
+  ordK(r.rows, cuKey).forEach((k, i) => { r.rows[i].key = k; });
+  const byK = Object.fromEntries(ex.map(c => [exK.get(c), c])), last = {}; r.rows.forEach(o => last[o.key] = o);
   const rows = Object.values(last), add = rows.filter(o => !byK[o.key]), same = [], chg = [];
   /* THE EXCEL IS THE TRUTH (CPO decision 2026-10-05): a matched row is compared on EVERY field the file
      carries — including Category and Milestone — so a value edited by hand in the Hub since the last
@@ -3559,12 +3567,13 @@ function cuPreview() {
      Apply, not kept. Safe under LENOG's actual export habit (each re-export only ever adds
      rows, never drops old ones), but flagged loudly here in case a wrong or partial file is
      ever selected by mistake. */
-  const miss = ex.filter(c => !c.hand && !last[cuKey(c)]); CU.plan = { add, chg, same, miss };
+  const miss = ex.filter(c => !c.hand && !last[exK.get(c)]); CU.plan = { add, chg, same, miss };
   const tot = sum(rows, o => o.amt);
   const wipesAll = miss.length && miss.length === ex.filter(c => !c.hand).length;
   body.innerHTML = `<div class="small muted" style="margin-bottom:8px">${esc(CU.file)} · ${r.rows.length} rows read</div>
     <div class="kpis">${kpi('New', add.length, RMc(sum(add, o => o.amt)))}${kpi('Changed', chg.length, chg.length ? [...new Set(chg.flatMap(x => x.f))].map(cuFl).join(', ') : '', chg.length ? 'warn' : '')}${kpi('Unchanged', same.length, '')}${kpi('Rejected', r.rej.length, r.rej.length ? 'fix and re-upload' : '', r.rej.length ? 'bad' : '')}${kpi('Removed', miss.length, miss.length ? 'not in this file' : '', miss.length ? 'bad' : '')}${kpi('File total', RMc(tot), CU.src === 'ERP' ? RMc(sum(rows.filter(o => o.status === 'Approved'), o => o.amt)) + ' approved' : '')}</div>
     ${chg.filter(x => x.c.edited).length || miss.filter(c => c.edited).length ? `<div class="warnline">${chg.filter(x => x.c.edited).length ? chg.filter(x => x.c.edited).length + ' changed row(s) were edited by hand in the Hub — Apply overwrites those edits with the Excel values. ' : ''}${miss.filter(c => c.edited).length ? miss.filter(c => c.edited).length + ' row(s) to be removed were edited by hand (name / position / month is the upload key, so the edited row no longer matches the Excel line — the Excel line comes in as new).' : ''}</div>` : ''}
+    ${CU.src === 'Manpower' ? (() => { const mult = r.rows.filter(o => /#\d+$/.test(o.key)).length, fileTot = sum(r.rows, o => o.amt), st = r.sheetTotal; return `<div class="info-box" style="margin:8px 0">${r.rows.length} row(s) in the file · <b>${RM(fileTot)}</b> total${st != null ? (Math.abs(st - fileTot) <= 1 ? ` · matches the sheet's own total line (${RM(st)})` : ` · <b style="color:var(--bad-ink)">the sheet's own total line says ${RM(st)} — difference ${RM(st - fileTot)}, check the rows</b>`) : ''}${mult ? `<br>${mult} row(s) are a 2nd / later payment line for the same person, month and position — all are kept and counted.` : ''}</div>`; })() : ''}
     ${wipesAll ? `<div class="warnline bad">This file matches none of the ${ex.length} previously imported row(s) — applying it would remove all of them. Check this is the right file and project before continuing.</div>` : ''}
     ${r.warn.map(w => `<div class="warnline">${esc(w)}</div>`).join('')}
     ${r.rej.length ? `<details open style="margin-top:10px"><summary class="small"><b>${r.rej.length} row(s) rejected</b> — not imported</summary><ul class="small">${r.rej.slice(0, 30).map(x => `<li>Row ${x.row}: ${esc(x.why)}</li>`).join('')}</ul></details>` : ''}
@@ -3630,7 +3639,7 @@ function cuFilt(k, v) { S.cuF[k] = v; planRender(); }
      · Sub total / Ded.-add.: if the grand total was Sub + Ded. before the edit, it follows; if HR's grand total was
        never Sub + Ded., it is left alone and the row is flagged (same >RM 1 test the importer warns on).
      · Hour bands set the Hours total; a typed Hours figure is not offered — bands are the source.
-     · Month / Name / Position are the upload key (cuKey): an edited key is checked for a duplicate, and the next HR
+     · Month / Name / Position (+ occurrence) are the upload key (cuKey): a second line for the same person / month / position is allowed (a note says so), and the next HR
        upload will treat the old key as "not in file" — Excel is the truth, the preview says so before Apply.
    Cells are updated in place so Tab keeps working; the KPI strip above refreshes on "Done editing". */
 S.mpEdit = false; S.mpIds = [];
@@ -3648,13 +3657,56 @@ function mpRowEdit(x, tag) {
   const bands = Object.keys(MP_BAND).map(k => `<input class="ti num" type="number" step="0.01" min="0" id="${t}${k}_${id}" value="${x[k] ?? ''}" placeholder="${MP_BAND[k]}" title="Hours at ${MP_BAND[k]}" aria-label="Hours at ${MP_BAND[k]}" onchange="mpSet('${id}','${k}',this)">`).join('');
   return `<tr id="mpr_${id}" class="${mpMismatch(x) ? 'mpWarn' : ''}">${inTd(t + 'month_' + id, x.month, 'month', `mpSet('${id}','month',this)`, 'mpM')}${inTd(t + 'name_' + id, x.name, 'text', `mpSet('${id}','name',this)`, 'mpN')}${inTd(t + 'pos_' + id, x.pos, 'text', `mpSet('${id}','pos',this)`, 'mpN')}${inTd(t + 'rate_' + id, x.rate, 'number', `mpSet('${id}','rate',this)`, 'num', 'step="0.01" min="0"')}<td class="ed mpH"><div class="mpHt" id="${t}days_${id}" title="Total of the three bands">${x.days ?? '—'}</div><div class="mpBands">${bands}</div></td>${inTd(t + 'sub_' + id, x.sub, 'number', `mpSet('${id}','sub',this)`, 'num', 'step="0.01"')}${inTd(t + 'adj_' + id, x.adj || '', 'number', `mpSet('${id}','adj',this)`, 'num', 'step="0.01"')}<td class="ed"><input class="ti num mpAmt" type="number" step="0.01" min="0" id="${t}amt_${id}" value="${x.amt ?? ''}" onchange="mpSet('${id}','amt',this)" aria-label="Grand total"><div class="mpFlag" id="${t}flag_${id}">${mpMismatch(x) ? '⚠ ≠ Sub + Ded.' : ''}</div></td>${tag(x)}${inTd(t + 'rm_' + id, x.rm || '', 'text', `mpSet('${id}','rm',this)`, 'mpN')}</tr>`;
 }
-function mpTable(xs, tag, pc) {
+function mpTable(xs, tag, pc, p) {
   const ed = pc && S.mpEdit; S.mpIds = xs.map(x => x.id);
   const head = `<thead><tr><th>Month</th><th>Name</th><th>Position</th><th class="n">Rate</th><th class="n" data-tip="Total of the 1.0, 1.5 and 2.0 hour bands">Hours</th><th class="n">Sub total</th><th class="n">Ded./add.</th><th class="n">Grand total</th><th>Milestone</th><th>Remark</th></tr></thead>`;
   const bar = !pc ? '' : ed
     ? `<div class="note-box mpBar"><span style="flex:1 1 420px"><b>Editing rows.</b> Each cell saves when you leave it; changes are logged on the row. Hours = the three bands added together. The next HR upload overwrites any value that differs from the Excel — <b>the Excel is the truth</b>. Totals in the strip above refresh on <b>Done editing</b>.</span><button class="btn pri sm" onclick="mpEditSet(false)">Done editing</button></div>`
-    : `<div class="mpBar0"><button class="btn sm" onclick="mpEditSet(true)" title="Change a value directly on its line">✎ Edit rows</button><span class="small muted">edit Name, Position, Month, Rate, hours, totals or Remark straight in the table</span></div>`;
-  return `${bar}<div class="tw${ed ? ' mpEd' : ''}"><table class="t cuT">${head}<tbody>${xs.map(x => ed ? mpRowEdit(x, tag) : mpRowRead(x, tag)).join('') || '<tr><td colspan="10" class="empty">No rows</td></tr>'}</tbody><tfoot><tr id="mpFoot">${mpFootCells(xs)}</tr></tfoot></table></div>`;
+    : `<div class="mpBar0"><button class="btn sm" onclick="mpEditSet(true)" title="Change a value directly on its line">✎ Edit rows</button><span class="small muted">edit Name, Position, Month, Rate, hours, totals or Remark straight in the table</span>${p && costOf(p.id, 'Manpower').length ? `<span class="sp" style="flex:1"></span><button class="btn sm warnb" onclick="mpClearAsk(${p.id})" title="Delete every manpower row of this project so the updated Excel can be uploaded fresh">🗑 Clear table…</button>` : ''}</div>`;
+  return `${p && pc && !ed ? mpClearBox(p.id) : ''}${bar}<div class="tw${ed ? ' mpEd' : ''}"><table class="t cuT">${head}<tbody>${xs.map(x => ed ? mpRowEdit(x, tag) : mpRowRead(x, tag)).join('') || '<tr><td colspan="10" class="empty">No rows</td></tr>'}</tbody><tfoot><tr id="mpFoot">${mpFootCells(xs)}</tr></tfoot></table></div>`;
+}
+/* ---------- Clear the Manpower table (CPO decision 2026-10-12: "all the data comes from the updated Excel — clear, then re-import") ----------
+   Project Control / Project Engineer only. Deletes EVERY manpower line of THIS project (not just the filtered ones), after a two-step confirm that
+   states what will be lost: rows, RM, hand-keyed lines (not in any Excel), hand-edited lines, milestone tags. A backup CSV is one click away,
+   the clear is written to the project history and the Upload log, and "Undo clear" restores the exact rows until the page is reloaded
+   (or until a new upload makes the table non-empty). Nothing else is touched — ERP, MISC, milestones and the baseline are unchanged. */
+S.mpClr = null; S.mpUndo = null;
+function mpClearStats(pid) {
+  const r = costOf(pid, 'Manpower');
+  return { n: r.length, amt: sum(r, x => x.amt), hand: r.filter(x => x.hand).length, edited: r.filter(x => x.edited).length, tagged: r.filter(x => x.msId).length, months: new Set(r.map(x => x.month)).size };
+}
+function mpClearBox(pid) {
+  const u = S.mpUndo;
+  if (u && u.pid === pid && !costOf(pid, 'Manpower').length)
+    return `<div class="info-box mpBar"><span style="flex:1 1 420px"><b>Table cleared</b> — ${u.rows.length} row(s), ${RM(sum(u.rows, x => x.amt))} removed. Now upload the updated HR manpower list. Undo is available until you reload the page or upload.</span><button class="btn sm" onclick="mpClearUndo(${pid})">↶ Undo clear</button></div>`;
+  if (S.mpClr !== pid) return '';
+  const k = mpClearStats(pid);
+  return `<div class="warnline bad mpBar" style="display:flex"><span style="flex:1 1 460px"><b>Delete ALL ${k.n} manpower row(s) of this project?</b> ${RM(k.amt)} across ${k.months} month(s) — the whole table, not only the rows shown by the filters. Spent drops by that amount until you upload again.
+      ${k.hand ? `<br><b>${k.hand}</b> hand-keyed row(s) are not in any Excel and will be lost.` : ''}${k.edited ? `<br><b>${k.edited}</b> row(s) were edited by hand in the table.` : ''}${k.tagged ? `<br><b>${k.tagged}</b> row(s) are tagged to a milestone — the tags are lost (a payroll upload does not carry them).` : ''}
+      <br>ERP, MISC, milestones and the baseline are not touched. Recorded in the history and the Upload log.</span>
+    <span style="display:flex;gap:6px;flex-wrap:wrap;align-self:flex-start"><button class="btn sm" onclick="exPcost(${pid},'Manpower')">⇩ Backup CSV first</button><button class="btn sm warnb" onclick="mpClearDo(${pid})">Yes — delete all ${k.n} rows</button><button class="btn sm" onclick="mpClearCancel()">Cancel</button></span></div>`;
+}
+function mpClearAsk(pid) { if (!canEdit(CU_ENTRY)) return toast('Blocked: Project Control or the Project Engineer clears the manpower table'); S.mpClr = pid; S.mpUndo = null; planRender(); }
+function mpClearCancel() { S.mpClr = null; planRender(); }
+function mpClearDo(pid) {
+  if (!canEdit(CU_ENTRY)) return toast('Blocked: Project Control or the Project Engineer clears the manpower table');
+  if (S.mpClr !== pid) return;
+  const k = mpClearStats(pid); if (!k.n) { S.mpClr = null; return planRender(); }
+  const T = CFG.TODAY, who = actor(), rows = costOf(pid, 'Manpower'), gone = new Set(rows);
+  S.mpUndo = { pid, rows: rows.slice() };
+  for (let i = DB.cost.length - 1; i >= 0; i--) if (gone.has(DB.cost[i])) DB.cost.splice(i, 1);
+  const bat = 'UP-' + String(DB.upl.length + 1).padStart(4, '0');
+  DB.upl.push({ id: bat, pid, src: 'Manpower', file: '(table cleared — ' + k.n + ' rows, ' + RM(k.amt) + ' removed)', by: who, on: T, n: { add: 0, chg: 0, same: 0, rej: 0, miss: k.n }, amt: 0 });
+  hist(pid, `Manpower table cleared — ${k.n} row(s) / ${RM(k.amt)} removed (${k.hand} hand-keyed, ${k.edited} hand-edited, ${k.tagged} milestone-tagged); to be re-imported from the updated Excel · ${bat}`);
+  S.mpClr = null; S.mpEdit = false; persist(); planRender(); toast(`Manpower table cleared — ${k.n} rows removed. Upload the updated HR list.`);
+}
+function mpClearUndo(pid) {
+  if (!canEdit(CU_ENTRY)) return toast('Blocked: Project Control or the Project Engineer clears the manpower table');
+  const u = S.mpUndo; if (!u || u.pid !== pid) return;
+  if (costOf(pid, 'Manpower').length) { S.mpUndo = null; toast('Undo is no longer possible — the table has new rows'); return planRender(); }
+  u.rows.forEach(c => DB.cost.push(c)); S.mpUndo = null;
+  hist(pid, `Manpower table clear undone — ${u.rows.length} row(s) / ${RM(sum(u.rows, x => x.amt))} restored`);
+  persist(); planRender(); toast(`${u.rows.length} row(s) restored`);
 }
 function mpEditSet(on) { if (!canEdit(CU_ENTRY)) return toast('Blocked: Project Control or the Project Engineer edits cost'); S.mpEdit = !!on; clearTimeout(S.mpT); planRender(); }
 function mpRefresh(c) {
@@ -3678,15 +3730,13 @@ function mpSet(id, f, el) {
   if (f === 'name' || f === 'pos') {
     const v = raw.trim().replace(/\s+/g, ' '); if (!v) { toast('Blocked: ' + (f === 'name' ? 'name' : 'position') + ' cannot be empty'); return back(); }
     if (v === old) return;
-    const k2 = cuKey(Object.assign({}, c, { [f]: v })), dup = DB.cost.find(x => x !== c && x.pid === c.pid && x.src === 'Manpower' && cuKey(x) === k2);
-    if (dup) { toast(`Blocked: ${f === 'name' ? v : c.name} already has a ${ymLabel(c.month)} row as ${f === 'pos' ? v : c.pos}`); return back(); }
+    const k2 = cuKey(Object.assign({}, c, { [f]: v })), dup = DB.cost.some(x => x !== c && x.pid === c.pid && x.src === 'Manpower' && cuKey(x) === k2); if (dup) toast(`Note: ${f === 'name' ? v : c.name} now has another ${ymLabel(c.month)} line as ${f === 'pos' ? v : c.pos} — both are kept`);
     c[f] = v; if (c.desc && c.desc === `${f === 'name' ? old : c.name} · ${f === 'pos' ? old : c.pos}`) c.desc = `${c.name} · ${c.pos}`;
     log(`${f === 'name' ? 'name' : 'position'}: ${old} → ${v}`); stamp(); hist(c.pid, `Manpower row edited: ${f === 'name' ? 'name' : 'position'} ${old} → ${v} (${who.replace(old, v)}) · ${RM(c.amt)}`);
   } else if (f === 'month') {
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(raw)) { toast('Blocked: pick a valid month'); return back(); }
     if (raw === old) return;
-    const dup = DB.cost.find(x => x !== c && x.pid === c.pid && x.src === 'Manpower' && cuKey(x) === cuKey(Object.assign({}, c, { month: raw })));
-    if (dup) { toast(`Blocked: ${c.name} already has a ${ymLabel(raw)} row as ${c.pos}`); return back(); }
+    if (DB.cost.some(x => x !== c && x.pid === c.pid && x.src === 'Manpower' && cuKey(x) === cuKey(Object.assign({}, c, { month: raw })))) toast(`Note: ${c.name} now has another ${ymLabel(raw)} line as ${c.pos} — both are kept`);
     const last = new Date(+raw.slice(0, 4), +raw.slice(5, 7), 0).getDate(), fit = s => { const m = /^\d{4}-\d{2}-(\d{2})$/.exec(s || ''); return raw + '-' + String(Math.min(m ? +m[1] : 1, last)).padStart(2, '0'); };
     c.month = raw; c.date = fit(c.date); if (c.pdate) c.pdate = fit(c.pdate); if (/^HR payroll /.test(c.ref || '')) c.ref = 'HR payroll ' + ymLabel(raw);
     log(`month: ${ymLabel(old)} → ${ymLabel(raw)}`); stamp(); hist(c.pid, `Manpower row edited: month ${ymLabel(old)} → ${ymLabel(raw)} (${c.name} · ${c.pos}) · ${RM(c.amt)} now books to ${ymLabel(raw)}`);
@@ -3714,7 +3764,7 @@ function mpSet(id, f, el) {
 }
 ROUTES.cost = (id, tab) => {
   const c = execCtx('cost', id); if (!c.p) return `<div class="ph"><div><div class="crumb">Execute · Project Control Section</div><h1>Cost Control</h1><div class="sub">Project Control uploads the ERP cost extract and the HR manpower list; MISC is keyed in and approved by the PM. Utilisation is measured against the approved budget, not the award value.</div></div></div>` + c.list;
-  const p = c.p, m = computeMetrics(p), T = CFG.TODAY; if (tab && tab !== S.cuTab) { S.cuTab = tab; S.cuF.cat = ''; S.cuF.st = ''; S.mpEdit = false; } const tb = S.cuTab, pc = canEdit(CU_ENTRY);
+  const p = c.p, m = computeMetrics(p), T = CFG.TODAY; if (tab && tab !== S.cuTab) { S.cuTab = tab; S.cuF.cat = ''; S.cuF.st = ''; S.mpEdit = false; S.mpClr = null; S.mpUndo = null; } const tb = S.cuTab, pc = canEdit(CU_ENTRY);
   const ms = blMs(p.id), msOpt = [['', '— untagged —'], ...ms.map(x => [x.id, x.wbs + ' ' + x.name])];
   const tabs = `<div class="tabs">${[['ov', 'Overview'], ['erp', `ERP cost (${costOf(p.id, 'ERP').length})`], ['mp', `Manpower (${costOf(p.id, 'Manpower').length})`], ['misc', `MISC (${costOf(p.id, 'MISC').length})`], ['load', 'Loading — plan vs actual'], ['log', 'Upload log']].map(([k, l]) => `<button class="${tb === k ? 'on' : ''}" onclick="go('#/cost/${p.id}/${k}')">${l}</button>`).join('')}</div>`;
   const util = m.approved ? m.spent / m.approved * 100 : null, bal = m.approved ? m.approved - m.spent : null;
@@ -3753,7 +3803,7 @@ ROUTES.cost = (id, tab) => {
        nothing the file brought in is ever missing from this list. */
     const catTd = x => pc ? selTd('ct_' + x.id, ERP_CAT, x.cat, `cuCat('${x.id}',this.value)`) : `<td>${esc(x.cat)}</td>`;
     const tbl = src === 'ERP' ? `<div class="tw"><table class="t cuT"><thead><tr><th>Supplier / vendor</th><th>PR no.</th><th>PO no.</th><th title="Spend is booked in the month of the PO date">PO date</th><th>Delivery date</th><th>Category</th><th>Term</th><th>Milestone</th><th class="n">Amount</th><th>ERP status</th><th>Counts?</th></tr></thead><tbody>${xs.map(x => `<tr><td>${esc(x.supplier)}</td><td class="mono small">${esc(x.prNo)}</td><td class="mono small">${esc(x.poNo)}</td><td>${fmtD(x.poDate)}</td><td>${fmtD(erpDlv(x))}</td>${catTd(x)}<td class="small">${esc(x.term)}</td>${tag(x)}<td class="n">${RM(x.amt)}</td><td><span class="b ${x.status === 'Approved' ? 'good' : x.status === 'Pending' ? 'warn' : 'mute'}">${x.status}</span></td><td class="small">${COST_OK(x) ? 'spent' : x.status === 'Pending' ? 'committed' : '—'}</td></tr>`).join('') || '<tr><td colspan="11" class="empty">No rows</td></tr>'}</tbody><tfoot><tr><td colspan="8">${xs.length} rows · approved ${RM(sum(xs.filter(COST_OK), x => x.amt))} · pending ${RM(sum(xs.filter(x => x.status === 'Pending'), x => x.amt))}</td><td class="n">${RM(sum(xs, x => x.amt))}</td><td colspan="2"></td></tr></tfoot></table></div>`
-      : mpTable(xs, tag, pc);
+      : mpTable(xs, tag, pc, p);
     body = card(src === 'ERP' ? 'ERP cost lines' : 'Manpower cost (HR list)', filt + tbl, { src: src === 'ERP' ? 'ERP extract upload · key PO + PR + supplier · only "Approved" counts in spent' : 'HR manpower list upload · key month + name + position · counts in full (payroll already paid)' });
   }
   if (tb === 'misc') {
@@ -10172,13 +10222,13 @@ function payMonth(r, ownerStart) {
 function payParse(rows, ownerStart) {
   const h = payHeader(rows);
   if (h < 0) return null;                       /* not this template — caller falls back */
-  const out = [], rej = [], warn = [], guessed = new Set(), posOut = new Set();
+  const out = [], rej = [], warn = [], guessed = new Set(), posOut = new Set(); let sheetTotal = null;
   for (let i = h + 1; i < rows.length; i++) {
     const r = rows[i] || [];
     if (r.every(x => x == null || String(x).trim() === '')) continue;
     const name = String(r[PAY_TPL.name] ?? '').trim();
     const pos = String(r[PAY_TPL.pos] ?? '').trim();
-    if (!name && !pos) continue;                /* a spacer or a totals line */
+    if (!name && !pos) { const q = cuNum(r[PAY_TPL.amt]); if (q != null && !isNaN(q) && q > 0) sheetTotal = (sheetTotal || 0) + q; continue; }   /* a spacer or the sheet's own totals line — remembered so the preview can reconcile against it */
     if (!name || !pos) { rej.push({ row: i + 1, why: 'name or position missing' }); continue; }
 
     const m = payMonth(r, ownerStart);
@@ -10215,7 +10265,7 @@ function payParse(rows, ownerStart) {
   if (skipped.length) warn.push(`Not imported, left in HR: ${skipped.join(', ')}`);
   if (guessed.size) warn.push(`Month had no payment date — year taken from the record: ${[...guessed].slice(0, 4).join(' · ')}`);
   if (posOut.size) warn.push(`Positions not in Setup → Manpower roles (add them for the loading chart): ${[...posOut].join(', ')}`);
-  return { rows: out, rej, warn };
+  return { rows: out, rej, warn, sheetTotal };
 }
 
 /** The template, drawn so a user can see which columns are read. */
@@ -10256,7 +10306,7 @@ function exPayTpl() {
     const warn = t.warn.slice();
     const off = [...new Set(t.rows.map(o => o.rec.trim()).filter(x => x && p && !new RegExp(p.code.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i').test(x)))];
     if (off.length) warn.push(`Rows naming another contract / project — check they belong here: ${off.slice(0, 3).join(' · ')}`);
-    return { rows: out, rej: t.rej, warn, map: PAY_TPL, hdr: rows[payHeader(rows)], tpl: true };
+    return { rows: out, rej: t.rej, warn, map: PAY_TPL, hdr: rows[payHeader(rows)], tpl: true, sheetTotal: t.sheetTotal };
   };
 })();
 
@@ -10338,19 +10388,19 @@ function paySave() {
 
   if (isC) {
     const dup = DB.ccost.some(x => x.cid === PAYN.id && x.src === 'Manpower' && x.month === mo && x.name === name && x.pos === pos);
-    if (dup) return toast(`Blocked: ${name} already has a ${ymLabel(mo)} row on this contract`);
+    if (dup) PAYN.dup = true;      /* a second line for the same person / month / position is allowed — the toast below says so */
     DB.ccost.push(Object.assign({ id: recId('ccost'), cid: PAYN.id, status: 'Paid',
       po: v.po || '', desc: `${name} · ${pos}` }, base));
   } else {
     const dup = DB.cost.some(x => x.pid === PAYN.id && x.src === 'Manpower' && x.month === mo && x.name === name && x.pos === pos);
-    if (dup) return toast(`Blocked: ${name} already has a ${ymLabel(mo)} row on this project`);
+    if (dup) PAYN.dup = true;      /* a second line for the same person / month / position is allowed — the toast below says so */
     const nid = Math.max(0, ...DB.cost.map(c => +String(c.id).slice(3) || 0)) + 1;
     DB.cost.push(Object.assign({ id: 'CL-' + String(nid).padStart(4, '0'), pid: PAYN.id,
       status: 'Approved', msId: null, ref: 'HR payroll ' + ymLabel(mo) }, base));
   }
   hist(PAYN.id, `Manpower row keyed in: ${name} · ${pos} · ${ymLabel(mo)} · ${RM(amt)}`);
-  PAYN = null; persist(); closeModal(); route();
-  toast(`${name} added — ${RM(amt)} booked to ${ymLabel(mo)}`);
+  const wasDup = PAYN.dup; PAYN = null; persist(); closeModal(); route();
+  toast(`${name} added — ${RM(amt)} booked to ${ymLabel(mo)}${wasDup ? ' (a further payment line — the earlier one is kept)' : ''}`);
 }
 
 /* the button, beside the bulk upload on both manpower tabs */
