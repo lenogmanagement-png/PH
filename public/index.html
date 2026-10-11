@@ -436,7 +436,7 @@ const CFG = {
      overdue alerts, update cadence, the S-curve as-of point, document ageing,
      the LAP week and every watch list — so it must be the real date, in Labuan
      time, not the machine's UTC date and not a frozen prototype constant. */
-  BUILD: '2026-10-12a',      /* shown in Setup and on the as-of badge — check this after a republish */
+  BUILD: '2026-10-12b',      /* shown in Setup and on the as-of badge — check this after a republish */
   TODAY: (() => {
     try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur' }).format(new Date()); }
     catch (e) { return new Date(Date.now() + 288e5).toISOString().slice(0, 10); }   /* UTC+8, no DST in Malaysia */
@@ -5470,12 +5470,9 @@ function ctCtx(key, id) {
   return { p };
 }
 function ctBar(p, cur) {
-  /* 2026-10-11c: the Schedule of Rates, Invoicing & run-rate, Contract cockpit and HSE cards are REMOVED — each already has its own tab
-     (Plan -> Contract Basis / Invoicing & Run-rate, Execute -> HSE) or sidebar entry (Project Cockpit). Order tracking stays: it was not named. */
-  const it = (k, s1, s2, on) => `<a href="#/${k}/${p.id}" class="${cur === k ? 'on' : ''}"><span class="s1">${s1}</span><span class="s2">${s2}</span></a>`;
-  const O = (DB.ord || []).filter(o => o.cid === p.id && !o.arc), op = O.filter(oOpen).length;
-  return `<div class="ctbar">
-    ${it('orders', 'Tier 2 · Call-offs', `Order tracking <span class="b ${O.length ? (op ? 'warn' : 'good') : 'mute'}">${O.length ? (op ? op + ' open' : 'all closed') : 'no CFS'}</span>`)}</div>`;
+  /* 2026-10-12a: EMPTY. The Order tracking card was the last one left (11c removed Schedule of Rates, Invoicing & run-rate, Contract cockpit
+     and HSE) — the Execute -> Project Control tab 'Order Tracking (PO)' covers it. Kept as a function so ctHead() and its callers are unchanged. */
+  return '';
 }
 const ctHead = (p, title, sub, cur) => `<div class="ph"><div><div class="crumb"><a href="#/budget">Project &amp; Contract Baseline</a> · Contract ${esc(p.code)}</div><h1>${title}</h1><div class="sub">${sub}</div></div></div>${headerStrip(p)}${ctBar(p, cur)}`;
 
@@ -6349,14 +6346,9 @@ function ccApply() {
 }
 /* ---------------- tabs ---------------- */
 S.otTab = 'register'; S.ccTab = 'ov';
-const OT_ROUTE = { register: 'orders', progress: 'ctprog', cost: 'ctcost' };
-const otTab = (cid, t) => { S.otTab = t; go('#/' + OT_ROUTE[t] + '/' + cid); };
 const ccTab = t => { S.ccTab = t; planRender(); };
-function otTabs(p, cur) {
-  const O = ordOf(p.id), open = O.filter(oOpen).length, C = ccOf(p.id);
-  const b = (k, t, n, cls) => `<button class="${cur === k ? 'on' : ''}" onclick="otTab(${p.id},'${k}')">${t}${n != null ? `<span class="n ${cls || ''}">${n}</span>` : ''}</button>`;
-  return `<div class="otTabs">${b('register', 'PO Register', O.length)}${b('progress', 'Progress', open || null)}${b('cost', 'Cost Tracking', C.length ? RMc(sum(C.filter(CC_OK), c => c.amt)) : null)}</div>`;
-}
+/* 2026-10-12a: the PO Register / Progress / Cost Tracking card strip (otTabs) is REMOVED — the Execute -> Project Control section tabs
+   (Order Tracking (PO), PO Progress, Cost Tracking) already navigate to the same three pages. */
 /* ---------------- PROGRESS tab ---------------- */
 function otProgress(p) {
   const O = ordOf(p.id).filter(o => !oCancel(o)), ed = canEdit(['Project Engineer', 'Project Control', 'Project Manager']);
@@ -6382,8 +6374,7 @@ function otProgress(p) {
       <div class="s6"><button class="btn pri" onclick="pgAdd(${p.id})">Post progress update</button> <span class="small muted">progress cannot go backwards · 100% needs a remark</span></div></div>`
     : `<div class="small muted">Progress is updated by PE, PC or PM.</div>`;
   const hist2 = O.flatMap(o => (o.prog || []).map(u => ({ o, u }))).sort((a, b2) => String(b2.u.d).localeCompare(String(a.u.d))).slice(0, 12);
-  return `${otTabs(p, 'progress')}
-    <div class="kpis">
+  return `    <div class="kpis">
       ${kpi('Open PO lines', open.length, `${priced.length} of ${O.length} priced against SOR`)}
       ${kpi('Weighted progress', val ? pct(earn / val * 100, 1) : '—', 'earned ÷ value at SOR rates')}
       ${kpi('Value in progress', RMc(sum(open, o => oSor(o) || oVal(o))), `${open.filter(o => oPct(o) > 0 && oPct(o) < 100).length} line(s) part complete`, 'fin')}
@@ -6452,8 +6443,7 @@ function otCost(p) {
     const rows = C.slice().sort((a, b2) => String(b2.date).localeCompare(String(a.date))).map(c => `<tr><td class="small">${fmtD(c.date)}</td><td><span class="tag">${c.src}</span></td><td class="small">${esc(c.desc || '')}</td><td class="small mono">${c.po ? esc(c.po) : '<span class="muted">pool</span>'}</td><td class="n fin">${RM(c.amt)}</td><td><span class="b ${CC_OK(c) ? 'good' : 'warn'}">${esc(c.status)}</span></td><td class="small muted">${esc(c.by || '')}</td></tr>`).join('');
     body = tbl(rows, [['Date'], ['Source'], ['Description'], ['Client PO'], ['Amount', , 'n'], ['Status'], ['Entered by']]);
   }
-  return `${otTabs(p, 'cost')}
-    <div class="kpis">
+  return `    <div class="kpis">
       ${kpi('Contract cost to date', RM(spent), `ERP + Manpower + MISC · ${C.length} line(s)`, 'fin')}
       ${kpi('Tagged to a PO', RMc(direct), poVal ? pct(direct / (spent || 1) * 100, 0) + ' of cost' : '', 'fin')}
       ${kpi('Contract pool', RMc(pool), 'bulk cost apportioned pro-rata', pool > spent * 0.5 ? 'warn fin' : 'fin')}
@@ -6469,7 +6459,7 @@ function otCost(p) {
     const cid = +(id || 0), p = cid ? pById(cid) : null;
     if (!p || p.kind !== 'Contract') return __o(id);
     S.otTab = 'register';
-    return __o(id).replace(/(<div class="kpis">)/, otTabs(p, 'register') + '$1');
+    return __o(id);
   }; })();
 ROUTES.ctprog = (id) => {
   const cid = +(id || 0), p = cid ? pById(cid) : null;
@@ -8667,7 +8657,7 @@ xWrap('ctbase', (h, id) => { const m = h.match(/suOpen\((\d+)\)/) || h.match(/so
   return h.replace(/(<\/div>\s*<div class="tw"><table class="t sorT">)/, xB(`exSor(${cid})`, 'Export SOR') + '$1'); });
 
 /* ---- 2. Order Tracking — the CFS register ---- */
-xWrap('orders', (h, id) => { const m = h.match(/cfsOpen\((\d+)\)/) || h.match(/otTab\((\d+),/); const cid = m ? +m[1] : +id || 0;
+xWrap('orders', (h, id) => { const m = h.match(/cfsOpen\((\d+)\)/); const cid = m ? +m[1] : +id || 0;
   if (!cid) return h;
   return h.replace(/(<\/div>\s*<div class="tw"><table class="t ordT">)/, xB(`exCfs(${cid})`, 'Export CFS') + '$1'); });
 
@@ -8675,7 +8665,7 @@ xWrap('orders', (h, id) => { const m = h.match(/cfsOpen\((\d+)\)/) || h.match(/o
 xWrap('ctcost', (h, id) => { const cid = +id || 0; if (!cid) return h;
   const t = S.ccTab || 'ov', src = t === 'erp' ? 'ERP' : t === 'mp' ? 'Manpower' : t === 'misc' ? 'MISC' : '';
   const btn = xB(`exCcost(${cid},${src ? `'${src}'` : 'null'})`, src ? 'Export ' + src : 'Export cost ledger');
-  return h.replace(/(<div class="otTabs">(?:(?!<\/div>)[\s\S])*)<\/div>/, `$1<span style="flex:1"></span>${btn}</div>`); });
+  return h.replace(/(<div class="tabs">(?:(?!<\/div>)[\s\S])*)<\/div>/, `$1<span style="flex:1"></span>${btn}</div>`); });
 
 /* ---- 4. Project Cost Control — ERP extract / HR manpower list / MISC ---- */
 xWrap('cost', (h, id) => { const m = h.match(/go\('#\/cost\/(\d+)\//); const pid = m ? +m[1] : +id || 0; if (!pid) return h;
