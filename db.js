@@ -23,7 +23,7 @@ const STORES = [
   'projects', 'hist', 'ms', 'wbs', 'claims', 'act', 'load', 'inv', 'metc', 'crew', 'mdrl',
   'risk2', 'cost', 'actions', 'prog', 'rec', 'upl', 'meet', 'issues', 'inc', 'ncr', 'vo',
   'lap', 'ulog', 'tbm', 'alloc', 'mhr', 'ucua', 'mh', 'sor', 'cb', 'ord', 'ccost', 'pos',
-  'drepo', 'tools', 'nxlog', 'cfgSet', 'cfgLog', 'seq', 'lists', 'punch', 'lessons', 'iact', 'imeet', 'ilog', 'remset',
+  'drepo', 'tools', 'nxlog', 'cfgSet', 'cfgLog', 'seq', 'lists', 'punch', 'lessons', 'iact', 'imeet', 'ilog', 'remset', 'ptodo',
 ];
 /* 'users' is deliberately not here. The user directory is derived from hub_auth
    by the server on every page load, so it is never written through /api/state —

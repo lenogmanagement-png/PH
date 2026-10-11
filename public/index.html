@@ -436,7 +436,7 @@ const CFG = {
      overdue alerts, update cadence, the S-curve as-of point, document ageing,
      the LAP week and every watch list — so it must be the real date, in Labuan
      time, not the machine's UTC date and not a frozen prototype constant. */
-  BUILD: '2026-10-11c',      /* shown in Setup and on the as-of badge — check this after a republish */
+  BUILD: '2026-10-12a',      /* shown in Setup and on the as-of badge — check this after a republish */
   TODAY: (() => {
     try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur' }).format(new Date()); }
     catch (e) { return new Date(Date.now() + 288e5).toISOString().slice(0, 10); }   /* UTC+8, no DST in Malaysia */
@@ -976,8 +976,9 @@ function actList(list) {
       <div class="go"><button class="btn sm pri" onclick="go('${actHref(a)}')">${esc(a.act)} →</button></div></div>`).join('')}</div>` : ''; }).join('');
 }
 ROUTES.actions = () => {
-  const list = myAlerts(), r = role(), bd = S.actView === 'board';
-  const ctl = `<div class="actctl"><div class="vtog" role="group" aria-label="View"><button class="${bd ? '' : 'on'}" onclick="actViewSet('actView','list')">☰ List</button><button class="${bd ? 'on' : ''}" onclick="actViewSet('actView','board')">▥ Board</button></div>${bd ? `<label class="actby">Columns <select onchange="actViewSet('actBy',this.value)"><option value="sev"${S.actBy === 'sev' ? ' selected' : ''}>Priority</option><option value="stage"${S.actBy === 'stage' ? ' selected' : ''}>Lifecycle stage</option><option value="proj"${S.actBy === 'proj' ? ' selected' : ''}>Project</option></select></label>` : ''}</div>`;
+  const list = myAlerts(), r = role(), tk = S.actView === 'tasks', bd = S.actView === 'board';
+  const ctl = `<div class="actctl"><div class="vtog" role="group" aria-label="View"><button class="${bd || tk ? '' : 'on'}" onclick="actViewSet('actView','list')">☰ List</button><button class="${bd ? 'on' : ''}" onclick="actViewSet('actView','board')">▥ Board</button>${typeof ptkPage === 'function' ? `<button class="${tk ? 'on' : ''}" onclick="actViewSet('actView','tasks')" title="Your own to-do list and quick notes — not linked to any project">✓ My Tasks${ptkOpenN() ? ' · ' + ptkOpenN() : ''}</button>` : ''}</div>${bd ? `<label class="actby">Columns <select onchange="actViewSet('actBy',this.value)"><option value="sev"${S.actBy === 'sev' ? ' selected' : ''}>Priority</option><option value="stage"${S.actBy === 'stage' ? ' selected' : ''}>Lifecycle stage</option><option value="proj"${S.actBy === 'proj' ? ' selected' : ''}>Project</option></select></label>` : ''}</div>`;
+  if (tk && typeof ptkPage === 'function') return ptkPage(ctl);
   return `<div class="ph"><div><div class="crumb">Overview</div><h1>My Actions</h1><div class="sub">What <b>${esc(r)}</b> must act on${S.pid !== 'all' ? ' for ' + pcode(+S.pid) : ' across the portfolio'}. Each item comes from a rule in the Attention engine and opens the record where the action is taken.</div></div>${ctl}</div>
     ${false ? '<div class="info-box">Client view is read-only: you see project status and documents shared with you; no approvals are routed here.</div>' : ''}
     ${list.length ? (bd ? actBoard(list) : actList(list)) : `<div class="card"><div class="empty">No actions for ${esc(r)}. Switch role above to see another person's queue.</div></div>`}`;
@@ -3320,6 +3321,20 @@ ROUTES.recovery = (id) => {
     trigCard + body + (past.length ? `<div class="mt">${card('Closed plans', `<div class="tw"><table class="t"><thead><tr><th>Plan</th><th>Cause</th><th>Trigger SPI</th><th>Approved</th><th>Closing note</th></tr></thead><tbody>${past.map(x => `<tr><td class="mono">${x.id}</td><td>${esc(x.cause)}</td><td class="n">${x2(x.trig.spi)}</td><td>${fmtD(x.appOn)}</td><td class="small">${esc(x.closeNote || '')}</td></tr>`).join('')}</tbody></table></div>`, { np: true, note: 'feeds Lessons Learned' })}</div>` : '');
 };
 </script>
+<style>
+.mpBar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 10px}
+.mpBar0{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 8px}
+.mpEd td.ed{padding:3px 4px;vertical-align:top}
+.mpEd input.ti{width:100%;min-width:64px;box-sizing:border-box}
+.mpEd input.ti.mpM{min-width:128px}.mpEd input.ti.mpN{min-width:130px}
+.mpEd input.ti.mpAmt{font-weight:700;min-width:96px}
+.mpEd .mpH{min-width:150px}.mpEd .mpHt{text-align:right;font-weight:600;font-variant-numeric:tabular-nums;padding:0 2px 2px}
+.mpEd .mpBands{display:grid;grid-template-columns:repeat(3,minmax(46px,1fr));gap:3px}
+.mpEd .mpBands input.ti{min-width:0;padding-left:4px;padding-right:2px}
+.mpEd .mpFlag{font-size:10.5px;color:var(--warn-ink);min-height:12px}
+.mpEd tr.mpWarn td{background:var(--warn-bg,transparent)}
+@media print{.mpBar,.mpBar0{display:none}}
+</style>
 <script>
 /* ================= 3. COST CONTROL — ERP extract · HR manpower list · MISC ================= */
 const costOf = (pid, src) => DB.cost.filter(c => c.pid === pid && (!src || c.src === src));
@@ -3549,6 +3564,7 @@ function cuPreview() {
   const wipesAll = miss.length && miss.length === ex.filter(c => !c.hand).length;
   body.innerHTML = `<div class="small muted" style="margin-bottom:8px">${esc(CU.file)} · ${r.rows.length} rows read</div>
     <div class="kpis">${kpi('New', add.length, RMc(sum(add, o => o.amt)))}${kpi('Changed', chg.length, chg.length ? [...new Set(chg.flatMap(x => x.f))].map(cuFl).join(', ') : '', chg.length ? 'warn' : '')}${kpi('Unchanged', same.length, '')}${kpi('Rejected', r.rej.length, r.rej.length ? 'fix and re-upload' : '', r.rej.length ? 'bad' : '')}${kpi('Removed', miss.length, miss.length ? 'not in this file' : '', miss.length ? 'bad' : '')}${kpi('File total', RMc(tot), CU.src === 'ERP' ? RMc(sum(rows.filter(o => o.status === 'Approved'), o => o.amt)) + ' approved' : '')}</div>
+    ${chg.filter(x => x.c.edited).length || miss.filter(c => c.edited).length ? `<div class="warnline">${chg.filter(x => x.c.edited).length ? chg.filter(x => x.c.edited).length + ' changed row(s) were edited by hand in the Hub — Apply overwrites those edits with the Excel values. ' : ''}${miss.filter(c => c.edited).length ? miss.filter(c => c.edited).length + ' row(s) to be removed were edited by hand (name / position / month is the upload key, so the edited row no longer matches the Excel line — the Excel line comes in as new).' : ''}</div>` : ''}
     ${wipesAll ? `<div class="warnline bad">This file matches none of the ${ex.length} previously imported row(s) — applying it would remove all of them. Check this is the right file and project before continuing.</div>` : ''}
     ${r.warn.map(w => `<div class="warnline">${esc(w)}</div>`).join('')}
     ${r.rej.length ? `<details open style="margin-top:10px"><summary class="small"><b>${r.rej.length} row(s) rejected</b> — not imported</summary><ul class="small">${r.rej.slice(0, 30).map(x => `<li>Row ${x.row}: ${esc(x.why)}</li>`).join('')}</ul></details>` : ''}
@@ -3561,7 +3577,7 @@ function cuApply() {
   const P = CU.plan, p = pById(CU.pid); if (!P) return; const bat = 'UP-' + String(DB.upl.length + 1).padStart(4, '0'), T = CFG.TODAY, who = role();
   let nid = Math.max(0, ...DB.cost.map(c => +String(c.id).slice(3) || 0));
   P.add.forEach(o => { const c = Object.assign({}, o); delete c.row; delete c.key; delete c.msMiss; c.id = 'CL-' + String(++nid).padStart(4, '0'); c.pid = p.id; c.bat = bat; c.ref = o.src === 'ERP' ? (o.poNo || o.prNo) : 'HR payroll ' + ymLabel(o.month); c.log = [{ d: T, by: who, a: 'imported (' + bat + ')' }]; DB.cost.push(c); });
-  P.chg.forEach(({ o, c, f }) => { c.log = c.log || []; if (c.src === 'ERP' && c.dlv === undefined && c.poDate === undefined && (f.includes('date') || f.includes('poDate'))) c.dlv = c.date; f.forEach(k => { c.log.push({ d: T, by: who, a: `${cuFl(k)}: ${cuShow(k, c[k])} → ${cuShow(k, o[k])} (${bat}, Excel overwrites)` }); c[k] = o[k]; }); c.bat = bat; });
+  P.chg.forEach(({ o, c, f }) => { c.log = c.log || []; if (c.src === 'ERP' && c.dlv === undefined && c.poDate === undefined && (f.includes('date') || f.includes('poDate'))) c.dlv = c.date; f.forEach(k => { c.log.push({ d: T, by: who, a: `${cuFl(k)}: ${cuShow(k, c[k])} → ${cuShow(k, o[k])} (${bat}, Excel overwrites)` }); c[k] = o[k]; }); c.bat = bat; delete c.edited; delete c.editBy; });
   /* Full refresh (CPO decision 2026-10-03): this upload is this project's complete current
      ERP extract / manpower list, so a row that existed before but isn't in it anymore is
      removed, not left to linger. Removed rows are listed individually in the history entry
@@ -3606,9 +3622,99 @@ function ldAct(pid, i, k, v) { if (!canEdit(['Project Control'])) return toast('
 const mpActual = (pid, k, role_) => new Set(costOf(pid, 'Manpower').filter(c => c.month === k && (!role_ || c.pos === role_)).map(c => c.name)).size;
 S.cuTab = 'ov'; S.cuF = { st: '', cat: '', m: '', untag: false };
 function cuFilt(k, v) { S.cuF[k] = v; planRender(); }
+/* ---------- Manpower table — read view + inline edit (build 2026-10-12a) ----------
+   "Edit rows" turns the table's cells into inputs for Project Control / Project Engineer. Each cell saves on change
+   (Enter / Tab / click away), writes a line to the row's own log, and — when the booked money or the row's identity
+   changes — a history entry. The grand total stays the ONE number computeMetrics reads (spent = ERP Approved +
+   Manpower + MISC Approved); nothing here adds a second path.
+     · Sub total / Ded.-add.: if the grand total was Sub + Ded. before the edit, it follows; if HR's grand total was
+       never Sub + Ded., it is left alone and the row is flagged (same >RM 1 test the importer warns on).
+     · Hour bands set the Hours total; a typed Hours figure is not offered — bands are the source.
+     · Month / Name / Position are the upload key (cuKey): an edited key is checked for a duplicate, and the next HR
+       upload will treat the old key as "not in file" — Excel is the truth, the preview says so before Apply.
+   Cells are updated in place so Tab keeps working; the KPI strip above refreshes on "Done editing". */
+S.mpEdit = false; S.mpIds = [];
+const mpNum = s => { s = String(s == null ? '' : s).replace(/,/g, '').trim(); if (s === '') return null; const n = Number(s); return isFinite(n) ? n : NaN; };
+const mpR2 = n => Math.round(n * 100) / 100;
+const mpMismatch = x => x.sub != null && Math.abs((+x.sub || 0) + (+x.adj || 0) - (+x.amt || 0)) > 1;
+const MP_BAND = { h10: '1.0', h15: '1.5', h20: '2.0' };
+const mpEditedTag = x => x.edited ? ` <span class="tag" title="Edited by hand ${fmtD(x.edited)}${x.editBy ? ' by ' + esc(x.editBy) : ''} — the next HR upload overwrites edited values (Excel is the truth)">✎</span>` : '';
+function mpFootCells(xs) { return `<td colspan="7" id="mpFootL">${xs.length} rows · ${new Set(xs.map(x => x.month + x.name)).size} person-months</td><td class="n" id="mpFootAmt">${RM(sum(xs, x => x.amt))}</td><td colspan="2"></td>`; }
+function mpRowRead(x, tag) {
+  return `<tr id="mpr_${x.id}"><td>${ymLabel(x.month)}</td><td>${esc(x.name)}${mpEditedTag(x)}</td><td>${esc(x.pos)}</td><td class="n">${x.rate ?? '—'}</td><td class="n">${x.days ?? '—'}${x.h15 || x.h20 ? `<div class="small muted">${[x.h10 ? x.h10 + ' @1.0' : '', x.h15 ? x.h15 + ' @1.5' : '', x.h20 ? x.h20 + ' @2.0' : ''].filter(Boolean).join(' · ')}</div>` : ''}</td><td class="n">${x.sub == null ? '—' : RM(x.sub)}</td><td class="n">${x.adj ? RM(x.adj) : ''}</td><td class="n"><b>${RM(x.amt)}</b></td>${tag(x)}<td class="small">${esc(x.rm || '')}</td></tr>`;
+}
+function mpRowEdit(x, tag) {
+  const id = x.id, t = 'mp_';
+  const bands = Object.keys(MP_BAND).map(k => `<input class="ti num" type="number" step="0.01" min="0" id="${t}${k}_${id}" value="${x[k] ?? ''}" placeholder="${MP_BAND[k]}" title="Hours at ${MP_BAND[k]}" aria-label="Hours at ${MP_BAND[k]}" onchange="mpSet('${id}','${k}',this)">`).join('');
+  return `<tr id="mpr_${id}" class="${mpMismatch(x) ? 'mpWarn' : ''}">${inTd(t + 'month_' + id, x.month, 'month', `mpSet('${id}','month',this)`, 'mpM')}${inTd(t + 'name_' + id, x.name, 'text', `mpSet('${id}','name',this)`, 'mpN')}${inTd(t + 'pos_' + id, x.pos, 'text', `mpSet('${id}','pos',this)`, 'mpN')}${inTd(t + 'rate_' + id, x.rate, 'number', `mpSet('${id}','rate',this)`, 'num', 'step="0.01" min="0"')}<td class="ed mpH"><div class="mpHt" id="${t}days_${id}" title="Total of the three bands">${x.days ?? '—'}</div><div class="mpBands">${bands}</div></td>${inTd(t + 'sub_' + id, x.sub, 'number', `mpSet('${id}','sub',this)`, 'num', 'step="0.01"')}${inTd(t + 'adj_' + id, x.adj || '', 'number', `mpSet('${id}','adj',this)`, 'num', 'step="0.01"')}<td class="ed"><input class="ti num mpAmt" type="number" step="0.01" min="0" id="${t}amt_${id}" value="${x.amt ?? ''}" onchange="mpSet('${id}','amt',this)" aria-label="Grand total"><div class="mpFlag" id="${t}flag_${id}">${mpMismatch(x) ? '⚠ ≠ Sub + Ded.' : ''}</div></td>${tag(x)}${inTd(t + 'rm_' + id, x.rm || '', 'text', `mpSet('${id}','rm',this)`, 'mpN')}</tr>`;
+}
+function mpTable(xs, tag, pc) {
+  const ed = pc && S.mpEdit; S.mpIds = xs.map(x => x.id);
+  const head = `<thead><tr><th>Month</th><th>Name</th><th>Position</th><th class="n">Rate</th><th class="n" data-tip="Total of the 1.0, 1.5 and 2.0 hour bands">Hours</th><th class="n">Sub total</th><th class="n">Ded./add.</th><th class="n">Grand total</th><th>Milestone</th><th>Remark</th></tr></thead>`;
+  const bar = !pc ? '' : ed
+    ? `<div class="note-box mpBar"><span style="flex:1 1 420px"><b>Editing rows.</b> Each cell saves when you leave it; changes are logged on the row. Hours = the three bands added together. The next HR upload overwrites any value that differs from the Excel — <b>the Excel is the truth</b>. Totals in the strip above refresh on <b>Done editing</b>.</span><button class="btn pri sm" onclick="mpEditSet(false)">Done editing</button></div>`
+    : `<div class="mpBar0"><button class="btn sm" onclick="mpEditSet(true)" title="Change a value directly on its line">✎ Edit rows</button><span class="small muted">edit Name, Position, Month, Rate, hours, totals or Remark straight in the table</span></div>`;
+  return `${bar}<div class="tw${ed ? ' mpEd' : ''}"><table class="t cuT">${head}<tbody>${xs.map(x => ed ? mpRowEdit(x, tag) : mpRowRead(x, tag)).join('') || '<tr><td colspan="10" class="empty">No rows</td></tr>'}</tbody><tfoot><tr id="mpFoot">${mpFootCells(xs)}</tr></tfoot></table></div>`;
+}
+function mpEditSet(on) { if (!canEdit(CU_ENTRY)) return toast('Blocked: Project Control or the Project Engineer edits cost'); S.mpEdit = !!on; clearTimeout(S.mpT); planRender(); }
+function mpRefresh(c) {
+  const set = (k, v) => { const e = document.getElementById('mp_' + k + '_' + c.id); if (e && e.value !== String(v ?? '')) e.value = v ?? ''; };
+  ['month', 'name', 'pos', 'rate', 'h10', 'h15', 'h20', 'sub', 'rm'].forEach(k => set(k, c[k])); set('adj', c.adj || ''); set('amt', c.amt);
+  const d = document.getElementById('mp_days_' + c.id); if (d) d.textContent = c.days ?? '—';
+  const f = document.getElementById('mp_flag_' + c.id); if (f) f.textContent = mpMismatch(c) ? '⚠ ≠ Sub + Ded.' : '';
+  const r = document.getElementById('mpr_' + c.id); if (r) r.classList.toggle('mpWarn', mpMismatch(c));
+  const xs = (S.mpIds || []).map(id => DB.cost.find(x => x.id === id)).filter(Boolean), ft = document.getElementById('mpFoot');
+  if (ft) ft.innerHTML = mpFootCells(xs);
+}
+function mpSet(id, f, el) {
+  const c = DB.cost.find(x => x.id === id && x.src === 'Manpower'); if (!c) return;
+  const back = () => { mpRefresh(c); };
+  if (!canEdit(CU_ENTRY)) { toast('Blocked: Project Control or the Project Engineer edits cost'); return back(); }
+  const T = CFG.TODAY, raw = el.value, old = c[f], RMs = v => v == null || v === '' ? '—' : RM(v);
+  const log = a => { c.log = c.log || []; c.log.push({ d: T, by: actor(), a: a + ' (edited in table)' }); };
+  const stamp = () => { c.edited = T; c.editBy = actor(); };
+  const who = `${c.name} · ${c.pos} · ${ymLabel(c.month)}`;
+  const NUM = { rate: 'Rate', h10: 'Hours @1.0', h15: 'Hours @1.5', h20: 'Hours @2.0', sub: 'Sub total', adj: 'Ded./add.', amt: 'Grand total' };
+  if (f === 'name' || f === 'pos') {
+    const v = raw.trim().replace(/\s+/g, ' '); if (!v) { toast('Blocked: ' + (f === 'name' ? 'name' : 'position') + ' cannot be empty'); return back(); }
+    if (v === old) return;
+    const k2 = cuKey(Object.assign({}, c, { [f]: v })), dup = DB.cost.find(x => x !== c && x.pid === c.pid && x.src === 'Manpower' && cuKey(x) === k2);
+    if (dup) { toast(`Blocked: ${f === 'name' ? v : c.name} already has a ${ymLabel(c.month)} row as ${f === 'pos' ? v : c.pos}`); return back(); }
+    c[f] = v; if (c.desc && c.desc === `${f === 'name' ? old : c.name} · ${f === 'pos' ? old : c.pos}`) c.desc = `${c.name} · ${c.pos}`;
+    log(`${f === 'name' ? 'name' : 'position'}: ${old} → ${v}`); stamp(); hist(c.pid, `Manpower row edited: ${f === 'name' ? 'name' : 'position'} ${old} → ${v} (${who.replace(old, v)}) · ${RM(c.amt)}`);
+  } else if (f === 'month') {
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(raw)) { toast('Blocked: pick a valid month'); return back(); }
+    if (raw === old) return;
+    const dup = DB.cost.find(x => x !== c && x.pid === c.pid && x.src === 'Manpower' && cuKey(x) === cuKey(Object.assign({}, c, { month: raw })));
+    if (dup) { toast(`Blocked: ${c.name} already has a ${ymLabel(raw)} row as ${c.pos}`); return back(); }
+    const last = new Date(+raw.slice(0, 4), +raw.slice(5, 7), 0).getDate(), fit = s => { const m = /^\d{4}-\d{2}-(\d{2})$/.exec(s || ''); return raw + '-' + String(Math.min(m ? +m[1] : 1, last)).padStart(2, '0'); };
+    c.month = raw; c.date = fit(c.date); if (c.pdate) c.pdate = fit(c.pdate); if (/^HR payroll /.test(c.ref || '')) c.ref = 'HR payroll ' + ymLabel(raw);
+    log(`month: ${ymLabel(old)} → ${ymLabel(raw)}`); stamp(); hist(c.pid, `Manpower row edited: month ${ymLabel(old)} → ${ymLabel(raw)} (${c.name} · ${c.pos}) · ${RM(c.amt)} now books to ${ymLabel(raw)}`);
+    if (c.date > T) toast(`${ymLabel(raw)} is in the future — it counts in Spent from that month`);
+  } else if (f === 'rm') {
+    const v = raw.trim(); if (v === (old || '')) return; c.rm = v; log(`remark: ${old || '—'} → ${v || '—'}`); stamp();
+  } else if (NUM[f]) {
+    let v = mpNum(raw);
+    if (v !== null && isNaN(v)) { toast('Blocked: ' + NUM[f] + ' must be a number'); return back(); }
+    if (f === 'amt') { if (v === null) { toast('Blocked: the grand total cannot be blank'); return back(); } if (v < 0) { toast('Blocked: the grand total cannot be negative'); return back(); } }
+    else if (f !== 'adj' && f !== 'sub' && v !== null && v < 0) { toast('Blocked: ' + NUM[f] + ' cannot be negative'); return back(); }
+    if (f === 'adj' && v === null) v = 0;
+    if (v !== null) v = mpR2(v);
+    if ((old == null ? null : mpR2(old)) === v || (f === 'adj' && !old && v === 0)) return;
+    const wasLinked = c.sub != null && Math.abs((+c.sub || 0) + (+c.adj || 0) - (+c.amt || 0)) <= 1, amtBefore = c.amt;
+    c[f] = v; const money = f === 'amt' || f === 'sub' || f === 'adj';
+    log(`${NUM[f].toLowerCase()}: ${f === 'rate' || f.startsWith('h') ? (old ?? '—') + ' → ' + (v ?? '—') : RMs(old) + ' → ' + RMs(v)}`);
+    if (f.startsWith('h')) { const dd = ['h10', 'h15', 'h20'].reduce((s, k) => s + (+c[k] || 0), 0); const nd = dd ? mpR2(dd) : null; if (nd !== c.days) { log(`hours total: ${c.days ?? '—'} → ${nd ?? '—'}`); c.days = nd; } }
+    if ((f === 'sub' || f === 'adj') && wasLinked && c.sub != null) { c.amt = mpR2((+c.sub || 0) + (+c.adj || 0)); if (c.amt !== amtBefore) log(`grand total: ${RM(amtBefore)} → ${RM(c.amt)} (follows Sub total + Ded./add.)`); }
+    stamp();
+    if (c.amt !== amtBefore) hist(c.pid, `Manpower row edited: grand total ${RM(amtBefore)} → ${RM(c.amt)} (${who}) — counts in Spent as ${RM(c.amt)}`);
+  } else return;
+  persist(); mpRefresh(c);
+  clearTimeout(S.mpT); S.mpT = setTimeout(() => { const a = document.activeElement; if (!(a && a.closest && a.closest('.mpEd'))) planRender(); }, 900);
+}
 ROUTES.cost = (id, tab) => {
   const c = execCtx('cost', id); if (!c.p) return `<div class="ph"><div><div class="crumb">Execute · Project Control Section</div><h1>Cost Control</h1><div class="sub">Project Control uploads the ERP cost extract and the HR manpower list; MISC is keyed in and approved by the PM. Utilisation is measured against the approved budget, not the award value.</div></div></div>` + c.list;
-  const p = c.p, m = computeMetrics(p), T = CFG.TODAY; if (tab && tab !== S.cuTab) { S.cuTab = tab; S.cuF.cat = ''; S.cuF.st = ''; } const tb = S.cuTab, pc = canEdit(CU_ENTRY);
+  const p = c.p, m = computeMetrics(p), T = CFG.TODAY; if (tab && tab !== S.cuTab) { S.cuTab = tab; S.cuF.cat = ''; S.cuF.st = ''; S.mpEdit = false; } const tb = S.cuTab, pc = canEdit(CU_ENTRY);
   const ms = blMs(p.id), msOpt = [['', '— untagged —'], ...ms.map(x => [x.id, x.wbs + ' ' + x.name])];
   const tabs = `<div class="tabs">${[['ov', 'Overview'], ['erp', `ERP cost (${costOf(p.id, 'ERP').length})`], ['mp', `Manpower (${costOf(p.id, 'Manpower').length})`], ['misc', `MISC (${costOf(p.id, 'MISC').length})`], ['load', 'Loading — plan vs actual'], ['log', 'Upload log']].map(([k, l]) => `<button class="${tb === k ? 'on' : ''}" onclick="go('#/cost/${p.id}/${k}')">${l}</button>`).join('')}</div>`;
   const util = m.approved ? m.spent / m.approved * 100 : null, bal = m.approved ? m.approved - m.spent : null;
@@ -3647,7 +3753,7 @@ ROUTES.cost = (id, tab) => {
        nothing the file brought in is ever missing from this list. */
     const catTd = x => pc ? selTd('ct_' + x.id, ERP_CAT, x.cat, `cuCat('${x.id}',this.value)`) : `<td>${esc(x.cat)}</td>`;
     const tbl = src === 'ERP' ? `<div class="tw"><table class="t cuT"><thead><tr><th>Supplier / vendor</th><th>PR no.</th><th>PO no.</th><th title="Spend is booked in the month of the PO date">PO date</th><th>Delivery date</th><th>Category</th><th>Term</th><th>Milestone</th><th class="n">Amount</th><th>ERP status</th><th>Counts?</th></tr></thead><tbody>${xs.map(x => `<tr><td>${esc(x.supplier)}</td><td class="mono small">${esc(x.prNo)}</td><td class="mono small">${esc(x.poNo)}</td><td>${fmtD(x.poDate)}</td><td>${fmtD(erpDlv(x))}</td>${catTd(x)}<td class="small">${esc(x.term)}</td>${tag(x)}<td class="n">${RM(x.amt)}</td><td><span class="b ${x.status === 'Approved' ? 'good' : x.status === 'Pending' ? 'warn' : 'mute'}">${x.status}</span></td><td class="small">${COST_OK(x) ? 'spent' : x.status === 'Pending' ? 'committed' : '—'}</td></tr>`).join('') || '<tr><td colspan="11" class="empty">No rows</td></tr>'}</tbody><tfoot><tr><td colspan="8">${xs.length} rows · approved ${RM(sum(xs.filter(COST_OK), x => x.amt))} · pending ${RM(sum(xs.filter(x => x.status === 'Pending'), x => x.amt))}</td><td class="n">${RM(sum(xs, x => x.amt))}</td><td colspan="2"></td></tr></tfoot></table></div>`
-      : `<div class="tw"><table class="t cuT"><thead><tr><th>Month</th><th>Name</th><th>Position</th><th class="n">Rate</th><th class="n" data-tip="Total of the 1.0, 1.5 and 2.0 hour bands">Hours</th><th class="n">Sub total</th><th class="n">Ded./add.</th><th class="n">Grand total</th><th>Milestone</th><th>Remark</th></tr></thead><tbody>${xs.map(x => `<tr><td>${ymLabel(x.month)}</td><td>${esc(x.name)}</td><td>${esc(x.pos)}</td><td class="n">${x.rate ?? '—'}</td><td class="n">${x.days ?? '—'}${x.h15 || x.h20 ? `<div class="small muted">${[x.h10 ? x.h10 + ' @1.0' : '', x.h15 ? x.h15 + ' @1.5' : '', x.h20 ? x.h20 + ' @2.0' : ''].filter(Boolean).join(' · ')}</div>` : ''}</td><td class="n">${x.sub == null ? '—' : RM(x.sub)}</td><td class="n">${x.adj ? RM(x.adj) : ''}</td><td class="n"><b>${RM(x.amt)}</b></td>${tag(x)}<td class="small">${esc(x.rm || '')}</td></tr>`).join('') || '<tr><td colspan="10" class="empty">No rows</td></tr>'}</tbody><tfoot><tr><td colspan="7">${xs.length} rows · ${new Set(xs.map(x => x.month + x.name)).size} person-months</td><td class="n">${RM(sum(xs, x => x.amt))}</td><td colspan="2"></td></tr></tfoot></table></div>`;
+      : mpTable(xs, tag, pc);
     body = card(src === 'ERP' ? 'ERP cost lines' : 'Manpower cost (HR list)', filt + tbl, { src: src === 'ERP' ? 'ERP extract upload · key PO + PR + supplier · only "Approved" counts in spent' : 'HR manpower list upload · key month + name + position · counts in full (payroll already paid)' });
   }
   if (tb === 'misc') {
@@ -9721,6 +9827,7 @@ function myLedIds() {
   ROUTES.actions = function () {
     let h = __act.apply(this, arguments);
     try {
+      if (S.actView === 'tasks') return h;                 /* personal tasks are not project work */
       const led = myLedIds(); if (!led.length) return h;
       const on = S.leadFocus !== false, u = me();
       const hidden = on ? (myAlerts.__all || []) : [];
@@ -12003,6 +12110,187 @@ function remCard() {
     <div class="small muted mt">${would.length ? 'Would hide now: ' + remByModule(would) + '.' : 'Nothing past-due to hide at this date.'}</div>
     <div class="small muted" style="margin-top:6px"><b>Safe by design:</b> no action, issue, milestone or document is closed or changed — the register still shows the true overdue status and the portfolio KPIs still count it. Approvals waiting on someone, incidents, NCRs and cost / SPI warnings are never silenced. A count-based reminder returns if it gets worse.</div>`;
   return `<div class="mt">${card('Reminder reset', body, { note: 'CPO only', src: 'filter on the reminder list — written to the history log; Undo restores everything' })}</div>`;
+}
+</script>
+<style>
+.ptkAdd{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 12px}
+.ptkAdd input[type=text]{flex:1 1 280px;min-width:0;font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink)}
+.ptkAdd select,.ptkAdd input[type=date]{font:inherit;font-size:12.5px;padding:7px 8px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink)}
+.ptkBar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:0 0 10px}
+.ptkBar input[type=search]{font:inherit;font-size:12.5px;padding:6px 9px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);min-width:150px}
+.ptkChips{display:flex;gap:6px;flex-wrap:wrap}
+.ptkChip{border:1px solid var(--line);background:var(--surface);color:var(--ink-2);border-radius:12px;padding:2px 10px;font-size:11.5px;cursor:pointer}
+.ptkChip.on{background:var(--brand-50);color:var(--brand-ink);border-color:var(--brand-ink);font-weight:600}
+.ptkStats{display:flex;gap:16px;flex-wrap:wrap;font-size:12.5px;color:var(--ink-2);margin:0 0 10px}
+.ptkStats b{color:var(--ink)}
+.kcol.ptk-todo{border-top-color:var(--info)}.kcol.ptk-doing{border-top-color:var(--warn)}.kcol.ptk-done{border-top-color:var(--good)}
+.kcol.ptkOver{outline:2px dashed var(--brand-ink);outline-offset:-2px}
+.kcard.mtc{cursor:grab}
+.kcard.mtc.p-H{border-left-color:var(--bad)}.kcard.mtc.p-M{border-left-color:var(--warn)}.kcard.mtc.p-L{border-left-color:var(--info)}
+.kcard.mtc.done .t1{text-decoration:line-through;color:var(--ink-3)}
+.ptkNote{white-space:pre-wrap;word-break:break-word}
+.ptkAct{display:flex;gap:4px;flex-wrap:wrap;margin-top:5px}
+.ptkAct .btn{margin-top:0!important}
+.ptkForm{display:grid;gap:6px}
+.ptkForm input,.ptkForm textarea,.ptkForm select{font:inherit;font-size:12.5px;padding:6px 8px;border:1px solid var(--line);border-radius:7px;background:var(--surface);color:var(--ink);width:100%;box-sizing:border-box}
+.ptkForm textarea{min-height:64px;resize:vertical}
+.ptkForm .r2{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:6px}
+.ptkRow{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:start;padding:8px 12px;border-bottom:1px solid var(--line)}
+.ptkRow:last-child{border-bottom:0}
+.ptkRow.done .ptkT{text-decoration:line-through;color:var(--ink-3)}
+.ptkRow input[type=checkbox]{margin-top:3px;width:16px;height:16px}
+.ptkT{font-weight:600;font-size:13px}
+.ptkMeta{font-size:11px;color:var(--ink-3);display:flex;gap:8px;flex-wrap:wrap;margin-top:2px}
+.ptkPri{display:inline-block;font-size:10.5px;font-weight:700;padding:0 6px;border-radius:8px;border:1px solid var(--line)}
+.ptkPri.H{color:var(--bad-ink);border-color:var(--bad)}.ptkPri.M{color:var(--warn-ink);border-color:var(--warn)}
+@media print{.ptkAdd,.ptkBar,.ptkAct{display:none}}
+</style>
+<script>
+/* ================================================================
+   MY TASKS — personal to-do / quick notes                              build 2026-10-12a
+   ----------------------------------------------------------------
+   The fourth view on My Actions. A private scratch-pad for each signed-in user: not linked to a project, not
+   an action, not a reminder. It never reaches alerts(), the nav badges, the bell, the dashboards or the
+   project history log — nothing a user writes here is visible as an activity anywhere else.
+
+   Storage: its own persisted register DB.ptodo [{ id, u, t, n, pri, due, lab, st, c, dn }] — client PERSIST +
+   server STORES ('ptodo' in server/db.js). Generic hub_store row, no schema change.
+   u = the signed-in user's id (meId()). The page only ever lists, edits and deletes rows where u is yours;
+   view-as (role switch) does not change whose tasks you see.
+
+   PRIVACY LIMIT (flagged to the CPO): the register is stored and served like every other register, so it is
+   hidden in the UI, not encrypted or filtered at the server. Do not keep passwords or confidential HR notes here.
+   ================================================================ */
+DB.ptodo = DB.ptodo || []; PERSIST.push('ptodo');
+const PTK_ST = [['todo', 'To do'], ['doing', 'In progress'], ['done', 'Done']];
+const PTK_PRI = { H: 'High', M: 'Medium', L: 'Low' };
+const PTK_KEY = 'ph2-mtmode';
+S.ptkMode = 'board'; try { S.ptkMode = localStorage.getItem(PTK_KEY) || 'board'; } catch (e) { }
+S.ptkLab = S.ptkLab || ''; S.ptkQ = S.ptkQ || ''; S.ptkEdit = S.ptkEdit || ''; S.ptkDel = ''; S.ptkAll = !!S.ptkAll; S.ptkClr = false;
+
+const ptkUid = () => { try { return (typeof meId === 'function' && meId()) || (typeof me === 'function' && me() && me().id) || 'local'; } catch (e) { return 'local'; } };
+const ptkMine = () => DB.ptodo.filter(x => x.u === ptkUid());
+const ptkById = id => DB.ptodo.find(x => x.id === id && x.u === ptkUid());
+const ptkOpenN = () => ptkMine().filter(x => x.st !== 'done').length;
+function ptkNewId() { return 'PT-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5); }
+const ptkRerender = () => { route(); };
+
+function ptkModeSet(m) { S.ptkMode = m; try { localStorage.setItem(PTK_KEY, m); } catch (e) { } ptkRerender(); }
+function ptkLabSet(l) { S.ptkLab = S.ptkLab === l ? '' : l; ptkRerender(); }
+function ptkQSet(v) { S.ptkQ = v; ptkRerender(); setTimeout(() => { const i = document.getElementById('ptkQ'); if (i) { i.focus(); i.setSelectionRange(v.length, v.length); } }, 0); }
+
+function ptkAdd() {
+  const t = (document.getElementById('ptkNew') || {}).value || '';
+  if (!t.trim()) { toast('Type the task or note first'); return; }
+  const g = id => (document.getElementById(id) || {}).value || '';
+  DB.ptodo.push({ id: ptkNewId(), u: ptkUid(), t: t.trim().slice(0, 200), n: '', pri: g('ptkPri') || 'M', due: g('ptkDue'), lab: g('ptkLab').trim().slice(0, 24), st: 'todo', c: CFG.TODAY, dn: '' });
+  persist(); ptkRerender();
+  setTimeout(() => { const i = document.getElementById('ptkNew'); if (i) i.focus(); }, 0);
+}
+function ptkMove(id, st) {
+  const x = ptkById(id); if (!x || !PTK_ST.some(s => s[0] === st) || x.st === st) return;
+  x.st = st; x.dn = st === 'done' ? CFG.TODAY : ''; persist(); ptkRerender();
+}
+function ptkTick(id) { const x = ptkById(id); if (x) ptkMove(id, x.st === 'done' ? 'todo' : 'done'); }
+function ptkEditOpen(id) { S.ptkEdit = id; S.ptkDel = ''; ptkRerender(); }
+function ptkEditCancel() { S.ptkEdit = ''; ptkRerender(); }
+function ptkEditSave(id) {
+  const x = ptkById(id); if (!x) return;
+  const g = k => (document.getElementById('ptkE_' + k) || {}).value || '';
+  if (!g('t').trim()) { toast('Title cannot be empty'); return; }
+  x.t = g('t').trim().slice(0, 200); x.n = g('n').slice(0, 2000); x.pri = PTK_PRI[g('p')] ? g('p') : 'M'; x.due = g('d'); x.lab = g('l').trim().slice(0, 24);
+  const st = g('s'); if (PTK_ST.some(s => s[0] === st) && st !== x.st) { x.st = st; x.dn = st === 'done' ? CFG.TODAY : ''; }
+  S.ptkEdit = ''; persist(); ptkRerender();
+}
+function ptkDelAsk(id) { S.ptkDel = S.ptkDel === id ? '' : id; ptkRerender(); }
+function ptkDelDo(id) {
+  const i = DB.ptodo.findIndex(x => x.id === id && x.u === ptkUid()); if (i < 0) return;
+  DB.ptodo.splice(i, 1); S.ptkDel = ''; if (S.ptkEdit === id) S.ptkEdit = ''; persist(); ptkRerender(); toast('Task deleted');
+}
+function ptkClearDone() {
+  if (!S.ptkClr) { S.ptkClr = true; return ptkRerender(); }
+  const n = ptkMine().filter(x => x.st === 'done').length;
+  DB.ptodo = DB.ptodo.filter(x => !(x.u === ptkUid() && x.st === 'done'));
+  S.ptkClr = false; persist(); ptkRerender(); toast(n + ' completed task(s) cleared');
+}
+/* drag between board columns */
+function ptkDrag(ev, id) { try { ev.dataTransfer.setData('text/plain', id); ev.dataTransfer.effectAllowed = 'move'; } catch (e) { } }
+function ptkDrop(ev, st) { ev.preventDefault(); document.querySelectorAll('.kcol.ptkOver').forEach(e => e.classList.remove('ptkOver')); let id = ''; try { id = ev.dataTransfer.getData('text/plain'); } catch (e) { } if (id) ptkMove(id, st); }
+
+const ptkRank = { H: 0, M: 1, L: 2 };
+const ptkSort = (a, b) => String(a.due || '9').localeCompare(String(b.due || '9')) || (ptkRank[a.pri] - ptkRank[b.pri]) || String(a.c).localeCompare(String(b.c));
+function ptkView() {
+  const q = S.ptkQ.trim().toLowerCase(), T = CFG.TODAY, cut = addDays(T, -14);
+  let xs = ptkMine();
+  if (S.ptkLab) xs = xs.filter(x => x.lab === S.ptkLab);
+  if (q) xs = xs.filter(x => (x.t + ' ' + x.n + ' ' + x.lab).toLowerCase().includes(q));
+  return { all: xs, T, cut, older: xs.filter(x => x.st === 'done' && x.dn && x.dn < cut).length };
+}
+const ptkDue = (x, T) => !x.due ? '' : `<span${x.st !== 'done' && x.due < T ? ' style="color:var(--bad-ink);font-weight:700"' : ''}>Due ${fmtD(x.due)}${x.st !== 'done' && x.due < T ? ' · ' + days(x.due, T) + ' d late' : x.due === T && x.st !== 'done' ? ' · today' : ''}</span>`;
+const ptkPriB = x => x.pri && x.pri !== 'M' ? `<span class="ptkPri ${x.pri}">${PTK_PRI[x.pri]}</span>` : '';
+function ptkForm(x) {
+  return `<div class="ptkForm" onclick="event.stopPropagation()">
+    <input id="ptkE_t" type="text" value="${esc(x.t)}" maxlength="200" aria-label="Title" onkeydown="if(event.key==='Enter')ptkEditSave('${x.id}')">
+    <textarea id="ptkE_n" placeholder="Notes (optional)" aria-label="Notes">${esc(x.n || '')}</textarea>
+    <div class="r2">
+      <select id="ptkE_p" aria-label="Priority">${Object.entries(PTK_PRI).map(([k, v]) => `<option value="${k}"${x.pri === k ? ' selected' : ''}>${v}</option>`).join('')}</select>
+      <input id="ptkE_d" type="date" value="${esc(x.due || '')}" aria-label="Due date">
+      <input id="ptkE_l" type="text" value="${esc(x.lab || '')}" maxlength="24" placeholder="Label" aria-label="Label">
+      <select id="ptkE_s" aria-label="Status">${PTK_ST.map(s => `<option value="${s[0]}"${x.st === s[0] ? ' selected' : ''}>${s[1]}</option>`).join('')}</select>
+    </div>
+    <div class="ptkAct"><button class="btn sm pri" onclick="ptkEditSave('${x.id}')">Save</button><button class="btn sm" onclick="ptkEditCancel()">Cancel</button></div></div>`;
+}
+function ptkDelBtn(x) {
+  return S.ptkDel === x.id
+    ? `<button class="btn sm warnb" onclick="ptkDelDo('${x.id}')">Confirm delete</button><button class="btn sm" onclick="ptkDelAsk('${x.id}')">Keep</button>`
+    : `<button class="btn sm" title="Delete" aria-label="Delete task" onclick="ptkDelAsk('${x.id}')">🗑</button>`;
+}
+function ptkCard(x, T) {
+  if (S.ptkEdit === x.id) return `<div class="kcard mtc">${ptkForm(x)}</div>`;
+  const i = PTK_ST.findIndex(s => s[0] === x.st);
+  return `<div class="kcard mtc p-${x.pri || 'M'} ${x.st === 'done' ? 'done' : ''}" draggable="true" ondragstart="ptkDrag(event,'${x.id}')">
+    <div class="t1">${esc(x.t)}</div>${x.n ? `<div class="t2 ptkNote">${esc(x.n.length > 140 ? x.n.slice(0, 140) + '…' : x.n)}</div>` : ''}
+    <div class="t3">${ptkPriB(x)}${x.lab ? `<span class="tag">${esc(x.lab)}</span>` : ''}${ptkDue(x, T)}${x.st === 'done' && x.dn ? `<span>Done ${fmtD(x.dn)}</span>` : ''}</div>
+    <div class="ptkAct">${i > 0 ? `<button class="btn sm" title="Move to ${PTK_ST[i - 1][1]}" aria-label="Move left" onclick="ptkMove('${x.id}','${PTK_ST[i - 1][0]}')">←</button>` : ''}${i < 2 ? `<button class="btn sm ${i === 1 ? 'pri' : ''}" title="Move to ${PTK_ST[i + 1][1]}" aria-label="Move right" onclick="ptkMove('${x.id}','${PTK_ST[i + 1][0]}')">${i === 1 ? '✓' : '→'}</button>` : ''}<button class="btn sm" onclick="ptkEditOpen('${x.id}')">Edit</button>${ptkDelBtn(x)}</div></div>`;
+}
+function ptkBoard(V) {
+  return `<div class="kanban">${PTK_ST.map(([k, lab]) => {
+    let xs = V.all.filter(x => x.st === k);
+    if (k === 'done') { xs = xs.sort((a, b) => String(b.dn || '').localeCompare(String(a.dn || ''))); if (!S.ptkAll) xs = xs.filter(x => !(x.dn && x.dn < V.cut)); } else xs = xs.sort(ptkSort);
+    return `<div class="kcol ptk-${k}" ondragover="event.preventDefault();this.classList.add('ptkOver')" ondragleave="this.classList.remove('ptkOver')" ondrop="ptkDrop(event,'${k}')"><div class="kh"><span>${lab}</span><b>${xs.length}</b></div><div class="kbody">${xs.length ? xs.map(x => ptkCard(x, V.T)).join('') : '<div class="kempty">Drop a task here</div>'}</div></div>`;
+  }).join('')}</div>${V.older && !S.ptkAll ? `<div class="small muted mt">${V.older} task(s) completed over 14 days ago are hidden — <a href="javascript:void(0)" onclick="S.ptkAll=true;ptkRerender()">show all</a></div>` : ''}`;
+}
+function ptkRow(x, T) {
+  if (S.ptkEdit === x.id) return `<div class="ptkRow"><span></span>${ptkForm(x)}<span></span></div>`;
+  return `<div class="ptkRow ${x.st === 'done' ? 'done' : ''}"><input type="checkbox" ${x.st === 'done' ? 'checked' : ''} aria-label="Complete" onchange="ptkTick('${x.id}')">
+    <div><div class="ptkT">${esc(x.t)}${x.st === 'doing' ? ' <span class="b warn">In progress</span>' : ''}</div>${x.n ? `<div class="small muted ptkNote">${esc(x.n)}</div>` : ''}
+    <div class="ptkMeta">${ptkPriB(x)}${x.lab ? `<span class="tag">${esc(x.lab)}</span>` : ''}${ptkDue(x, T)}${x.st === 'done' && x.dn ? `<span>Done ${fmtD(x.dn)}</span>` : ''}</div></div>
+    <div class="ptkAct">${x.st === 'todo' ? `<button class="btn sm" title="Start" onclick="ptkMove('${x.id}','doing')">Start</button>` : ''}<button class="btn sm" onclick="ptkEditOpen('${x.id}')">Edit</button>${ptkDelBtn(x)}</div></div>`;
+}
+function ptkList(V) {
+  const T = V.T, op = V.all.filter(x => x.st !== 'done'), dn = V.all.filter(x => x.st === 'done').sort((a, b) => String(b.dn || '').localeCompare(String(a.dn || ''))).filter(x => S.ptkAll || !(x.dn && x.dn < V.cut));
+  const grp = [['Overdue', op.filter(x => x.due && x.due < T)], ['Today', op.filter(x => x.due === T)], ['Upcoming', op.filter(x => x.due && x.due > T)], ['No date', op.filter(x => !x.due)], ['Done', dn]];
+  const out = grp.map(([lab, xs]) => xs.length ? `<h3 style="font-size:13px;margin:16px 0 6px;color:${lab === 'Overdue' ? 'var(--bad-ink)' : 'var(--ink-2)'}">${lab} · ${xs.length}</h3><div class="card" style="padding:0">${xs.slice().sort(lab === 'Done' ? () => 0 : ptkSort).map(x => ptkRow(x, T)).join('')}</div>` : '').join('');
+  return out + (V.older && !S.ptkAll ? `<div class="small muted mt">${V.older} task(s) completed over 14 days ago are hidden — <a href="javascript:void(0)" onclick="S.ptkAll=true;ptkRerender()">show all</a></div>` : '');
+}
+/* the whole page; ctl is the shared List / Board / My Tasks switch built by ROUTES.actions */
+function ptkPage(ctl) {
+  const V = ptkView(), mine = ptkMine(), T = V.T, labs = [...new Set(mine.map(x => x.lab).filter(Boolean))].sort();
+  const open = mine.filter(x => x.st !== 'done'), late = open.filter(x => x.due && x.due < T).length, wk = mine.filter(x => x.st === 'done' && x.dn && x.dn >= addDays(T, -6)).length;
+  const bd = S.ptkMode === 'board', u = (typeof me === 'function' && me()) || {};
+  return `<div class="ph"><div><div class="crumb">Overview</div><h1>My Actions</h1><div class="sub">Your own to-do list and quick notes — <b>${esc(u.name || 'you')}</b>. Not linked to any project, raises no reminders and is not counted anywhere else in the Hub.</div></div>${ctl}</div>
+    <div class="ptkAdd"><input type="text" id="ptkNew" maxlength="200" placeholder="Add a task or quick note — press Enter" aria-label="New task" onkeydown="if(event.key==='Enter')ptkAdd()">
+      <select id="ptkPri" aria-label="Priority"><option value="H">High</option><option value="M" selected>Medium</option><option value="L">Low</option></select>
+      <input type="date" id="ptkDue" aria-label="Due date (optional)" title="Due date (optional)">
+      <input type="text" id="ptkLab" maxlength="24" list="ptkLabs" placeholder="Label" aria-label="Label" style="max-width:130px;font:inherit;font-size:12.5px;padding:7px 8px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink)"><datalist id="ptkLabs">${labs.map(l => `<option value="${esc(l)}">`).join('')}</datalist>
+      <button class="btn pri" onclick="ptkAdd()">+ Add</button></div>
+    <div class="ptkStats"><span><b>${open.length}</b> open</span><span${late ? ' style="color:var(--bad-ink)"' : ''}><b>${late}</b> overdue</span><span><b>${wk}</b> done in the last 7 days</span></div>
+    <div class="ptkBar"><div class="vtog" role="group" aria-label="Task layout"><button class="${bd ? 'on' : ''}" onclick="ptkModeSet('board')">▥ Board</button><button class="${bd ? '' : 'on'}" onclick="ptkModeSet('list')">☰ List</button></div>
+      <input type="search" id="ptkQ" placeholder="Search my tasks" value="${esc(S.ptkQ)}" aria-label="Search" oninput="ptkQSet(this.value)">
+      ${labs.length ? `<div class="ptkChips">${labs.map(l => `<button class="ptkChip ${S.ptkLab === l ? 'on' : ''}" onclick="ptkLabSet(decodeURIComponent('${encodeURIComponent(l)}'))">${esc(l)}</button>`).join('')}</div>` : ''}
+      <span class="sp"></span>${mine.some(x => x.st === 'done') ? (S.ptkClr ? `<button class="btn sm warnb" onclick="ptkClearDone()">Confirm — delete all completed</button><button class="btn sm" onclick="S.ptkClr=false;ptkRerender()">Cancel</button>` : `<button class="btn sm" onclick="ptkClearDone()">Clear completed</button>`) : ''}</div>
+    ${mine.length ? (V.all.length ? (bd ? ptkBoard(V) : ptkList(V)) : '<div class="card"><div class="empty">Nothing matches the search / label filter.</div></div>') : '<div class="card"><div class="empty">Nothing here yet. Type above and press Enter — use it for anything you want to keep track of that is not a project action.</div></div>'}
+    <div class="small muted mt">Private to your login — other users do not see these tasks in their Hub pages (hidden, not encrypted). Keep passwords and confidential personnel notes out of it.</div>`;
 }
 </script>
 <style>
