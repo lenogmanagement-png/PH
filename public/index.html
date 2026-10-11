@@ -436,7 +436,7 @@ const CFG = {
      overdue alerts, update cadence, the S-curve as-of point, document ageing,
      the LAP week and every watch list — so it must be the real date, in Labuan
      time, not the machine's UTC date and not a frozen prototype constant. */
-  BUILD: '2026-10-12b',      /* shown in Setup and on the as-of badge — check this after a republish */
+  BUILD: '2026-10-12c',      /* shown in Setup and on the as-of badge — check this after a republish */
   TODAY: (() => {
     try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur' }).format(new Date()); }
     catch (e) { return new Date(Date.now() + 288e5).toISOString().slice(0, 10); }   /* UTC+8, no DST in Malaysia */
@@ -10398,6 +10398,12 @@ function paySave() {
   });
 })();
 </script>
+<style>
+.protoSrch{align-self:center;flex:0 1 380px;min-width:220px}
+.protoSrch input{width:100%;box-sizing:border-box;font:inherit;font-size:13.5px;padding:9px 12px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--ink)}
+.protoSrch input:focus{outline:2px solid var(--brand);outline-offset:-1px}
+@media print{.protoSrch{display:none}}
+</style>
 <script>
 /* =====================================================================
    PROJECT / CONTRACT NAVIGATION REDESIGN
@@ -10495,9 +10501,12 @@ function protoListHtml(kind) {
   const rows = DB.projects.filter(p => p.kind === kind && INPORT(p))
     .sort((a, b) => (b.registerDate || b.awarded || '').localeCompare(a.registerDate || a.awarded || ''));
   const title = kind === 'Project' ? 'Projects' : 'Contracts';
-  const canReg = typeof CAN_REGISTER !== 'undefined' && CAN_REGISTER.includes(role());
-  const head = `<div class="ph"><div><div class="crumb">${title}</div><h1>${title}</h1><div class="sub">Select a ${kind.toLowerCase()} to open its workspace. ${rows.length} live ${kind.toLowerCase()}${rows.length === 1 ? '' : 's'}.</div></div><div class="sp"></div>
-    ${canReg ? `<button class="btn pri" onclick="go('#/register')">+ Register ${kind.toLowerCase()}</button>` : ''}</div>`;
+  /* 2026-10-12c: the "+ Register project / contract" button is REMOVED from these landing pages — registration lives under Initiate →
+     Project & Contract Register. A search box takes its place: type any part of the code, name, client, phase or status. */
+  const q0 = (S.protoQ && S.protoQ[kind]) || '';
+  const noun = kind.toLowerCase(), cnt = n => `<span id="protoCnt">${n === rows.length ? `${rows.length} live ${noun}${rows.length === 1 ? '' : 's'}` : `Showing ${n} of ${rows.length} live ${noun}${rows.length === 1 ? '' : 's'}`}</span>`;
+  const head = `<div class="ph"><div><div class="crumb">${title}</div><h1>${title}</h1><div class="sub">Select a ${noun} to open its workspace. ${cnt(rows.length)}.</div></div><div class="sp"></div>
+    ${rows.length ? `<div class="protoSrch"><input type="search" id="protoQ" placeholder="Search ${noun} name, code or client…" value="${esc(q0)}" autocomplete="off" aria-label="Search ${noun}s" oninput="protoFilter('${kind}',this.value)" onkeydown="if(event.key==='Escape'){this.value='';protoFilter('${kind}','')}"></div>` : ''}</div>`;
   if (!rows.length) return head + `<div class="empty mt">No ${kind.toLowerCase()}s in the register yet.</div>`;
   const body = `<div class="card mt"><div class="tw"><table class="t rk"><thead><tr><th>Code</th><th>${kind}</th><th>Client</th><th>Phase</th><th class="n">${kind === 'Project' ? 'Progress' : 'Ceiling utilisation'}</th><th>Status</th></tr></thead><tbody>
     ${rows.map(p => {
@@ -10507,10 +10516,23 @@ function protoListHtml(kind) {
         ? (p.register !== 'CPO Approved' ? `<span class="b warn">Gate 1 — ${esc(p.register)}</span>` : `<span class="b warn">Gate 2 — baseline not locked</span>`)
         : `<span class="b good">${esc(p.phase || 'Active')}</span>`;
       const pctVal = kind === 'Project' ? pct(m.actual || 0, 0) : (m.util == null ? '—' : pct(m.util, 0));
-      return `<tr class="cl" onclick="go('#/${kind === 'Project' ? 'project' : 'contract'}/${p.id}')"><td class="mono"><b>${esc(p.code)}</b></td><td>${esc(p.name)}</td><td class="small">${esc(p.client || '')}</td><td class="small">${esc(p.phase || '')}</td><td class="n">${pctVal}</td><td>${status}</td></tr>`;
+      const hay = [p.code, p.name, p.client, p.phase, p.site, p.ref, ready ? (p.phase || 'Active') : (p.register !== 'CPO Approved' ? 'Gate 1 ' + p.register : 'Gate 2 baseline not locked')].join(' ').toLowerCase().replace(/\s+/g, ' ');
+      return `<tr class="cl" data-q="${esc(hay)}" onclick="go('#/${kind === 'Project' ? 'project' : 'contract'}/${p.id}')"><td class="mono"><b>${esc(p.code)}</b></td><td>${esc(p.name)}</td><td class="small">${esc(p.client || '')}</td><td class="small">${esc(p.phase || '')}</td><td class="n">${pctVal}</td><td>${status}</td></tr>`;
     }).join('')}
+    <tr id="protoNone" style="display:none"><td colspan="6" class="empty">No ${noun} matches that search.</td></tr>
   </tbody></table></div></div>`;
+  /* the saved query is applied after the page is in the DOM (the list is a string until route() writes it) */
+  if (q0) setTimeout(() => protoFilter(kind, q0, true), 0);
   return head + body;
+}
+/* live filter — hides rows in place, so typing never re-renders (focus and caret stay). Every word typed must appear somewhere in the row. */
+S.protoQ = S.protoQ || {};
+function protoFilter(kind, v, keep) {
+  S.protoQ[kind] = v;
+  const w = String(v || '').toLowerCase().split(/\s+/).filter(Boolean), rows = [...document.querySelectorAll('#view table.rk tbody tr.cl')];
+  let n = 0; rows.forEach(r => { const hit = w.every(t => (r.dataset.q || '').includes(t)); r.style.display = hit ? '' : 'none'; if (hit) n++; });
+  const none = document.getElementById('protoNone'); if (none) none.style.display = rows.length && !n ? '' : 'none';
+  const c = document.getElementById('protoCnt'); if (c) { const noun = kind.toLowerCase(), t = rows.length; c.textContent = n === t ? `${t} live ${noun}${t === 1 ? '' : 's'}` : `Showing ${n} of ${t} live ${noun}${t === 1 ? '' : 's'}`; }
 }
 
 /* ---------- pre-Gate-2 record: the real, unchanged Register / Baseline flow ---------- */
