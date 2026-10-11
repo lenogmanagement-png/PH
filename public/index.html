@@ -436,7 +436,7 @@ const CFG = {
      overdue alerts, update cadence, the S-curve as-of point, document ageing,
      the LAP week and every watch list — so it must be the real date, in Labuan
      time, not the machine's UTC date and not a frozen prototype constant. */
-  BUILD: '2026-10-10f',      /* shown in Setup and on the as-of badge — check this after a republish */
+  BUILD: '2026-10-11a',      /* shown in Setup and on the as-of badge — check this after a republish */
   TODAY: (() => {
     try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur' }).format(new Date()); }
     catch (e) { return new Date(Date.now() + 288e5).toISOString().slice(0, 10); }   /* UTC+8, no DST in Malaysia */
@@ -7139,7 +7139,7 @@ MOD.docrepo = { g: 'Overview', ic: '▤', t: 'Document Repository', m: 7, built:
 }; })();
 </script>
 <style>
-.acPage{max-width:920px;min-width:0}
+.acPage{width:100%;max-width:none;min-width:0}  /* fills the page — follows browser zoom */
 .acMe{flex-wrap:wrap}
 @media (max-width:620px){.acMe .av2{width:42px;height:42px;font-size:16px}}
 .acCard{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}
@@ -7161,7 +7161,8 @@ MOD.docrepo = { g: 'Overview', ic: '▤', t: 'Document Repository', m: 7, built:
    authenticates through Clerk, which stores no password here.
    ================================================================ */
 (function () { const i = ROLES.indexOf('Client (View Only)'); if (i >= 0) { ROLES.splice(i, 1); RASCI.forEach(r => { if (r.length === ROLES.length + 3) r.splice(i + 2, 1); }); } })();
-const VIEW_ANY = ['CPO', 'HOD'];
+const VIEW_ANY = ['CPO', 'HOD'];            /* may use the View-as selector */
+const VIEW_ALL = ['CPO'];                   /* only the CPO may view as EVERY role — the HOD may view as any role except CPO */
 const ADMIN_ROLES = ['CPO', 'HOD'];
 DB.users = DB.users || []; PERSIST.push('users');
 const pwHash = s => { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) >>> 0; return 'h' + h.toString(36); };
@@ -7174,13 +7175,13 @@ const setMe = id => { try { localStorage.setItem('ph2-me', id); } catch (e) { } 
 function me() { const u = uById(meId()); return u && u.st === 'Active' ? u : DB.users.find(x => x.role === 'CPO' && x.st === 'Active') || DB.users[0]; }
 const initials = n => (n || '?').split(/\s+/).map(x => x[0]).join('').slice(0, 2).toUpperCase();
 /* role selector follows the signed-in user */
-function acRoles() { const u = me(); return u && VIEW_ANY.includes(u.role) ? ROLES.slice() : [u ? u.role : ROLES[0]]; }
+function acRoles() { const u = me(); if (!u) return [ROLES[0]]; if (VIEW_ALL.includes(u.role)) return ROLES.slice(); if (VIEW_ANY.includes(u.role)) return ROLES.filter(r => r !== 'CPO'); return [u.role]; }
 function acSyncRole(keep) {
   const sel = $('#roleSel'); if (!sel) return;
   const opts = acRoles(), cur = keep && opts.includes(sel.value) ? sel.value : (me() ? me().role : opts[0]);
   sel.innerHTML = opts.map(r => `<option ${r === cur ? 'selected' : ''}>${r}</option>`).join('');
   sel.disabled = opts.length < 2;
-  const lbl = sel.closest('.fld'); if (lbl) lbl.title = opts.length < 2 ? 'Your account is registered as ' + cur + ' — only CPO and HOD may view as another role' : 'CPO / HOD may view the hub as any role';
+  const lbl = sel.closest('.fld'); if (lbl) lbl.title = opts.length < 2 ? 'Your account is registered as ' + cur + ' — only CPO and HOD may view as another role' : (VIEW_ALL.includes((me() || {}).role) ? 'CPO may view the hub as any role' : 'HOD may view the hub as any role except CPO');
 }
 function acFoot() {
   const el = $('#acctFoot'); if (!el) return; const u = me();
@@ -7247,7 +7248,7 @@ ROUTES.account = () => {
       <label class="s3"><span>Email</span><input id="acMail" value="${esc(u ? u.email : '')}"></label>
       <label class="s2"><span>Phone</span><input id="acPhone" value="${esc(u ? u.phone : '')}"></label>
       <label class="s2"><span>Job title</span><input id="acTitle" value="${esc(u ? u.title : '')}"><span class="hint">title is free text; the system role below drives access</span></label>
-      <label class="s2"><span>System role</span><input value="${esc(u ? u.role : '')}" readonly><span class="hint">${VIEW_ANY.includes(u ? u.role : '') ? 'may view the hub as any role' : 'only a CPO or HOD can change this'}</span></label>
+      <label class="s2"><span>System role</span><input value="${esc(u ? u.role : '')}" readonly><span class="hint">${VIEW_ALL.includes(u ? u.role : '') ? 'may view the hub as any role' : VIEW_ANY.includes(u ? u.role : '') ? 'may view the hub as any role except CPO' : 'only a CPO or HOD can change this'}</span></label>
       <div class="s6"><button class="btn" onclick="acSave()">Save profile</button></div></div>`;
   const switcher = `<div class="small muted" style="margin-bottom:8px">Prototype convenience — sign in as another registered user to see the hub through their access.</div>
     <div class="tw"><table class="t usT"><tbody>${DB.users.filter(x => x.st === 'Active').map(x => `<tr><td><b>${esc(x.name)}</b><div class="small muted">${esc(x.role)}</div></td><td class="small">${esc(x.email)}</td><td style="width:1%">${x.id === (u || {}).id ? '<span class="b good">signed in</span>' : `<button class="btn sm" onclick="acSwitch('${x.id}')">Sign in</button>`}</td></tr>`).join('')}</tbody></table></div>`;
@@ -7266,10 +7267,11 @@ ROUTES.account = () => {
       ${card('Profile', prof, { note: esc(u ? u.role : '') })}
       ${card('Password', pwv + (u && u.mustPw ? '<div class="note-box mt">A temporary password was set by an administrator — please change it now.</div>' : ''), { note: 'prototype only — production uses Clerk sign-in', src: 'stored as a one-way hash; never shown' })}
     </div>
+    ${typeof remCard === 'function' ? remCard() : ''}
     <div class="mt">${card('Signed in as', switcher, { np: true, note: `${DB.users.filter(x => x.st === 'Active').length} active user(s)` })}</div>
     ${adminCard ? `<div class="mt">${adminCard}</div>` : ''}
     <div class="mt">${card('Access rules', `<div class="tw"><table class="t"><thead><tr><th>Role</th><th>May view the hub as</th><th>Commercial data</th></tr></thead><tbody>
-      ${ROLES.map(r => `<tr><td><b>${RK[r]}</b> ${esc(r)}</td><td class="small">${VIEW_ANY.includes(r) ? '<b>any role</b> — full oversight' : 'their own role only'}</td><td class="small">${typeof accOf === 'function' && accOf(r, 'commercial') === 'H' ? '<span class="b bad">Hidden</span>' : '<span class="b good">Visible</span>'}</td></tr>`).join('')}
+      ${ROLES.map(r => `<tr><td><b>${RK[r]}</b> ${esc(r)}</td><td class="small">${VIEW_ALL.includes(r) ? '<b>any role</b> — full oversight' : VIEW_ANY.includes(r) ? '<b>any role except CPO</b>' : 'their own role only'}</td><td class="small">${typeof accOf === 'function' && accOf(r, 'commercial') === 'H' ? '<span class="b bad">Hidden</span>' : '<span class="b good">Visible</span>'}</td></tr>`).join('')}
     </tbody></table></div><div class="small muted mt">Client access has been removed from the hub — external parties receive reports, not logins.</div>`, { np: true, src: 'Setup → Roles, RASCI & Access' })}</div></div><div class="info-box mt">Sign-in is handled inside the Hub for now. It will be replaced by the <b>LENOG master account</b> that already carries the other department systems, so one sign-in reaches the Hub, LGIS and POS. Until that changeover, treat a Hub password as a Hub password — do not reuse a company password here.</div>`;
 };
 ROUTES.signup = () => {
@@ -7287,7 +7289,7 @@ ROUTES.signup = () => {
     </div>`, { note: 'approved by CPO / HOD', src: 'prototype only — the production build registers users through Clerk' })}
     <div class="mt">${card('What each role can do', `<div class="tw"><table class="t"><thead><tr><th>Role</th><th>Typical duties in the hub</th></tr></thead><tbody>
       ${[['CPO', 'Approves registrations, baselines, recovery plans, contract basis and closure. Views as any role.'],
-        ['HOD', 'Reviews and endorses before the CPO; administers accounts and access. Views as any role.'],
+        ['HOD', 'Reviews and endorses before the CPO; administers accounts and access. Views as any role except CPO.'],
         ['Project Manager', 'Owns delivery: progress verification, order approval below threshold, acceptance and claims.'],
         ['Project Control', 'Schedule, cost ledger, SOR pricing, progress updates, CFS and ERP imports.'],
         ['Project Engineer', 'Site execution: update log, toolbox, allocation, progress reporting.'],
@@ -7324,7 +7326,7 @@ MOD.signup = { g: 'Setup', t: 'Register', hide: true, built: true };
   const __nav = renderNav; renderNav = function () { __nav(); acFoot(); };
   const boot = () => { acSyncRole(true); acFoot(); };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(boot, 0)); else setTimeout(boot, 0);
-  const sel = $('#roleSel'); if (sel) sel.addEventListener('change', () => { const u = me(); if (u && !VIEW_ANY.includes(u.role) && sel.value !== u.role) { sel.value = u.role; toast('Your account is registered as ' + u.role); route(); } });
+  const sel = $('#roleSel'); if (sel) sel.addEventListener('change', () => { const u = me(); if (!u) return; if (!VIEW_ANY.includes(u.role) && sel.value !== u.role) { sel.value = u.role; toast('Your account is registered as ' + u.role); route(); } else if (VIEW_ANY.includes(u.role) && !acRoles().includes(sel.value)) { sel.value = u.role; toast('Blocked: only the CPO can view the hub as CPO'); route(); } });
 })();
 </script>
 <style>
@@ -11855,6 +11857,109 @@ const SRV_ROLE = { miss: [] };
   if (/^https?:$/.test(location.protocol)) fetch('/api/auth/me', { headers: { Accept: 'application/json' } }).then(r => r.json()).then(o => { if (o && Array.isArray(o.roles)) { SRV_ROLE.miss = ROLES.filter(r => r !== 'CPO' && !o.roles.includes(r)); try { paint(); } catch (e) { } } }).catch(() => { });
 })();
 </script>
+<script>
+/* ================================================================
+   REMINDER RESET (CPO only)                                             build 2026-10-11a
+   ----------------------------------------------------------------
+   Why: historical data (Dec 2025 – Jan 2026 onwards) is keyed in after the fact, so every item that was
+   already late the day it was entered raises a reminder. The CPO can set a clean baseline.
+
+   How: it is a FILTER on alerts() — the one list that feeds My Actions, nav badges, the bell, the dashboards and
+   every project / contract card. NOTHING in any register is changed, closed or deleted: an action that is overdue
+   stays overdue in Actions & Issues, and the Portfolio KPIs still count it. Only the reminder goes quiet.
+
+   What is silenced (past-due type only — see REM_RX):
+     · dated reminders (action overdue, update-log overdue …) whose due date is BEFORE the cut-off date;
+     · count-based reminders ("4 documents past scheduled issue date", "METC items late", "CFS … days old" …)
+       are muted at their count on the day of the reset. They come back if the count GROWS, and the mute is
+       dropped as soon as the condition clears, so a later recurrence alerts normally.
+   What is never touched: approvals waiting on someone (register / baseline / LAP / VO / contract basis),
+   incidents, NCRs, cost and SPI warnings, recovery plans, upcoming-due items.
+
+   Storage: its own persisted register DB.remset { from, ack:{key:count}, by, on } — client PERSIST + server STORES
+   ('remset' in server/db.js). Generic hub_store row, no schema change. Undo = clear it.
+   ================================================================ */
+DB.remset = DB.remset || {}; PERSIST.push('remset');
+const REM_EDIT = ['CPO'];
+/* titles of the reminders that mean "something is past due / stale" — deliberately a closed list */
+const REM_RX = /overdue|past (?:scheduled issue date|target date|planned finish)|late vs need date|not submitted|outdated|days old|days ago|no manhours recorded|not updated for|not certified after|not invoiced|JCT not submitted|client > \d+ days/i;
+const remPast = a => REM_RX.test((a && a.t) || '');
+/* key = module + record + title with the leading count and any "N d / N days" age taken out, so a growing age
+   does not make the same reminder look new, while per-PO / per-project reminders stay distinct */
+const remNorm = t => String(t || '').replace(/^((?:[^:]*:\s*)?)\d+(?=\s)/, '$1#').replace(/\b\d+\s?(?:d|days)\b/g, '#d');
+const remKey = a => a.mod + '|' + a.pid + '|' + remNorm(a.t);
+const remCount = a => { const m = /^(?:[^:]*:\s*)?(\d+)\s/.exec(a.t || ''); return m ? parseInt(m[1], 10) : 1; };
+
+let remRaw = () => [];          /* the unfiltered list — set by the wrapper below */
+(function () {
+  const __a = alerts;
+  remRaw = () => __a() || [];
+  alerts = function () {
+    const A = __a.apply(this, arguments) || [], R = DB.remset || {};
+    if (!R.from) return A;
+    const ack = R.ack || {};
+    /* drop mutes whose condition has cleared (only once real data is loaded, so an empty boot cannot wipe them) */
+    if (DB.projects && DB.projects.length && Object.keys(ack).length) {
+      const live = {}; A.forEach(a => { if (remPast(a) && !a.due) live[remKey(a)] = 1; });
+      Object.keys(ack).forEach(k => { if (!live[k]) delete ack[k]; });
+    }
+    return A.filter(a => {
+      if (!remPast(a)) return true;
+      if (a.due) return !(a.due < R.from);
+      const k = remKey(a); return !(k in ack && remCount(a) <= ack[k]);
+    });
+  };
+})();
+
+/* what a reset to <from> would hide right now (always counted against the unfiltered list) */
+function remWouldHide(from) {
+  const T = CFG.TODAY;
+  return remRaw().filter(a => remPast(a) && (a.due ? a.due < from : from >= T));
+}
+function remByModule(list) {
+  const m = {}; list.forEach(a => { const n = ((typeof MOD !== 'undefined' && MOD[a.mod]) || {}).t || a.mod; m[n] = (m[n] || 0) + 1; });
+  return Object.entries(m).sort((x, y) => y[1] - x[1]).map(([n, c]) => `${esc(n)} <b>${c}</b>`).join(' · ');
+}
+function remReset() {
+  if (!REM_EDIT.includes(role())) return toast('Blocked: only the CPO resets reminders');
+  const T = CFG.TODAY, from = S.remDate || T;
+  if (from > T) return toast('Blocked: the reset date cannot be in the future');
+  if (!S.remAsk) { S.remAsk = true; return planRender(); }       /* first click arms it, second click confirms */
+  const gone = remWouldHide(from), ack = {};
+  if (from >= T) remRaw().forEach(a => { if (remPast(a) && !a.due) { const k = remKey(a); ack[k] = Math.max(ack[k] || 0, remCount(a)); } });
+  DB.remset = { from, ack, by: actor(), on: T };
+  DB.hist.push({ pid: 0, d: T, by: actor(), a: `Reminders reset — past-due reminders dated before ${fmtD(from)} silenced (${gone.length} hidden). No record changed.` });
+  S.remAsk = false; persist(); planRender(); toast(gone.length + ' past-due reminder(s) cleared — records unchanged');
+}
+function remCancel() { S.remAsk = false; planRender(); }
+function remUndo() {
+  if (!REM_EDIT.includes(role())) return toast('Blocked: only the CPO resets reminders');
+  if (!(DB.remset || {}).from) return;
+  DB.remset = {};
+  DB.hist.push({ pid: 0, d: CFG.TODAY, by: actor(), a: 'Reminder reset undone — past-due reminders show again' });
+  S.remAsk = false; persist(); planRender(); toast('Reset undone — past-due reminders are showing again');
+}
+/* the card on Account Settings — CPO only */
+function remCard() {
+  if (!REM_EDIT.includes(role())) return '';
+  const T = CFG.TODAY, R = DB.remset || {}, from = S.remDate || T, act = !!R.from;
+  const would = remWouldHide(from), hiddenNow = act ? remRaw().length - alerts().length : 0;
+  const state = act
+    ? `<div class="note-box"><b>Reset active.</b> Past-due reminders dated before <b>${fmtD(R.from)}</b> are silenced · set by ${esc(R.by || '—')} on ${fmtD(R.on)} · <b>${hiddenNow}</b> hidden now.</div>`
+    : `<div class="info-box"><b>No reset active.</b> ${remRaw().filter(remPast).length} past-due reminder(s) are showing.</div>`;
+  const body = `${state}
+    <div class="form" style="margin-top:10px">
+      <label class="s2"><span>Silence past-due reminders dated before</span><input type="date" id="remDate" style="max-width:220px" value="${from}" max="${T}" onchange="S.remDate=this.value;S.remAsk=false;planRender()"><span class="hint">default today · cannot be in the future</span></label>
+      <div class="s4" style="align-self:end">${S.remAsk
+        ? `<button class="btn warnb" onclick="remReset()">Confirm — hide ${would.length} reminder(s)</button> <button class="btn" onclick="remCancel()">Cancel</button>`
+        : `<button class="btn pri" onclick="remReset()">Reset reminders</button>`}
+        ${act ? ` <button class="btn" onclick="remUndo()">Undo reset</button>` : ''}</div>
+    </div>
+    <div class="small muted mt">${would.length ? 'Would hide now: ' + remByModule(would) + '.' : 'Nothing past-due to hide at this date.'}</div>
+    <div class="small muted" style="margin-top:6px"><b>Safe by design:</b> no action, issue, milestone or document is closed or changed — the register still shows the true overdue status and the portfolio KPIs still count it. Approvals waiting on someone, incidents, NCRs and cost / SPI warnings are never silenced. A count-based reminder returns if it gets worse.</div>`;
+  return `<div class="mt">${card('Reminder reset', body, { note: 'CPO only', src: 'filter on the reminder list — written to the history log; Undo restores everything' })}</div>`;
+}
+</script>
 <style>
 .svBar{position:fixed;left:50%;transform:translateX(-50%);bottom:14px;z-index:90;display:flex;align-items:center;gap:9px;
   padding:7px 14px;border-radius:22px;font-size:12.5px;font-weight:600;box-shadow:0 6px 22px rgba(0,0,0,.3);border:1px solid var(--line)}
@@ -11938,8 +12043,13 @@ const SRV_ROLE = { miss: [] };
       const out = await r.json();
       if (!r.ok) throw new Error(out.error || r.statusText);
       Object.entries(out.saved || {}).forEach(([k, v]) => { VER[k] = v; last[k] = snap(k); });
+      /* 11a — a register the server does not know (older server files) is skipped silently by writeSome. Say so:
+         'users' is excluded on purpose (the server derives it from hub_auth and never stores it from the browser). */
+      const lost = Object.keys(changes).filter(k => k !== 'users' && !(k in (out.saved || {})) && !(out.conflicts || []).includes(k));
       if (out.conflicts && out.conflicts.length) {
         bar('bad', 'Someone else saved ' + out.conflicts.join(', ') + ' first — reload to pick up their change', true);
+      } else if (lost.length) {
+        bar('bad', 'Not saved on the server: ' + lost.join(', ') + ' — the server files are older than this app. Copy db.js from the build zip and restart the server.', false);
       } else bar('ok', 'Saved');
     } catch (e) {
       bar('bad', 'Not saved — ' + e.message + '. Your screen still has the change; it will retry.', false);
