@@ -436,7 +436,7 @@ const CFG = {
      overdue alerts, update cadence, the S-curve as-of point, document ageing,
      the LAP week and every watch list — so it must be the real date, in Labuan
      time, not the machine's UTC date and not a frozen prototype constant. */
-  BUILD: '2026-10-11b',      /* shown in Setup and on the as-of badge — check this after a republish */
+  BUILD: '2026-10-11c',      /* shown in Setup and on the as-of badge — check this after a republish */
   TODAY: (() => {
     try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur' }).format(new Date()); }
     catch (e) { return new Date(Date.now() + 288e5).toISOString().slice(0, 10); }   /* UTC+8, no DST in Malaysia */
@@ -5301,7 +5301,7 @@ function phaseCal(M) {
 }
 </script>
 <style>
-.ctbar{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px;margin:14px 0}
+.ctbar{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,260px));gap:10px;margin:14px 0}
 .ctbar a{display:block;padding:9px 12px;border:1px solid var(--line);border-radius:var(--radius);background:var(--surface);box-shadow:var(--shadow)}
 .ctbar a.on{border-color:var(--brand);background:var(--brand-50)}
 .ctbar a .s1{display:block;font-size:10.5px;text-transform:uppercase;letter-spacing:.6px;color:var(--ink-3)}
@@ -5364,13 +5364,12 @@ function ctCtx(key, id) {
   return { p };
 }
 function ctBar(p, cur) {
-  const b = cbOf(p.id), s = sorStats(p.id), m = computeMetrics(p);
+  /* 2026-10-11c: the Schedule of Rates, Invoicing & run-rate, Contract cockpit and HSE cards are REMOVED — each already has its own tab
+     (Plan -> Contract Basis / Invoicing & Run-rate, Execute -> HSE) or sidebar entry (Project Cockpit). Order tracking stays: it was not named. */
   const it = (k, s1, s2, on) => `<a href="#/${k}/${p.id}" class="${cur === k ? 'on' : ''}"><span class="s1">${s1}</span><span class="s2">${s2}</span></a>`;
+  const O = (DB.ord || []).filter(o => o.cid === p.id && !o.arc), op = O.filter(oOpen).length;
   return `<div class="ctbar">
-    ${it('ctbase', 'Baseline · Tier 1', `Schedule of Rates <span class="b ${b.st === 'CPO Approved' ? 'good' : b.st === 'Draft' ? 'mute' : 'warn'}">${b.st === 'CPO Approved' ? 'Rev ' + b.rev + ' approved' : b.st}</span>`)}
-    ${it('ctterms', 'Baseline · Tier 1', `Invoicing &amp; run-rate <span class="b ${b.terms.payDays ? 'good' : 'mute'}">${b.terms.payDays ? b.terms.payDays + ' d terms' : 'not set'}</span>`)}
-    ${(() => { const O = (DB.ord || []).filter(o => o.cid === p.id && !o.arc), op = O.filter(oOpen).length; return it('orders', 'Tier 2 · Call-offs', `Order tracking <span class="b ${O.length ? (op ? 'warn' : 'good') : 'mute'}">${O.length ? (op ? op + ' open' : 'all closed') : 'no CFS'}</span>`); })()}
-    ${it('cockpit', 'Overview', `Contract cockpit <span class="small muted">${m.util == null ? 'ceiling TBC' : pct(m.util, 0) + ' drawn'}</span>`)}</div>`;
+    ${it('orders', 'Tier 2 · Call-offs', `Order tracking <span class="b ${O.length ? (op ? 'warn' : 'good') : 'mute'}">${O.length ? (op ? op + ' open' : 'all closed') : 'no CFS'}</span>`)}</div>`;
 }
 const ctHead = (p, title, sub, cur) => `<div class="ph"><div><div class="crumb"><a href="#/budget">Project &amp; Contract Baseline</a> · Contract ${esc(p.code)}</div><h1>${title}</h1><div class="sub">${sub}</div></div></div>${headerStrip(p)}${ctBar(p, cur)}`;
 
@@ -6544,6 +6543,9 @@ const __seedOrd = seedExec; seedExec = function () { __seedOrd(); seedOrd(); };
   #printRoot .t th,#printRoot .t td{padding:3px 5px}
 }
   .card + .pfBar{margin-top:12px}
+  .spRange{display:inline-flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+  .spRange input[type=month]{padding:4px 6px}
+  @media print{.spRange{display:none}}
   .spStats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:10px}
   .spStats .c{border:1px solid var(--line);border-radius:9px;padding:8px 11px;background:var(--surface-2)}
   .spStats .k{font-size:11px;color:var(--ink-3);text-transform:uppercase;letter-spacing:.5px}
@@ -6610,7 +6612,7 @@ const spFmt = (v, tip) => tip ? RM(v) : v >= 1e6 ? (v / 1e6).toFixed(1) + 'M' : 
    is bucketed once. Totals therefore always tie to "Total spent to date", whatever the data looks like. ---- */
 const SP_MK = /^(19|20)\d\d-(0[1-9]|1[0-2])$/;
 const spIdx = k => +k.slice(0, 4) * 12 + (+k.slice(5, 7) - 1), spKey = i => String(Math.floor(i / 12)) + '-' + String(i % 12 + 1).padStart(2, '0');
-function spendSeries(rows, planKeys, maxM) {
+function spendSeries(rows, planKeys, maxM, win) {
   const T = ym(CFG.TODAY), ti = spIdx(T), good = k => SP_MK.test(k || '') && k >= '2000-01' && k <= '2100-12';
   /* 2026-10-11 fix: the axis is built from spend booked up to THIS month (plus the baseline plan, where there is one).
      Before, a single row dated years ahead — a mistyped PO date — pulled the 24-month window forward until today fell off
@@ -6618,39 +6620,73 @@ function spendSeries(rows, planKeys, maxM) {
   const ks0 = rows.map(r => r.k).filter(k => good(k) && k <= T).concat((planKeys || []).filter(good));
   let lo = ti, hi = ti; ks0.forEach(k => { const i = spIdx(k); if (i < lo) lo = i; if (i > hi) hi = i; });
   hi = Math.min(hi, ti + 24); lo = Math.max(lo, hi - (maxM - 1));
+  /* 2026-10-11c: an explicit window (the Portfolio chart's range selector) replaces the automatic one. Spend outside it is not lost:
+     earlier months roll into the opening balance, later ones are counted and named. */
+  if (win && good(win.lo) && good(win.hi)) { lo = spIdx(win.lo); hi = spIdx(win.hi); if (hi < lo) { const t = lo; lo = hi; hi = t; } if (hi - lo + 1 > maxM) lo = hi - (maxM - 1); }
   const n = hi - lo + 1, ks = Array.from({ length: n }, (_, i) => spKey(lo + i));
   const by = { ERP: new Array(n).fill(0), Manpower: new Array(n).fill(0), MISC: new Array(n).fill(0) };
-  let prior = 0, after = 0, undated = 0; const wP = {}, wA = {}, wU = {};
+  let prior = 0, after = 0, undated = 0, fut = 0, post = 0; const wP = {}, wA = {}, wU = {}, wPo = {};
   const tag = (m, r) => { if (!r.w) return; const o = m[r.w.code] || (m[r.w.code] = { id: r.w.id, code: r.w.code, kind: r.w.kind, amt: 0, max: '' }); o.amt += r.amt; if (good(r.k) && r.k > o.max) o.max = r.k; };
   rows.forEach(r => {
     if (!good(r.k)) { undated += r.amt; tag(wU, r); return; }
-    const i = spIdx(r.k) - lo; if (i < 0) { prior += r.amt; tag(wP, r); } else if (i >= n) { after += r.amt; tag(wA, r); } else (by[r.src] || by.MISC)[i] += r.amt;
+    /* spend is booked TO DATE: a row dated after this month is never drawn, whatever the window — it is counted and named */
+    if (r.k > T) { after += r.amt; fut += r.amt; tag(wA, r); return; }
+    const i = spIdx(r.k) - lo; if (i < 0) { prior += r.amt; tag(wP, r); } else if (i >= n) { after += r.amt; post += r.amt; tag(wPo, r); } else (by[r.src] || by.MISC)[i] += r.amt;
   });
   const lst = m => Object.values(m).sort((a, b) => b.amt - a.amt);
   const tot = ks.map((_, i) => by.ERP[i] + by.Manpower[i] + by.MISC[i]);
-  return { ks, by, tot, prior, after, undated, ti: ks.indexOf(T), T, wPrior: lst(wP), wAfter: lst(wA), wUndated: lst(wU) };
+  return { ks, by, tot, prior, after, fut, post, undated, ti: ks.indexOf(T), T, win: !!win, wPrior: lst(wP), wAfter: lst(wA), wPost: lst(wPo), wUndated: lst(wU) };
 }
 /* "— P26-024 RM 952k, C26-003 RM 2k" : who is behind a bucket, linked to that record's cost page, so the stray row / the file to re-import can be found */
 const spWho = (l, max) => l && l.length > 1 ? ` (${l.slice(0, 4).map(o => `<a href="#/${o.kind === 'Contract' ? 'ctcost' : 'cost'}/${o.id}">${esc(o.code)}</a> ${RMc(o.amt)}`).join(', ')}${l.length > 4 ? ` +${l.length - 4} more` : ''})` : l && l.length ? ` (<a href="#/${l[0].kind === 'Contract' ? 'ctcost' : 'cost'}/${l[0].id}">${esc(l[0].code)}</a>)` : '';
-const spNote = s => (s.prior || s.after || s.undated) ? `<div class="small muted" style="margin-top:6px">Also counted in the totals but not drawn: ${s.prior ? `<b>${RMc(s.prior)}</b> booked before ${ymLabel(s.ks[0])}${spWho(s.wPrior)}` : ''}${s.prior && (s.after || s.undated) ? ' · ' : ''}${s.after ? `<b>${RMc(s.after)}</b> dated after ${ymLabel(s.ks[s.ks.length - 1])} — check the PO date${s.wAfter.length ? ' (latest ' + ymLabel(s.wAfter.reduce((m, o) => o.max > m ? o.max : m, '')) + ')' : ''}${spWho(s.wAfter)}` : ''}${s.after && s.undated ? ' · ' : ''}${s.undated ? `<b>${RMc(s.undated)}</b> with no usable booking date — re-import with the PO date column${spWho(s.wUndated)}` : ''}.</div>` : '';
+const spNote = s => (s.prior || s.after || s.undated) ? `<div class="small muted" style="margin-top:6px">Also counted in the totals but not drawn: ${[
+  s.prior ? `<b>${RMc(s.prior)}</b> booked before ${ymLabel(s.ks[0])}${s.win ? ' (earlier than this range)' : ''}${spWho(s.wPrior)}` : '',
+  s.post ? `<b>${RMc(s.post)}</b> booked after ${ymLabel(s.ks[s.ks.length - 1])} (later than this range)${spWho(s.wPost)}` : '',
+  s.fut ? `<b>${RMc(s.fut)}</b> dated after ${ymLabel(s.T)} — check the PO date${s.wAfter.length ? ' (latest ' + ymLabel(s.wAfter.reduce((m, o) => o.max > m ? o.max : m, '')) + ')' : ''}${spWho(s.wAfter)}` : '',
+  s.undated ? `<b>${RMc(s.undated)}</b> with no usable booking date — re-import with the PO date column${spWho(s.wUndated)}` : ''].filter(Boolean).join(' · ')}.</div>` : '';
+/* ---- range selector for the portfolio spend chart. Default = the current calendar year (Jan – Dec), so 2026 reads as a year plan;
+   the cumulative line still runs from the start of the books, so it ties to Total spent to date. ---- */
+function spRangeOf(rows) {
+  const T = ym(CFG.TODAY), Y = T.slice(0, 4), mode = S.spR || 'y:' + Y;
+  const first = rows.map(r => r.k).filter(k => SP_MK.test(k || '') && k <= T).sort()[0] || T;
+  let lo, hi;
+  if (/^y:\d{4}$/.test(mode)) { lo = mode.slice(2) + '-01'; hi = mode.slice(2) + '-12'; }
+  else if (mode === 'l12') { hi = T; lo = spKey(spIdx(T) - 11); }
+  else if (mode === 'all') { hi = T; lo = first; }
+  else { lo = SP_MK.test(S.spFrom || '') ? S.spFrom : Y + '-01'; hi = SP_MK.test(S.spTo || '') ? S.spTo : T; }
+  if (spIdx(hi) < spIdx(lo)) { const t = lo; lo = hi; hi = t; }
+  return { mode, lo, hi, T, Y, first };
+}
+function spRangeSet(v) { S.spR = v; planRender(); }
+function spRangeCustom(which, v) { if (!SP_MK.test(v || '')) return; S[which === 'from' ? 'spFrom' : 'spTo'] = v; S.spR = 'custom'; planRender(); }
+function spRangeCtl(rows, R) {
+  const years = []; const y0 = +R.first.slice(0, 4); for (let y = +R.Y - 1; y >= Math.max(y0, +R.Y - 9); y--) years.push(y);
+  const opts = [['y:' + R.Y, `This year (${R.Y})`], ['l12', 'Last 12 months'], ...years.map(y => ['y:' + y, String(y)]), ['all', 'All time'], ['custom', 'Custom range…']];
+  const sel = `<label class="fld"><span>Range</span><select onchange="spRangeSet(this.value)" aria-label="Spending range">${opts.map(([v, l]) => `<option value="${v}" ${v === R.mode ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`;
+  const cus = R.mode === 'custom' ? `<label class="fld"><span>From</span><input type="month" value="${R.lo}" max="${R.T}" onchange="spRangeCustom('from',this.value)"></label><label class="fld"><span>To</span><input type="month" value="${R.hi}" max="${R.T}" onchange="spRangeCustom('to',this.value)"></label>` : '';
+  return `<span class="spRange">${sel}${cus}</span>`;
+}
 function pfSpendCard() {
   const t = pfTotals(), rows = [].concat(...t.P.map(spendRows), ...t.C.map(spendRows));
   if (!rows.length) return card('Total spending by month', '<div class="empty">No approved cost booked yet.</div>', { fin: 1 });
-  const s = spendSeries(rows, null, 24), L = s.ks, T = s.T, ti = s.ti;
+  const R = spRangeOf(rows), s = spendSeries(rows, null, R.mode === 'all' ? 60 : 36, { lo: R.lo, hi: R.hi }), L = s.ks, T = s.T, ti = s.ti;
   let run = s.prior; const cum = s.tot.map(v => run += v);
-  const grand = s.prior + s.after + s.undated + sum(s.tot, v => v);
-  const cur = ti >= 0 ? s.tot[ti] : 0, last3 = s.tot.slice(Math.max(0, ti - 2), ti + 1), peak = s.tot.indexOf(Math.max(...s.tot));
+  const inRange = sum(s.tot, v => v);
+  const grand = s.prior + s.after + s.undated + inRange;
+  const cur = ti >= 0 ? s.tot[ti] : null;
+  const lastN = ti >= 0 ? s.tot.slice(Math.max(0, ti - 2), ti + 1) : s.tot.slice(-3);
+  const peak = s.tot.indexOf(Math.max(...s.tot)), rl = `${ymLabel(L[0])} – ${ymLabel(L[L.length - 1])}`;
   const stat = (k, v, d) => `<div class="c"><div class="k">${k}</div><div class="v">${v}</div><div class="d">${d}</div></div>`;
   return card('Total spending by month — projects + contracts', `<div class="spStats">
-      ${stat('This month', RMc(cur), ymLabel(T))}
-      ${stat('3-month average', RMc(last3.length ? sum(last3, v => v) / last3.length : 0), 'approved cost per month')}
-      ${stat('Peak month', RMc(s.tot[peak]), ymLabel(L[peak]))}
-      ${stat('Cumulative', RMc(grand), `ties to Total spent to date ${RMc(t.spent)}`)}</div>`
-    + legend([{ n: 'ERP (approved)', c: 'var(--c1)' }, { n: 'Manpower', c: 'var(--c3)' }, { n: 'MISC (approved)', c: 'var(--c4)' }, { n: 'Cumulative (right axis)', c: 'var(--bad)', line: 1 }])
+      ${stat('This month', cur == null ? '—' : RMc(cur), cur == null ? 'not in this range' : ymLabel(T))}
+      ${stat('3-month average', RMc(lastN.length ? sum(lastN, v => v) / lastN.length : 0), ti >= 0 ? 'approved cost per month' : 'last 3 months of the range')}
+      ${stat('Peak month', RMc(s.tot[peak] || 0), s.tot[peak] ? ymLabel(L[peak]) : 'no spend in range')}
+      ${stat('Spend in range', RMc(inRange), `${rl} · of ${RMc(t.spent)} total spent to date`)}</div>`
+    + legend([{ n: 'ERP (approved)', c: 'var(--c1)' }, { n: 'Manpower', c: 'var(--c3)' }, { n: 'MISC (approved)', c: 'var(--c4)' }, { n: 'Cumulative since start (right axis)', c: 'var(--bad)', line: 1 }])
     + spChart('pf', W => combo({ labels: L.map(ymLabel), stacked: true, bars: [{ n: 'ERP', c: 'var(--c1)', v: s.by.ERP }, { n: 'Manpower', c: 'var(--c3)', v: s.by.Manpower }, { n: 'MISC', c: 'var(--c4)', v: s.by.MISC }],
       lines: [{ n: 'Cumulative spend', c: 'var(--bad)', v: cum.map((v, i) => L[i] <= T ? v : null) }], rightLines: true, fmtL: spFmt, h: 250, W, todayIdx: ti >= 0 ? ti : null }), 1000)
     + spNote(s),
-    { fin: 1, note: `${t.P.length} project(s) + ${t.C.length} contract(s)`, src: 'ERP Approved + Manpower + MISC Approved, by booking month · same rule as <code>computeMetrics()</code> / contract cost ledger' });
+    { fin: 1, note: `${t.P.length} project(s) + ${t.C.length} contract(s) · ${rl}`, right: spRangeCtl(rows, R), src: 'ERP Approved + Manpower + MISC Approved, by PO-date month · same rule as <code>computeMetrics()</code> / contract cost ledger · range + earlier + later + undated = Total spent to date' });
 }
 function pfTopCards() {
   const t = pfTotals();
@@ -7464,11 +7500,7 @@ ROUTES.cthse = (id, tab) => {
 };
 MOD.cthse = { g: 'Contract', ic: '✚', t: 'HSE', m: 8, built: true, flow: ['Reported', 'Investigating', 'Actions Assigned', 'Closed'],
   gates: ['Manhours must be booked to a client PO from the order register', 'HSE Officer, PE and PC may record and update; verification and closure stay with HSE', 'LTI / LTIFR derived from the incident log and manhours — never typed', 'An incident closes only when every corrective action is closed'] };
-/* contract bar gets the HSE entry */
-(function () { const __bar = ctBar; ctBar = function (p, cur) {
-  const U = DB.ucua.filter(u => u.pid === p.id && u.st !== 'Closed').length, I = DB.inc.filter(i => i.pid === p.id && i.st !== 'Closed').length, s = ctMhStats(p.id);
-  return __bar(p, cur).replace(/<\/div>\s*$/, `<a href="#/cthse/${p.id}" class="${cur === 'cthse' ? 'on' : ''}"><span class="s1">Safety</span><span class="s2">HSE <span class="b ${U + I ? 'warn' : 'good'}">${U + I ? (U + I) + ' open' : (s.tot / 1e3).toFixed(1) + 'k MH'}</span></span></a></div>`);
-}; })();
+/* 2026-10-11c: the HSE card on the contract bar is removed — HSE has its own Execute tab. */
 /* ---- alerts ---- */
 (function () { const __a = alerts; alerts = function () { const A = __a();
   DB.projects.filter(CT_LIVE).forEach(c => {
