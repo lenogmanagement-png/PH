@@ -436,7 +436,7 @@ const CFG = {
      overdue alerts, update cadence, the S-curve as-of point, document ageing,
      the LAP week and every watch list — so it must be the real date, in Labuan
      time, not the machine's UTC date and not a frozen prototype constant. */
-  BUILD: '2026-10-12e',      /* shown in Setup and on the as-of badge — check this after a republish */
+  BUILD: '2026-10-12f',      /* shown in Setup and on the as-of badge — check this after a republish */
   TODAY: (() => {
     try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur' }).format(new Date()); }
     catch (e) { return new Date(Date.now() + 288e5).toISOString().slice(0, 10); }   /* UTC+8, no DST in Malaysia */
@@ -3131,9 +3131,14 @@ function hbars(items, fmt = RMc, col = 'var(--brand-2)') {
 /* ================= 1. PROGRESS UPDATE ================= */
 const SITE_RX = /install|site|erect|piling|tie-in|construct|restor|landscap|m&e|commission|t&c|roof|hydrotest|pressure test|reinstat/i;
 const progOf = pid => DB.prog.filter(u => u.pid === pid).sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
-const lastSub = p => progOf(p.id).filter(u => ['Submitted', 'Verified'].includes(u.st)).pop() || null;
-const lastVer = p => progOf(p.id).filter(u => u.st === 'Verified').pop() || null;
-const openUpd = p => progOf(p.id).find(u => ['Draft', 'Submitted', 'Returned'].includes(u.st)) || null;
+/* 12f: S-curve HISTORY rows (src 'import' | 'manual', ids PH-…, see bb_schist.js) live in DB.prog beside the PU- updates but are reference data only —
+   they feed the S-curve and the Data points table, and NOTHING else: not "last verified", not next-due / overdue, not the open update, not recovery
+   evidence, not PU numbering. Every genuine-update consumer therefore reads updOf(); only sCurve() and the history screens read progOf(). */
+const isHist = u => !!u && (u.src === 'import' || u.src === 'manual');
+const updOf = pid => progOf(pid).filter(u => !isHist(u));
+const lastSub = p => updOf(p.id).filter(u => ['Submitted', 'Verified'].includes(u.st)).pop() || null;
+const lastVer = p => updOf(p.id).filter(u => u.st === 'Verified').pop() || null;
+const openUpd = p => updOf(p.id).find(u => ['Draft', 'Submitted', 'Returned'].includes(u.st)) || null;
 function cadence(p, d = CFG.TODAY) {
   const act = blMs(p.id).filter(m => m.site && m.s <= d && (m.fc || m.e) >= d && m.prog < 100);
   return act.length ? { cad: 'Daily', why: `site execution in progress — ${act.map(m => m.wbs + ' ' + m.name).join(', ')}`, ms: act } : { cad: 'Weekly', why: 'no site-execution milestone active', ms: [] };
@@ -3164,7 +3169,7 @@ const PC_EDIT = ['Project Control'], VERIFY = ['Project Manager', 'HOD', 'CPO'];
 function updStart(pid) {
   const p = pById(pid); if (!canEdit(PC_EDIT)) return toast('Blocked: only Project Control prepares the progress update');
   if (openUpd(p)) return toast('Blocked: finish the open update first');
-  const n = progOf(pid).length + 1, c = cadence(p);
+  const n = updOf(pid).length + 1, c = cadence(p);
   const u = { id: `PU-${codeN(p)}-${String(n).padStart(3, '0')}`, pid, date: CFG.TODAY, cad: c.cad, st: 'Draft', by: 'Project Control', items: updRows(p).map(r => ({ k: r.k, ms: r.ms, prev: curVal(r.k), now: curVal(r.k) })), fc: Object.fromEntries(blMs(pid).map(m => [m.id, m.fc || m.e])), rm: {}, note: '' };
   DB.prog.push(u); hist(pid, `Progress update ${u.id} started (${c.cad}, cut-off ${fmtD(u.date)})`); persist(); planRender();
 }
@@ -3193,11 +3198,13 @@ function sCurve(p, gran) {
   const lastBy = d => { let x = null; V.forEach(u => { if (u.date <= d && u.snap && u.snap.actual != null) x = u; }); return x; };   // latest WITH data — never a null row
   let pts;
   if (gran === 'week') { pts = []; for (let d = addDays(p.start, 6); d <= addDays(p.end, 6); d = addDays(d, 7)) pts.push({ l: fmtD(d).replace(/ \d{4}$/, ''), d }); }
+  else if (gran === 'day') { pts = []; const e = p.end && p.end >= p.start ? p.end : addDays(p.start, 365); for (let d = p.start, i = 0; d <= e && i < 1500; d = addDays(d, 1), i++) pts.push({ l: fmtD(d).replace(/ \d{4}$/, ''), d }); }   // 12f: one point per calendar day
   else pts = months(p.start, p.end).map(k => ({ l: ymLabel(k), d: monthEnd(k) }));
   const planned = pts.map(x => plannedAt(p, x.d > p.end ? p.end : x.d));
-  const actual = pts.map((x, i) => { const pd = i ? pts[i - 1].d : '0000'; if (pd >= T) return null; const u = lastBy(x.d > T ? T : x.d); return u ? u.snap.actual : null; });
+  const rec = pts.map((x, i) => { const pd = i ? pts[i - 1].d : '0000'; if (pd >= T) return null; return lastBy(x.d > T ? T : x.d); });   // the record that supplies each point (null = none yet)
+  const actual = rec.map(u => u ? u.snap.actual : null);
   const ti = pts.findIndex(x => x.d >= T);
-  return { labels: pts.map(x => x.l), planned, actual, ti: ti < 0 ? null : ti };
+  return { labels: pts.map(x => x.l), planned, actual, ti: ti < 0 ? null : ti, rec, dates: pts.map(x => x.d) };
 }
 S.scGran = 'month'; S.puAll = false;
 ROUTES.progress = (id) => {
@@ -3225,14 +3232,16 @@ ROUTES.progress = (id) => {
       <div class="grid g-32" style="margin-top:10px;align-items:start"><div>${chkList(chk)}</div><div class="actbox">${edU ? `<textarea placeholder="General note (required if no progress this period)" onchange="updSet('${u.id}',0,'note',this.value)">${esc(u.note || '')}</textarea>` : u.note ? `<div class="small"><b>Note:</b> ${esc(u.note)}</div>` : ''}${ctl}</div></div></div>
       ${tbl}<div class="src"><b>Rule</b><span>${rows.some(x => x.k[0] === 'a') ? 'L4 activity % rolls up to the milestone by L4 weight; ' : ''}project % = Σ milestone weight × milestone %. Values change the official S-curve only after verification.</span></div></div>`;
   }
-  const hist_ = H.filter(x => x.st !== 'Draft');
+  const hist_ = typeof schHistRows === 'function' ? schHistRows(p, H.filter(x => x.st !== 'Draft' && !isHist(x))) : H.filter(x => x.st !== 'Draft' && !isHist(x));
   return exHead(p, 'Project Control Section', 'Progress Update', `Project Control updates progress <b>weekly</b>, and <b>daily</b> while a milestone flagged as site execution is active. The update is verified by the <b>PM, HOD or CPO</b>; only verified values move milestone progress, the S-curve and SPI. A delay triggers a <a href="#/recovery/${p.id}">recovery plan</a>.`, 'progress') +
     `<div class="grid g-32">${u ? card('Status', `<div class="kpis">${kpi('Cadence', cd.cad, esc(cd.why).slice(0, 60), cd.cad === 'Daily' ? 'warn' : '')}${kpi('Next due', fmtD(due), due < T ? days(due, T) + ' d overdue' : '', due < T ? 'bad' : '')}${kpi('Last verified', lv ? fmtD(lv.date) : '—', lv ? 'by ' + lv.vBy : '')}</div>`) : upCard}
-      ${card('Progress', gauge(m.actual, m.planned, { label: 'actual · marker = planned ' + pct(m.planned, 1), cls: spiCls(m.spi) }) + `<div class="kpis" style="margin-top:6px">${kpi('Actual', pct(m.actual), 'verified')}${kpi('Planned', pct(m.planned), 'at ' + fmtD(T))}${kpi('SPI', x2(m.spi), m.spi != null && m.spi < CFG.spi.atRisk ? 'below ' + CFG.spi.atRisk : 'threshold ' + CFG.spi.atRisk, spiCls(m.spi))}</div>`, { src: 'milestone progress (verified) · <code>computeMetrics()</code>' })}</div>
+      ${card('Progress', gauge(m.actual, m.planned, { label: 'actual · marker = planned ' + pct(m.planned, 1), cls: spiCls(m.spi) }) + `<div class="kpis" style="margin-top:6px">${kpi('Actual', pct(m.actual), typeof schActCap === 'function' ? schActCap(p) : 'verified')}${kpi('Planned', pct(m.planned), 'baseline at ' + fmtD(T))}${kpi('SPI', x2(m.spi), m.spi != null && m.spi < CFG.spi.atRisk ? 'below ' + CFG.spi.atRisk : 'threshold ' + CFG.spi.atRisk, spiCls(m.spi))}</div>${typeof schMismatch === 'function' ? schMismatch(p, m) : ''}`, { src: 'milestone progress (verified) · <code>computeMetrics()</code>' })}</div>
     ${u ? `<div class="mt">${upCard}</div>` : ''}
-    <div class="mt">${card('S-curve — planned vs actual (verified)', `<div class="vtog" style="margin-bottom:8px"><button class="${S.scGran === 'month' ? 'on' : ''}" onclick="S.scGran='month';planRender()">Monthly</button><button class="${S.scGran === 'week' ? 'on' : ''}" onclick="S.scGran='week';planRender()">Weekly</button></div>` + legend([{ n: 'Planned % (baseline)', c: 'var(--c1)', line: 1 }, { n: 'Actual % (verified updates)', c: 'var(--brand-2)', line: 1 }]) + combo({ labels: sc.labels, lines: [{ n: 'Planned %', c: 'var(--c1)', v: sc.planned, dash: 1 }, { n: 'Actual %', c: 'var(--brand-2)', v: sc.actual }], fmtL: v => Math.round(v) + '%', h: 250, todayIdx: sc.ti }), { src: 'planned = Σ weight × elapsed share of each baseline milestone · actual = latest VERIFIED update with data at each point (never a blank row)' })}</div>
+    ${typeof schBatchBox === 'function' ? schBatchBox(p) : ''}
+    <div class="mt">${card('S-curve — planned vs actual (verified)', `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px"><div class="vtog"><button class="${S.scGran === 'month' ? 'on' : ''}" onclick="S.scGran='month';planRender()">Monthly</button><button class="${S.scGran === 'week' ? 'on' : ''}" onclick="S.scGran='week';planRender()">Weekly</button><button class="${S.scGran === 'day' ? 'on' : ''}" onclick="S.scGran='day';planRender()">Daily</button></div>${typeof schBar === 'function' ? schBar(p) : ''}</div>` + legend([{ n: 'Planned % (baseline)', c: 'var(--c1)', line: 1 }, { n: 'Actual % (verified updates)', c: 'var(--brand-2)', line: 1 }]) + combo({ labels: sc.labels, lines: [{ n: 'Planned %', c: 'var(--c1)', v: sc.planned, dash: 1 }, { n: 'Actual %', c: 'var(--brand-2)', v: sc.actual }], fmtL: v => Math.round(v) + '%', h: 250, todayIdx: sc.ti }), { src: 'planned = Σ weight × elapsed share of each baseline milestone · actual = latest VERIFIED update or verified history point with data at each point (never a blank row)' })}</div>
+    ${typeof schPointsCard === 'function' ? `<div class="mt">${schPointsCard(p, sc)}</div>` : ''}
     <div class="mt">${card('Milestones — forecast vs baseline', `<div class="tw"><table class="t"><thead><tr><th>WBS</th><th>Milestone</th><th class="n">Wt</th><th>Baseline finish</th><th>Forecast</th><th class="n">Slip</th><th style="min-width:110px">Progress</th><th title="Site execution — drives daily cadence">Site</th></tr></thead><tbody>${ms.map(x => { const sl = days(x.e, x.fc || x.e); return `<tr><td class="mono">${x.wbs}</td><td>${esc(x.name)}</td><td class="n">${x.w}</td><td>${fmtD(x.e)}</td><td>${fmtD(x.fc || x.e)}</td><td class="n">${x.prog >= 100 ? '<span class="b good">done</span>' : sl > 0 ? `<span class="b bad">+${sl} d</span>` : '—'}</td><td><div class="progress ${x.prog >= 100 ? '' : plannedFrac(x, T) * 100 - x.prog > 10 ? 'bad' : 'warn'}"><i style="width:${x.prog}%"></i></div><span class="small muted">${pct(x.prog, 0)} vs ${pct(plannedFrac(x, T) * 100, 0)} planned</span></td><td>${canEdit(PC_EDIT) ? `<input type="checkbox" ${x.site ? 'checked' : ''} onchange="msSite(${x.id},this.checked)" aria-label="Site execution">` : x.site ? '✓' : ''}</td></tr>`; }).join('')}</tbody></table></div>`, { np: true, note: 'Site ✓ = daily cadence while active' })}</div>
-      <div class="mt">${card('Update history', `<div class="tw"><table class="t"><thead><tr><th>Update</th><th>Cut-off</th><th>Cadence</th><th>Status</th><th>Verified</th><th class="n">Actual</th><th class="n">Planned</th><th class="n">SPI</th></tr></thead><tbody>${(S.puAll ? hist_ : hist_.slice(0, 12)).map(x => `<tr><td class="mono">${x.id}</td><td>${fmtD(x.date)}</td><td>${x.cad}</td><td><span class="b ${x.st === 'Verified' ? 'good' : x.st === 'Submitted' ? 'warn' : 'bad'}">${x.st}</span></td><td class="small">${x.vBy ? esc(x.vBy) + ' · ' + fmtD(x.vOn) : '—'}</td><td class="n">${x.snap ? pct(x.snap.actual) : '—'}</td><td class="n">${x.snap ? pct(x.snap.planned) : '—'}</td><td class="n ${x.snap ? spiCls(x.snap.spi) : ''}">${x.snap ? x2(x.snap.spi) : '—'}</td></tr>`).join('') || '<tr><td colspan="8" class="empty">No updates yet</td></tr>'}</tbody></table></div>${hist_.length > 12 ? `<div class="bd" style="padding-top:6px"><button class="btn sm" onclick="S.puAll=!S.puAll;planRender()">${S.puAll ? 'Show latest 12' : 'Show all ' + hist_.length}</button></div>` : ''}`, { np: true, note: hist_.length + ' updates' })}</div>`;
+      <div class="mt" id="puHist">${card('Update history', `<div class="tw"><table class="t"><thead><tr><th>Update</th><th>Cut-off</th><th>Cadence</th><th>Status</th><th>Verified</th><th class="n">Actual</th><th class="n">Planned</th><th class="n">SPI</th></tr></thead><tbody>${(S.puAll ? hist_ : hist_.slice(0, 12)).map(x => `<tr><td class="mono">${x.id}</td><td>${fmtD(x.date)}</td><td>${x.cad}</td><td><span class="b ${x.st === 'Verified' ? 'good' : x.st === 'Submitted' ? 'warn' : 'bad'}">${x.st}</span></td><td class="small">${x.vBy ? esc(x.vBy) + ' · ' + fmtD(x.vOn) : '—'}</td><td class="n">${x.snap ? pct(x.snap.actual) : '—'}</td><td class="n">${x.snap ? pct(x.snap.planned) : '—'}</td><td class="n ${x.snap ? spiCls(x.snap.spi) : ''}">${x.snap ? x2(x.snap.spi) : '—'}</td></tr>`).join('') || '<tr><td colspan="8" class="empty">No updates yet</td></tr>'}</tbody></table></div>${hist_.length > 12 ? `<div class="bd" style="padding-top:6px"><button class="btn sm" onclick="S.puAll=!S.puAll;planRender()">${S.puAll ? 'Show latest 12' : 'Show all ' + hist_.length}</button></div>` : ''}`, { np: true, note: hist_.length + ' updates' })}</div>`;
 };
 </script>
 <script>
@@ -3297,7 +3306,7 @@ ROUTES.recovery = (id) => {
   if (r) {
     const ed = recEd(r), sv = recSevere(r), nx = recNext(r), mine = nx.filter(x => x.roles.includes(who)), flow = sv ? REC_FLOW : REC_FLOW.filter(s => s !== 'CPO Review');
     const acts = actsOf(p.id).filter(a => a.src && a.src.ref === r.id);
-    const since = progOf(p.id).filter(u => u.st === 'Verified' && r.appOn && u.date >= r.appOn);
+    const since = updOf(p.id).filter(u => u.st === 'Verified' && r.appOn && u.date >= r.appOn);
     body = `<div class="grid g-32 mt">${card(`${r.id} · ${sv ? 'severe — CPO approval' : 'HOD approval'}`, stepper(flow, r.st === 'Returned' ? 'Draft' : r.st) + (r.st === 'Returned' ? `<div class="note-box" style="margin-top:8px"><b>Returned:</b> ${esc(r.retNote || '')}</div>` : '') +
         `<div class="actbox" style="margin-top:10px">${mine.length ? `${mine.some(x => x.note) ? `<textarea id="recNote" placeholder="${mine.some(x => x.k === 'close') ? 'Closing note — recovered SPI / outcome' : 'Reason for return / comments'}"></textarea>` : ''}<div class="btnrow">${mine.map(x => `<button class="btn ${x.k === 'return' ? 'warnb' : 'pri'}" onclick="recDo('${r.id}','${x.k}')">${esc(x.l)}</button>`).join('')}</div>` : `<div class="small muted">${r.st === 'Approved' ? `Approved ${fmtD(r.appOn)} by ${esc(r.appBy)} · monitoring until SPI ≥ ${x2(r.tSpi)} by ${fmtD(r.target)}.` : `Waiting for <b>${[...new Set(nx.flatMap(x => x.roles))].join(' / ')}</b>. Switch <b>View as</b> to act.`}</div>`}</div>`,
         { note: `trigger at ${fmtD(r.trig.date)}: SPI ${x2(r.trig.spi)}${r.trig.slip.length ? ' · ' + r.trig.slip.length + ' slipping' : ''}` })}
@@ -12353,6 +12362,319 @@ function ptkPage(ctl) {
       <span class="sp"></span>${mine.some(x => x.st === 'done') ? (S.ptkClr ? `<button class="btn sm warnb" onclick="ptkClearDone()">Confirm — delete all completed</button><button class="btn sm" onclick="S.ptkClr=false;ptkRerender()">Cancel</button>` : `<button class="btn sm" onclick="ptkClearDone()">Clear completed</button>`) : ''}</div>
     ${mine.length ? (V.all.length ? (bd ? ptkBoard(V) : ptkList(V)) : '<div class="card"><div class="empty">Nothing matches the search / label filter.</div></div>') : '<div class="card"><div class="empty">Nothing here yet. Type above and press Enter — use it for anything you want to keep track of that is not a project action.</div></div>'}
     <div class="small muted mt">Private to your login — other users do not see these tasks in their Hub pages (hidden, not encrypted). Keep passwords and confidential personnel notes out of it.</div>`;
+}
+</script>
+<style>
+.schBar{display:inline-flex;gap:6px;flex-wrap:wrap;margin-left:auto;align-items:center}
+.schT td,.schT th{white-space:nowrap}
+.schT .src{white-space:normal}
+.schBox{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-start}
+.schBox>.sch1{flex:1 1 440px;min-width:0}
+.schBox textarea{width:100%;min-height:54px;margin-top:6px}
+.schPv td,.schPv th{white-space:nowrap;font-size:12px}
+.schF{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px}
+.schF label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--ink-2)}
+</style>
+<script>
+/* =====================================================================================================================================
+   S-CURVE HISTORY  (build 2026-10-12f)  — Progress Update page: back-fill of past actuals (e.g. V1), Data points table, Daily view.
+   Brief: "S-Curve V2 Feature Brief Rev B" (Project Control). Decisions in force (CPO, 2026-10-12):
+     · History is REFERENCE ONLY — it feeds the S-curve + Data points. It never changes milestone/activity progress (no applyUpd), the headline
+       Actual / Planned / SPI (computeMetrics), "Last verified", next-due / overdue, cadence, recovery evidence or PU- numbering
+       (k_exec.js: isHist / updOf).
+     · Imports go through VERIFICATION as one batch (Project Control submits; PM / HOD / CPO verifies or returns with a reason). Nothing shows on
+       the chart until verified.
+     · FULL REFRESH on verify: an imported batch replaces ALL earlier history for the project (Excel is the truth). A single added/edited point
+       replaces only the point with the same date. Old points stay live until the replacing batch is verified. One pending batch per project.
+     · Record (in DB.prog, no schema change): { id:'PH-<code>-<batch#>-<yyyymmdd>', pid, date, cad:'History', src:'import'|'manual', st:'Submitted'|'Verified'|'Returned',
+         by, items:[], fc:{}, rm:{}, note, snap:{actual,planned,spi,v1Planned}, batch:'HB-<code>-<nnn>', bm:'full'|'point', dl:true (month-end point) }
+     · Rejected rows: Actual blank / outside 0–100, date in the future, before project start, on/after the first genuine update, bad Year/Month/Day.
+     · Clear history: CPO only, history rows only, PU- updates are never touched; backup file = the template format (re-importable).
+   ===================================================================================================================================== */
+S.scAll = false; S.schClr = null;
+let SCH = null;
+const SCH_HDR = ['Year', 'Month', 'Day', 'Actual %', 'Planned % (V1 ref)', 'Remark'];
+const schAllOf = pid => progOf(pid).filter(isHist);
+const schLive = pid => schAllOf(pid).filter(u => u.st === 'Verified');
+const schPendOf = pid => schAllOf(pid).filter(u => u.st !== 'Verified');
+const schPad = n => String(n).padStart(3, '0');
+const schR2 = v => Math.round(v * 100) / 100;
+const schFirstGen = p => { const d = updOf(p.id).filter(u => ['Submitted', 'Verified', 'Returned'].includes(u.st)).map(u => u.date).sort(); return d[0] || null; };
+function schBatches(pid) {
+  const g = {}; schAllOf(pid).forEach(u => { (g[u.batch || u.id] = g[u.batch || u.id] || []).push(u); });
+  return Object.keys(g).map(id => { const rows = g[id].sort((a, b) => a.date.localeCompare(b.date)), f = rows[0];
+    return { id, rows, n: rows.length, first: f.date, last: rows[rows.length - 1].date, st: f.st, mode: f.bm || (f.src === 'manual' ? 'point' : 'full'), src: f.src, by: f.by, subOn: f.subOn, vBy: f.vBy, vOn: f.vOn, retNote: f.retNote, retBy: f.retBy }; })
+    .sort((a, b) => a.last.localeCompare(b.last) || a.id.localeCompare(b.id));
+}
+function schNextBatch(p) {
+  const rx = new RegExp('HB-' + codeN(p) + '-(\\d+)'); let n = 0;
+  DB.hist.forEach(h => { if (h.pid === p.id) { const m = rx.exec(h.a || ''); if (m) n = Math.max(n, +m[1]); } });
+  schAllOf(p.id).forEach(u => { const m = rx.exec(u.batch || ''); if (m) n = Math.max(n, +m[1]); });
+  return n + 1;
+}
+const schWho = () => (typeof actor === 'function' ? actor() : role());
+const schMonthLbl = d => MON[+d.slice(5, 7) - 1] + ' ' + d.slice(0, 4);
+
+/* ---------- validation of ONE row (shared by the Excel import and the Add / Edit point modal) ---------- */
+function schCheck(p, o) {
+  const T = CFG.TODAY, y = +o.y, m = +o.m, d = o.d === '' || o.d == null ? null : +o.d, out = { why: '', warn: '', date: null, dl: d == null };
+  if (!Number.isInteger(y) || y < 1990 || y > 2100) { out.why = 'Year is missing or not a valid year'; return out; }
+  if (!Number.isInteger(m) || m < 1 || m > 12) { out.why = 'Month is missing or not a valid month'; return out; }
+  const ym = y + '-' + String(m).padStart(2, '0');
+  if (d != null) { if (!Number.isInteger(d) || d < 1 || d > +monthEnd(ym).slice(8, 10)) { out.why = 'Day ' + o.d + ' does not exist in ' + schMonthLbl(ym + '-01'); return out; } out.date = ym + '-' + String(d).padStart(2, '0'); }
+  else { out.date = monthEnd(ym); if (out.date > T && ym === T.slice(0, 7)) { out.date = T; out.dl = false; out.warn = 'month-end is in the future — dated today (' + fmtD(T) + ')'; } }
+  const a = o.act;
+  if (a == null || a === '' || typeof a !== 'number' || !isFinite(a)) { out.why = 'Actual % is blank or not a number'; return out; }
+  if (a < 0 || a > 100) { out.why = 'Actual % ' + a + ' is outside 0–100'; return out; }
+  if (out.date > T) { out.why = 'date ' + fmtD(out.date) + ' is in the future'; return out; }
+  if (p.start && out.date < p.start) { out.why = 'date ' + fmtD(out.date) + ' is before the project start (' + fmtD(p.start) + ')'; return out; }
+  const fg = schFirstGen(p); if (fg && out.date >= fg) { out.why = 'date ' + fmtD(out.date) + ' is on or after the first progress update (' + fmtD(fg) + ') — history only fills the time before updates began'; return out; }
+  if (p.end && out.date > p.end && !out.warn) out.warn = 'after the planned end (' + fmtD(p.end) + ') — not drawn on the chart';
+  return out;
+}
+
+/* ---------- Excel / paste parsing ---------- */
+const schNorm = s => String(s == null ? '' : s).replace(/[\r\n]+/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+function schMonthNo(v) {
+  if (v == null || v === '') return NaN;
+  if (typeof v === 'number') return v;
+  if (v instanceof Date) return v.getUTCMonth() + 1;
+  const t = String(v).trim().toLowerCase(); if (/^\d+$/.test(t)) return +t;
+  const i = MON.findIndex(x => t.slice(0, 3) === x.toLowerCase()); return i < 0 ? NaN : i + 1;
+}
+function schCell(v, isPctFmt) {            /* → { v:number|null, bad:bool, pctStr:bool, pctFmt:bool } */
+  if (v == null || (typeof v === 'string' && !v.trim())) return { v: null, bad: false, pctStr: false, pctFmt: false };
+  if (typeof v === 'number') return isFinite(v) ? { v, bad: false, pctStr: false, pctFmt: !!isPctFmt } : { v: null, bad: true };
+  const t = String(v).trim(), ps = /%\s*$/.test(t), n = parseFloat(t.replace(/%/g, '').replace(/,/g, '').trim());
+  return isNaN(n) ? { v: null, bad: true } : { v: n, bad: false, pctStr: ps, pctFmt: false };
+}
+function schParse(rows, p, opt) {
+  opt = opt || {}; const fmt = opt.fmt || new Set();
+  let hi = -1, ix = {};
+  for (let r = 0; r < Math.min(rows.length, 12) && hi < 0; r++) {
+    const h = (rows[r] || []).map(schNorm), f = re => h.findIndex(x => re.test(x));
+    const c = { y: f(/^year$/), m: f(/^month$/), d: f(/^day$/), a: f(/^actual( ?%)?$/), p: f(/^planned/), r: f(/^remarks?$/) };
+    if (c.y >= 0 && c.m >= 0 && c.a >= 0) { hi = r; ix = c; }
+  }
+  if (hi < 0) return { err: 'Header row not found. Expected columns: ' + SCH_HDR.join(' | ') + ' (Year, Month and Actual % are required; Day, Planned % and Remark are optional).' };
+  const items = [];
+  for (let r = hi + 1; r < rows.length; r++) {
+    const row = rows[r] || []; if (!row.some(x => x != null && String(x).trim() !== '')) continue;
+    const at = c => (c >= 0 ? row[c] : null), pf = c => fmt.has(r + ',' + c);
+    items.push({ row: r + 1, y: schCell(at(ix.y)).v, m: schMonthNo(at(ix.m)), d: ix.d >= 0 ? schCell(at(ix.d)).v : null, a: schCell(at(ix.a), pf(ix.a)), pl: ix.p >= 0 ? schCell(at(ix.p), pf(ix.p)) : { v: null }, rm: ix.r >= 0 ? String(at(ix.r) == null ? '' : at(ix.r)).trim() : '' });
+  }
+  /* fraction handling: a cell formatted % in Excel is a fraction (0.45 → 45 %); a text "45%" is already a percent; if NOTHING carries a % and every number in the
+     column is ≤ 1, the column is read as fractions — shown as a switch in the preview so a genuinely tiny (<1 %) history can be flipped back. */
+  const nums = items.map(i => i.a).filter(c => c.v != null && !c.pctStr && !c.pctFmt).map(c => c.v), anyPctFmt = items.some(i => i.a.pctFmt);
+  const autoFrac = !anyPctFmt && nums.length > 0 && Math.max(...nums) > 0 && nums.every(v => v <= 1), frac = opt.frac == null ? autoFrac : !!opt.frac;
+  const conv = c => c.v == null ? null : schR2(c.pctStr ? c.v : c.pctFmt ? c.v * 100 : frac ? c.v * 100 : c.v);
+  const ok = [], rej = [], warn = [], seen = {};
+  items.forEach(i => {
+    if (i.a.bad) return rej.push({ row: i.row, why: 'Actual % is not a number' });
+    const o = { y: i.y, m: i.m, d: i.d, act: conv(i.a) }, ck = schCheck(p, o);
+    if (ck.why) return rej.push({ row: i.row, why: ck.why });
+    const plv = i.pl.v == null ? null : conv(i.pl), rec = { row: i.row, date: ck.date, dl: ck.dl, act: o.act, v1: plv != null && plv >= 0 && plv <= 100 ? plv : null, rm: i.rm, warn: ck.warn };
+    if (plv != null && rec.v1 == null) warn.push('Row ' + i.row + ': Planned % (V1 ref) ' + plv + ' is outside 0–100 — ignored');
+    if (ck.warn) warn.push('Row ' + i.row + ': ' + ck.warn);
+    if (seen[ck.date]) { warn.push('Rows ' + seen[ck.date].row + ' and ' + i.row + ' are both dated ' + fmtD(ck.date) + ' — the last one wins'); ok.splice(ok.indexOf(seen[ck.date]), 1); }
+    seen[ck.date] = rec; ok.push(rec);
+  });
+  ok.sort((a, b) => a.date.localeCompare(b.date));
+  const dec = []; ok.forEach((r, k) => { if (k && r.act < ok[k - 1].act) dec.push(fmtD(r.date) + ' (' + r.act + '% after ' + ok[k - 1].act + '%)'); });
+  if (dec.length) warn.push('Actual % decreases at ' + dec.length + ' point(s): ' + dec.slice(0, 4).join('; ') + (dec.length > 4 ? ' …' : '') + ' — allowed, please check.');
+  return { rows: ok, rej, warn, autoFrac, frac, total: items.length };
+}
+
+/* ---------- import modal ---------- */
+function schTemplateWb() {
+  const wb = XLSX.utils.book_new(), ws = XLSX.utils.aoa_to_sheet([SCH_HDR]); ws['!cols'] = [{ wch: 8 }, { wch: 10 }, { wch: 6 }, { wch: 12 }, { wch: 20 }, { wch: 40 }];
+  XLSX.utils.book_append_sheet(wb, ws, 'S-curve history');
+  const notes = [['How to fill this template'], ['One row per history point. Year, Month and Actual % are required.'], ['Month: Jan / January or 1–12.   Day: leave blank for a monthly point (dated month-end); fill it for a daily point.'], ['Actual %: 45, 45% or 0.45 (a cell formatted as %). Must be 0–100.'], ['Planned % (V1 ref): optional, kept for reference only — the Hub planned line always comes from the baseline.'], ['Dates must be after the project start, not in the future, and before the first progress update made in the Hub.'], ['The file is treated as the FULL history: on verification it replaces all earlier history for the project. Progress updates (PU-…) are never touched.']];
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(notes), 'Notes'); return wb;
+}
+function schTemplate() {
+  if (!(canEdit(PC_EDIT) || VERIFY.includes(role()))) return toast('Blocked: Project Control, PM, HOD or CPO');
+  if (!window.XLSX) return xCsv('S-Curve_History_Template.csv', SCH_HDR.map(h => [h, () => '']), []);
+  XLSX.writeFile(schTemplateWb(), 'S-Curve_History_Template.xlsx');
+}
+function schOpen(pid) {
+  if (!canEdit(PC_EDIT)) return toast('Blocked: only Project Control imports S-curve history');
+  if (!window.XLSX) return toast('Excel reader not loaded — use paste instead');
+  SCH = { pid, res: null, file: '', raw: null, fmt: new Set(), frac: null }; schRender();
+}
+function schRender() {
+  const r = SCH.res, p = pById(SCH.pid);
+  $('#modalRoot').innerHTML = `<div class="mask" onclick="if(event.target===this)closeModal()"><div class="modal" role="dialog" aria-modal="true"><div class="mh"><h3>Import S-curve history — ${esc(p.code)}</h3><button class="x" onclick="closeModal()" aria-label="Close">×</button></div>
+    <div class="mb" id="schBody"><div class="small muted" style="margin-bottom:6px">Expected header row (order does not matter; spacing / line breaks are ignored):</div><div class="hdrs">${SCH_HDR.join(' | ')}</div>
+      <div class="info-box" style="margin-top:10px">Back-fills actual progress from <b>before</b> the first progress update made in the Hub. <b>This file is treated as the full history</b>: once a PM / HOD / CPO verifies the batch it replaces all earlier history for this project. Nothing is drawn until then. Milestone progress, the headline Actual / SPI and the progress-update workflow are <b>not</b> changed. Day blank = monthly point (month-end).</div>
+      <div class="grid g2" style="margin-top:12px"><div class="imp" id="schDrop"><div style="font-weight:650;margin-bottom:6px">Choose file (.xlsx / .csv)</div><input type="file" id="schFile" accept=".xlsx,.xls,.xlsm,.csv" onchange="schRead(this.files[0])"><div class="small muted" style="margin-top:6px">first sheet is read</div></div>
+      <div><div style="font-weight:650;margin-bottom:6px;font-size:13px">…or paste from Excel</div><textarea class="paste" id="schPaste" placeholder="Copy the rows including the header row in Excel, paste here"></textarea><button class="btn sm" style="margin-top:6px" onclick="schPasteRead()">Read pasted rows</button></div></div>
+      ${r ? schPreviewHtml(r) : ''}</div>
+    <div class="mf"><span class="sp"></span><button class="btn" onclick="closeModal()">Cancel</button><button class="btn pri" id="schGo" ${r && !r.err && r.rows.length ? '' : 'disabled'} onclick="schApply()">${r && !r.err ? `Submit ${r.rows.length} point(s) for verification` : 'Submit for verification'}</button></div></div></div>`;
+  const dz = $('#schDrop'); if (dz) { ['dragover', 'dragenter'].forEach(e => dz.addEventListener(e, ev => { ev.preventDefault(); dz.classList.add('drag'); })); ['dragleave', 'drop'].forEach(e => dz.addEventListener(e, ev => { ev.preventDefault(); dz.classList.remove('drag'); })); dz.addEventListener('drop', ev => ev.dataTransfer.files[0] && schRead(ev.dataTransfer.files[0])); }
+}
+function schPreviewHtml(r) {
+  if (r.err) return `<div class="errsum" style="margin-top:12px">${esc(r.err)}</div>`;
+  const live = schLive(SCH.pid), liveD = new Set(live.map(u => u.date)), fileD = new Set(r.rows.map(x => x.date));
+  const repl = r.rows.filter(x => liveD.has(x.date)).length, nw = r.rows.length - repl, drop = live.filter(u => !fileD.has(u.date)).length, pend = schPendOf(SCH.pid);
+  return `<div class="small muted" style="margin:12px 0 8px">${esc(SCH.file)} · ${r.total} rows read</div>
+    <div class="kpis">${kpi('New', nw, 'dates not in history yet')}${kpi('Replaces existing history', repl, drop ? drop + ' more dropped — not in this file' : live.length ? 'same dates' : 'no history yet', drop ? 'warn' : '')}${kpi('Rejected', r.rej.length, r.rej.length ? 'fix and re-upload' : '', r.rej.length ? 'bad' : '')}</div>
+    ${r.autoFrac || r.frac ? `<div class="warnline"><label style="display:flex;gap:8px;align-items:center;cursor:pointer"><input type="checkbox" ${r.frac ? 'checked' : ''} onchange="schFracSet(this.checked)"> Actual % values are read as <b>fractions</b> (0.45 = 45 %) — every number is ≤ 1 and no cell is formatted as %. Untick if the project really was below 1 % complete.</label></div>` : ''}
+    ${pend.length ? `<div class="warnline">A history batch (${esc(schBatches(SCH.pid).filter(b => b.st !== 'Verified')[0].id)}, ${schBatches(SCH.pid).filter(b => b.st !== 'Verified')[0].st.toLowerCase()}) is still pending — submitting this file replaces it.</div>` : ''}
+    ${r.warn.slice(0, 12).map(w => `<div class="warnline">${esc(w)}</div>`).join('')}${r.warn.length > 12 ? `<div class="small muted">… and ${r.warn.length - 12} more warning(s)</div>` : ''}
+    ${r.rej.length ? `<details open style="margin-top:10px"><summary class="small"><b>${r.rej.length} row(s) rejected</b> — not imported</summary><ul class="small">${r.rej.slice(0, 30).map(x => `<li>Row ${x.row}: ${esc(x.why)}</li>`).join('')}${r.rej.length > 30 ? `<li>… and ${r.rej.length - 30} more</li>` : ''}</ul></details>` : ''}
+    ${r.rows.length ? `<div class="tw" style="margin-top:10px;max-height:240px;overflow:auto"><table class="t schPv"><thead><tr><th>Date</th><th class="n">Actual %</th><th class="n">Planned % (baseline)</th><th class="n">Planned % (V1 ref)</th><th>Remark</th></tr></thead><tbody>${r.rows.slice(0, 40).map(x => `<tr><td>${fmtD(x.date)}${x.dl ? ' <span class="small muted">month-end</span>' : ''}</td><td class="n">${x.act.toFixed(2)}</td><td class="n">${plannedAt(pById(SCH.pid), x.date).toFixed(2)}</td><td class="n">${x.v1 == null ? '—' : x.v1.toFixed(2)}</td><td class="small">${esc(x.rm)}</td></tr>`).join('')}</tbody></table></div>${r.rows.length > 40 ? `<div class="small muted">first 40 of ${r.rows.length} shown</div>` : ''}` : ''}`;
+}
+function schReparse() {
+  const p = pById(SCH.pid), r = schParse(SCH.raw, p, { fmt: SCH.fmt, frac: SCH.frac }); SCH.res = r; schRender();
+}
+function schFracSet(on) { SCH.frac = !!on; schReparse(); }
+function schRead(file) {
+  if (!file) return; if (!window.XLSX) return toast('Excel reader not loaded — use paste instead');
+  const rd = new FileReader(); rd.onload = e => { let wb; try { wb = XLSX.read(new Uint8Array(e.target.result), { type: 'array', cellDates: true, cellNF: true }); } catch (x) { return toast('Could not read the file'); }
+    const ws = wb.Sheets[wb.SheetNames[0]], rows = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: null }), fmt = new Set();
+    try { const rg = XLSX.utils.decode_range(ws['!ref']); for (let R = rg.s.r; R <= rg.e.r; R++) for (let C = rg.s.c; C <= rg.e.c; C++) { const c = ws[XLSX.utils.encode_cell({ r: R, c: C })]; if (c && typeof c.v === 'number' && c.z && /%/.test(String(c.z))) fmt.add((R - rg.s.r) + ',' + (C - rg.s.c)); } } catch (x) { }
+    SCH.file = file.name; SCH.raw = rows; SCH.fmt = fmt; SCH.frac = null; schReparse(); }; rd.readAsArrayBuffer(file);
+}
+function schPasteRead() {
+  const t = ($('#schPaste') || {}).value || ''; if (!t.trim()) return toast('Paste the rows first');
+  SCH.file = 'pasted rows'; SCH.raw = t.replace(/\r/g, '').split('\n').map(l => l.split('\t')); SCH.fmt = new Set(); SCH.frac = null; schReparse();
+}
+function schMake(p, x, bid, bn, mode, src) {
+  const T = CFG.TODAY, planned = plannedAt(p, x.date), who = schWho();
+  return { id: `PH-${codeN(p)}-${schPad(bn)}-${x.date.replace(/-/g, '')}`, pid: p.id, date: x.date, cad: 'History', src, st: 'Submitted', by: who, subOn: T, items: [], fc: {}, rm: {}, note: x.rm || '', dl: !!x.dl, bm: mode, batch: bid,
+    snap: { actual: x.act, planned: schR2(planned), spi: planned > 0 ? Math.round(x.act / planned * 100) / 100 : null, v1Planned: x.v1 == null ? null : x.v1 } };
+}
+function schApply() {
+  if (!canEdit(PC_EDIT)) return toast('Blocked: only Project Control imports S-curve history');
+  const r = SCH && SCH.res; if (!r || r.err || !r.rows.length) return;
+  const p = pById(SCH.pid), bn = schNextBatch(p), bid = `HB-${codeN(p)}-${schPad(bn)}`, old = schBatches(p.id).filter(b => b.st !== 'Verified');
+  DB.prog = DB.prog.filter(u => !(u.pid === p.id && isHist(u) && u.st !== 'Verified'));
+  r.rows.forEach(x => DB.prog.push(schMake(p, x, bid, bn, 'full', 'import')));
+  const live = schLive(p.id).length;
+  hist(p.id, `S-curve history batch ${bid} submitted for verification — ${r.rows.length} point(s), ${schMonthLbl(r.rows[0].date)} → ${schMonthLbl(r.rows[r.rows.length - 1].date)}, from ${SCH.file}${r.rej.length ? ', ' + r.rej.length + ' row(s) rejected' : ''}; replaces all earlier history on verification${live ? ' (' + live + ' verified point(s) now live)' : ''}${old.length ? '; replaced pending batch ' + old.map(b => b.id).join(', ') : ''}`);
+  SCH = null; persist(); closeModal(); planRender(); toast(`${bid} submitted — ${r.rows.length} point(s) wait for PM / HOD / CPO verification`);
+}
+
+/* ---------- verify / return / withdraw ---------- */
+function schVerify(bid) {
+  if (!VERIFY.includes(role())) return toast('Blocked: PM, HOD or CPO verifies S-curve history');
+  const rows = DB.prog.filter(u => u.batch === bid && isHist(u) && u.st === 'Submitted'); if (!rows.length) return toast('Blocked: nothing to verify');
+  const p = pById(rows[0].pid), n = (($('#schNote') || {}).value || '').trim(), mode = rows[0].bm || 'full', dates = new Set(rows.map(u => u.date)), T = CFG.TODAY;
+  const gone = DB.prog.filter(u => u.pid === p.id && isHist(u) && u.batch !== bid && (mode === 'full' ? true : dates.has(u.date) && u.st === 'Verified'));
+  DB.prog = DB.prog.filter(u => !gone.includes(u));
+  rows.forEach(u => { u.st = 'Verified'; u.vBy = role(); u.vOn = T; u.vNote = n; });
+  hist(p.id, `S-curve history batch ${bid} verified by ${role()} — ${rows.length} point(s) now drawn on the S-curve${gone.length ? '; ' + gone.length + ' earlier history point(s) replaced' : ''}${n ? ' — ' + n : ''}`);
+  persist(); refreshProjSel(); planRender(); toast(`${bid} verified — ${rows.length} point(s) on the S-curve`);
+}
+function schReturn(bid) {
+  if (!VERIFY.includes(role())) return toast('Blocked: PM, HOD or CPO verifies S-curve history');
+  const n = (($('#schNote') || {}).value || '').trim(); if (!n) return toast('Blocked: enter the reason for return');
+  const rows = DB.prog.filter(u => u.batch === bid && isHist(u) && u.st === 'Submitted'); if (!rows.length) return toast('Blocked: nothing to return');
+  rows.forEach(u => { u.st = 'Returned'; u.retNote = n; u.retBy = role(); });
+  hist(rows[0].pid, `S-curve history batch ${bid} returned to Project Control — ${n}`); persist(); planRender(); toast(`${bid} returned`);
+}
+function schWithdraw(bid) {
+  if (!canEdit(PC_EDIT)) return toast('Blocked: only Project Control withdraws a history batch');
+  const rows = DB.prog.filter(u => u.batch === bid && isHist(u) && u.st !== 'Verified'); if (!rows.length) return;
+  DB.prog = DB.prog.filter(u => !rows.includes(u)); hist(rows[0].pid, `S-curve history batch ${bid} ${rows[0].st === 'Returned' ? 'discarded' : 'withdrawn'} by Project Control (${rows.length} point(s))`);
+  persist(); planRender(); toast(`${bid} removed`);
+}
+
+/* ---------- Add / edit one history point ---------- */
+function schPointOpen(pid, id) {
+  if (!canEdit(PC_EDIT)) return toast('Blocked: only Project Control adds or edits history points');
+  const p = pById(pid); if (!p) return;
+  if (schBatches(p.id).some(b => b.st === 'Submitted')) return toast('Blocked: a history batch is waiting for verification — verify or return it first');
+  const u = id ? DB.prog.find(x => x.id === id && isHist(x)) : null;
+  SCH = { pid: p.id, edit: u ? u.id : '' }; const d = u ? u.date : '', T = CFG.TODAY;
+  $('#modalRoot').innerHTML = `<div class="mask" onclick="if(event.target===this)closeModal()"><div class="modal" role="dialog" aria-modal="true"><div class="mh"><h3>${u ? 'Edit' : 'Add'} history point — ${esc(p.code)}</h3><button class="x" onclick="closeModal()" aria-label="Close">×</button></div>
+    <div class="mb"><div class="info-box">One history point, same rules as the import. It lands as <b>Submitted</b> and is drawn only after a PM / HOD / CPO verifies it; a verified point on the same date is replaced at that moment. Day blank = monthly point (month-end).</div>
+      <div class="schF" style="margin-top:12px"><label>Year<input class="ti" id="schY" type="number" min="1990" max="2100" value="${d ? d.slice(0, 4) : T.slice(0, 4)}" ${u ? 'disabled' : ''}></label>
+        <label>Month<select class="ti" id="schM" ${u ? 'disabled' : ''}>${MON.map((mn, i) => `<option value="${i + 1}" ${d && +d.slice(5, 7) === i + 1 ? 'selected' : ''}>${mn}</option>`).join('')}</select></label>
+        <label>Day (optional)<input class="ti" id="schD" type="number" min="1" max="31" value="${u && !u.dl ? +d.slice(8, 10) : ''}" ${u ? 'disabled' : ''}></label>
+        <label>Actual %<input class="ti" id="schA" type="number" min="0" max="100" step="0.01" value="${u ? u.snap.actual : ''}"></label>
+        <label>Planned % (V1 ref, optional)<input class="ti" id="schP" type="number" min="0" max="100" step="0.01" value="${u && u.snap.v1Planned != null ? u.snap.v1Planned : ''}"></label></div>
+      <label class="small muted" style="display:block;margin-top:10px">Remark<input class="ti" id="schR" style="width:100%" value="${u ? esc(u.note || '') : ''}"></label>
+      <div class="errsum" id="schErr" style="margin-top:10px;display:none"></div></div>
+    <div class="mf"><span class="sp"></span><button class="btn" onclick="closeModal()">Cancel</button><button class="btn pri" onclick="schPointSave()">Submit for verification</button></div></div></div>`;
+}
+function schPointSave() {
+  if (!canEdit(PC_EDIT)) return toast('Blocked: only Project Control adds or edits history points');
+  const p = pById(SCH.pid), v = id => ($('#' + id) || {}).value, num = s => (s == null || String(s).trim() === '' ? null : +s), err = t => { const e = $('#schErr'); e.textContent = t; e.style.display = 'block'; };
+  if (schBatches(p.id).some(b => b.st === 'Submitted')) return err('A history batch is waiting for verification — verify or return it first');
+  const o = { y: num(v('schY')), m: num(v('schM')), d: num(v('schD')), act: num(v('schA')) }, ck = schCheck(p, o); if (ck.why) return err(ck.why);
+  const pl = num(v('schP')); if (pl != null && !(pl >= 0 && pl <= 100)) return err('Planned % (V1 ref) must be 0–100');
+  const x = { date: ck.date, dl: ck.dl, act: schR2(o.act), v1: pl == null ? null : schR2(pl), rm: (v('schR') || '').trim() }, cur = schLive(p.id).find(u => u.date === x.date);
+  if (cur && cur.snap.actual === x.act && (cur.snap.v1Planned ?? null) === x.v1 && (cur.note || '') === x.rm) return err('No change — this date already holds these values');
+  const bn = schNextBatch(p), bid = `HB-${codeN(p)}-${schPad(bn)}`;
+  DB.prog = DB.prog.filter(u => !(u.pid === p.id && isHist(u) && u.st !== 'Verified'));
+  DB.prog.push(schMake(p, x, bid, bn, 'point', 'manual'));
+  hist(p.id, `S-curve history point ${fmtD(x.date)} = ${x.act}% submitted for verification (${bid})${cur ? ' — replaces verified ' + cur.snap.actual + '%' : ''}`);
+  SCH = null; persist(); closeModal(); planRender(); toast(`${bid} submitted for verification`);
+}
+
+/* ---------- clear / export ---------- */
+function schExport(pid) {
+  const p = pById(pid), rows = schLive(pid).sort((a, b) => a.date.localeCompare(b.date));
+  xCsv(`SCurveHistory_${xTag(p.code)}.csv`, [['Year', r => +r.date.slice(0, 4)], ['Month', r => MON[+r.date.slice(5, 7) - 1]], ['Day', r => r.dl ? '' : +r.date.slice(8, 10)], ['Actual %', r => r.snap.actual], ['Planned % (V1 ref)', r => r.snap.v1Planned == null ? '' : r.snap.v1Planned], ['Remark', r => r.note || '']], rows);
+}
+function schClearAsk(pid) { if (role() !== 'CPO') return toast('Blocked: only the CPO clears S-curve history'); S.schClr = pid; planRender(); }
+function schClearCancel() { S.schClr = null; planRender(); }
+function schClearDo(pid) {
+  if (role() !== 'CPO') return toast('Blocked: only the CPO clears S-curve history');
+  if (S.schClr !== pid) return; const p = pById(pid), rows = schAllOf(pid); if (!rows.length) { S.schClr = null; return planRender(); }
+  const live = rows.filter(u => u.st === 'Verified').length;
+  DB.prog = DB.prog.filter(u => !(u.pid === pid && isHist(u)));
+  hist(pid, `S-curve history cleared by CPO — ${rows.length} point(s) removed (${live} verified, ${rows.length - live} pending); progress updates (PU-…) untouched`);
+  S.schClr = null; persist(); planRender(); toast(`${p.code}: ${rows.length} history point(s) cleared`);
+}
+
+/* ---------- page pieces (called from ROUTES.progress in k_exec.js) ---------- */
+function schBar(p) {
+  const pc = canEdit(PC_EDIT), vf = VERIFY.includes(role()); if (!pc && !vf) return '';
+  return `<span class="schBar"><button class="btn sm" onclick="schTemplate()" title="Excel template: Year | Month | Day | Actual % | Planned % (V1 ref) | Remark">⇩ Template</button>${pc ? `<button class="btn sm" onclick="schOpen(${p.id})" title="Back-fill past actual progress (e.g. from V1) — goes through verification">⇧ Import history</button>` : ''}</span>`;
+}
+function schBatchBox(p) {
+  const B = schBatches(p.id).filter(b => b.st !== 'Verified'); if (!B.length) return '';
+  const vf = VERIFY.includes(role()), pc = canEdit(PC_EDIT), live = schLive(p.id).length;
+  return B.map(b => {
+    const what = `<b>${b.id}</b> · ${b.n} point(s) · ${schMonthLbl(b.first)}${b.first.slice(0, 7) !== b.last.slice(0, 7) ? ' → ' + schMonthLbl(b.last) : ''} · submitted by ${esc(b.by)} on ${fmtD(b.subOn)} · ${b.mode === 'full' ? 'replaces ALL earlier history' + (live ? ' (' + live + ' live point(s))' : '') : 'replaces only the same date'}`;
+    if (b.st === 'Submitted') return `<div class="mt"><div class="info-box schBox"><div class="sch1"><b>History batch to verify</b><br>${what}<br><span class="small">Reference data only — verifying draws it on the S-curve; milestone progress, Actual / SPI and the update workflow are not changed.</span>${vf ? `<textarea id="schNote" placeholder="Verification note / reason for return"></textarea>` : ''}</div>
+      <div class="btnrow">${vf ? `<button class="btn pri" onclick="schVerify('${b.id}')">Verify batch</button><button class="btn warnb" onclick="schReturn('${b.id}')">Return batch</button>` : pc ? `<span class="small">Waiting for <b>PM, HOD or CPO</b></span><button class="btn sm" onclick="schWithdraw('${b.id}')">Withdraw</button>` : '<span class="small muted">Waiting for PM, HOD or CPO</span>'}</div></div></div>`;
+    return `<div class="mt"><div class="note-box schBox"><div class="sch1"><b>History batch returned</b> by ${esc(b.retBy || '')}<br>${what}<br><b>Reason:</b> ${esc(b.retNote || '')}</div><div class="btnrow">${pc ? `<button class="btn sm" onclick="schOpen(${p.id})">⇧ Import corrected file</button><button class="btn sm" onclick="schWithdraw('${b.id}')">Discard batch</button>` : ''}</div></div></div>`;
+  }).join('');
+}
+function schPointsCard(p, sc) {
+  const T = CFG.TODAY, rows = [];
+  for (let i = 0; i < sc.labels.length; i++) { const pd = i ? sc.dates[i - 1] : '0000'; if (pd >= T) break; rows.push(i); }
+  rows.reverse();
+  const hist_ = schAllOf(p.id), pc = canEdit(PC_EDIT), cpo = role() === 'CPO', gl = { month: 'monthly', week: 'weekly', day: 'daily' }[S.scGran] || 'monthly', vis = S.scAll ? rows : rows.slice(0, 12);
+  const body = vis.map(i => {
+    const rec = sc.rec[i], a = sc.actual[i], pl = sc.planned[i], carried = rec && i > 0 && rec.date <= sc.dates[i - 1], hr = isHist(rec);
+    const src = !rec ? '<span class="muted">—</span>' : `<a class="mono" href="#puHist" onclick="document.getElementById('puHist').scrollIntoView({block:'center'});return false">${hr ? 'History (' + (rec.src === 'import' ? 'imported' : 'manual') + ')' : esc(rec.id)}</a>${carried ? ` <span class="small muted">carried from ${fmtD(rec.date)}</span>` : ''}`;
+    const act = !rec ? '' : hr && !carried && pc ? `<button class="btn sm" onclick="schPointOpen(${p.id},'${rec.id}')" title="Edit this history point (goes through verification)">✎</button>` : !hr ? `<span class="muted" title="Correct this by submitting a new progress update.">ⓘ</span>` : '';
+    return `<tr><td>${esc(sc.labels[i])}${S.scGran === 'month' ? '' : ' <span class="small muted">' + sc.dates[i].slice(0, 4) + '</span>'}</td><td class="n">${pl == null ? '—' : pl.toFixed(2)}</td><td class="n">${a == null ? '—' : a.toFixed(2)}</td><td class="n">${a == null ? '—' : `<span class="${a - pl < -5 ? 'bad' : a - pl < 0 ? 'warn' : 'good'}" style="font-weight:600">${(a - pl >= 0 ? '+' : '') + (a - pl).toFixed(2)}</span>`}</td><td class="src">${src}</td><td>${act}</td></tr>`;
+  }).join('') || '<tr><td colspan="6" class="empty">No data points yet</td></tr>';
+  const box = S.schClr === p.id ? `<div class="warnline bad" style="display:flex;gap:12px;flex-wrap:wrap;margin:0 0 10px"><span style="flex:1 1 420px"><b>Clear ALL S-curve history of ${esc(p.code)}?</b> ${hist_.length} history point(s) will be removed (${hist_.filter(u => u.st === 'Verified').length} verified, ${hist_.filter(u => u.st !== 'Verified').length} pending). Progress updates (PU-…) are never touched. Recorded in the project history. Use <b>Export history</b> first if you may need it back.</span><span style="display:flex;gap:6px;flex-wrap:wrap;align-self:flex-start"><button class="btn sm" onclick="schExport(${p.id})">⇩ Export history first</button><button class="btn sm warnb" onclick="schClearDo(${p.id})">Yes — clear ${hist_.length} point(s)</button><button class="btn sm" onclick="schClearCancel()">Cancel</button></span></div>` : '';
+  return card(`Data points (${gl})`, `${box}<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">${pc ? `<button class="btn sm" onclick="schPointOpen(${p.id},'')">＋ Add history point</button>` : ''}<button class="btn sm" onclick="schExport(${p.id})" title="Verified history points in the import-template format">⇩ Export history</button>${cpo && hist_.length ? `<span class="sp" style="flex:1"></span><button class="btn sm warnb" onclick="schClearAsk(${p.id})">🗑 Clear history…</button>` : ''}</div>
+    <div class="tw"><table class="t schT"><thead><tr><th>Period</th><th class="n">Planned %</th><th class="n">Actual %</th><th class="n">Variance (pp)</th><th>Source</th><th></th></tr></thead><tbody>${body}</tbody></table></div>
+    ${rows.length > 12 ? `<div class="bd" style="padding-top:6px"><button class="btn sm" onclick="S.scAll=!S.scAll;planRender()">${S.scAll ? 'Show latest 12' : 'Show all ' + rows.length}</button></div>` : ''}`, { note: `${rows.length} ${gl} row(s) up to today`, src: 'same series as the chart (<code>sCurve()</code>) · source = the verified record supplying the actual · history points are reference data only' });
+}
+function schActCap(p) {
+  const lv = lastVer(p);
+  if (lv) return 'from ' + lv.id + ' · ' + fmtD(lv.date);
+  const lh = schLive(p.id).sort((a, b) => a.date.localeCompare(b.date)).pop();
+  return lh ? 'no verified update yet · history to ' + fmtD(lh.date) : 'No verified progress yet';
+}
+function schMismatch(p, m) {
+  const sc = sCurve(p, 'month'); let last = null, rec = null; sc.actual.forEach((v, i) => { if (v != null) { last = v; rec = sc.rec[i]; } });
+  if (last == null || m.actual == null || Math.abs(last - m.actual) <= 2) return '';
+  return `<div class="warnline">${isHist(rec) ? 'S-curve history' : 'Latest S-curve point'} (${pct(last)}) differs from milestone progress (${pct(m.actual)}). Submit a progress update to align milestones.</div>`;
+}
+function schHistRows(p, upds) {
+  const B = schBatches(p.id).map(b => { const lr = b.rows[b.rows.length - 1]; return { id: b.id, date: b.last, cad: 'History · ' + b.n + ' pt', st: b.st, vBy: b.vBy, vOn: b.vOn, snap: { actual: lr.snap.actual, planned: lr.snap.planned, spi: null }, hb: true }; });
+  return upds.concat(B).sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
 }
 </script>
 <style>
