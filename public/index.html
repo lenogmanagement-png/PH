@@ -436,7 +436,7 @@ const CFG = {
      overdue alerts, update cadence, the S-curve as-of point, document ageing,
      the LAP week and every watch list — so it must be the real date, in Labuan
      time, not the machine's UTC date and not a frozen prototype constant. */
-  BUILD: '2026-10-12g',      /* shown in Setup and on the as-of badge — check this after a republish */
+  BUILD: '2026-10-12h',      /* shown in Setup and on the as-of badge — check this after a republish */
   TODAY: (() => {
     try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur' }).format(new Date()); }
     catch (e) { return new Date(Date.now() + 288e5).toISOString().slice(0, 10); }   /* UTC+8, no DST in Malaysia */
@@ -12391,7 +12391,7 @@ function ptkPage(ctl) {
      · Rejected rows: Actual blank / outside 0–100, date in the future, before project start, on/after the first genuine update, bad Year/Month/Day.
      · Clear history: CPO only, history rows only, PU- updates are never touched; backup file = the template format (re-importable).
    ===================================================================================================================================== */
-S.scAll = false; S.schClr = null;
+S.scAll = false; S.schClr = null; S.scView = 'series';
 let SCH = null;
 const SCH_HDR = ['Year', 'Month', 'Day', 'Actual %', 'Planned % (V1 ref)', 'Remark'];
 const schAllOf = pid => progOf(pid).filter(isHist);
@@ -12429,60 +12429,93 @@ function schCheck(p, o) {
   if (out.date > T) { out.why = 'date ' + fmtD(out.date) + ' is in the future'; return out; }
   if (p.start && out.date < p.start) { out.why = 'date ' + fmtD(out.date) + ' is before the project start (' + fmtD(p.start) + ')'; return out; }
   const fg = schFirstGen(p); if (fg && out.date >= fg) { out.why = 'date ' + fmtD(out.date) + ' is on or after the first progress update (' + fmtD(fg) + ') — history only fills the time before updates began'; return out; }
-  if (p.end && out.date > p.end && !out.warn) out.warn = 'after the planned end (' + fmtD(p.end) + ') — not drawn on the chart';
+  if (p.end && out.date.slice(0, 7) > p.end.slice(0, 7) && !out.warn) out.warn = 'after the planned end (' + fmtD(p.end) + ') — not drawn on the chart';
   return out;
 }
 
-/* ---------- Excel / paste parsing ---------- */
+/* ---------- Excel / paste parsing ----------
+   ACCURACY RULES (CPO, 2026-10-12: "no mismatch between the Excel and the output"):
+   · Actual % / Planned % are stored at the precision typed in Excel (rounded only to 6 decimals to remove floating-point noise) — never to 2 dp.
+   · Every non-blank line of the sheet is accounted for: read = imported + rejected + merged duplicate dates. The preview shows that balance and a
+     side-by-side table (what Excel shows → what will be imported) for EVERY line; Apply re-reads the saved rows and aborts on any difference.
+   · Row numbers shown are the real Excel row numbers (sheet offset included). Every sheet is scanned; the first one with a recognisable header is read.
+   · Dates: Year | Month | Day columns, OR a single Date / Period column (Excel date, ISO text, "Jan 2025", "Jan-25", dd/mm/yyyy day-first). */
 const schNorm = s => String(s == null ? '' : s).replace(/[\r\n]+/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+const schP6 = v => Math.round(v * 1e6) / 1e6;
+const schFmtP = v => { if (v == null || !isFinite(v)) return '—'; let t = String(+(+v).toFixed(4)); const k = t.indexOf('.'); if (k < 0) t += '.00'; else if (t.length - k - 1 < 2) t = (+v).toFixed(2); return t; };
+const schUtc = v => new Date(v.getTime() + 43200000);                 /* SheetJS date cells can sit a few minutes either side of midnight — +12 h then read UTC parts */
 function schMonthNo(v) {
   if (v == null || v === '') return NaN;
   if (typeof v === 'number') return v;
-  if (v instanceof Date) return v.getUTCMonth() + 1;
+  if (v instanceof Date) return schUtc(v).getUTCMonth() + 1;
   const t = String(v).trim().toLowerCase(); if (/^\d+$/.test(t)) return +t;
   const i = MON.findIndex(x => t.slice(0, 3) === x.toLowerCase()); return i < 0 ? NaN : i + 1;
 }
 function schCell(v, isPctFmt) {            /* → { v:number|null, bad:bool, pctStr:bool, pctFmt:bool } */
   if (v == null || (typeof v === 'string' && !v.trim())) return { v: null, bad: false, pctStr: false, pctFmt: false };
+  if (v instanceof Date) return { v: null, bad: true };
   if (typeof v === 'number') return isFinite(v) ? { v, bad: false, pctStr: false, pctFmt: !!isPctFmt } : { v: null, bad: true };
-  const t = String(v).trim(), ps = /%\s*$/.test(t), n = parseFloat(t.replace(/%/g, '').replace(/,/g, '').trim());
+  const t = String(v).trim(), ps = /%\s*$/.test(t), n = /^[-+]?[\d,]*\.?\d+(e[-+]?\d+)?\s*%?$/i.test(t) ? parseFloat(t.replace(/%/g, '').replace(/,/g, '').trim()) : NaN;
   return isNaN(n) ? { v: null, bad: true } : { v: n, bad: false, pctStr: ps, pctFmt: false };
 }
+function schDateCell(v) {                  /* → { y, m, d|null } or null */
+  if (v == null || v === '') return null;
+  const fromDate = t => ({ y: t.getUTCFullYear(), m: t.getUTCMonth() + 1, d: t.getUTCDate() });
+  if (v instanceof Date) return isNaN(v) ? null : fromDate(schUtc(v));
+  if (typeof v === 'number') return v >= 20000 && v <= 80000 ? fromDate(schUtc(new Date(Math.round((v - 25569) * 86400000)))) : null;
+  const t = String(v).trim(); let m;
+  if ((m = /^(\d{4})[-\/.](\d{1,2})(?:[-\/.](\d{1,2}))?(?:[ T].*)?$/.exec(t))) return { y: +m[1], m: +m[2], d: m[3] ? +m[3] : null };
+  if ((m = /^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{2,4})$/.exec(t))) return { y: +m[3] < 100 ? 2000 + +m[3] : +m[3], m: +m[2], d: +m[1] };           /* day-first */
+  if ((m = /^([A-Za-z]{3,9})[\s\-\/,.]*(\d{2,4})$/.exec(t))) { const mo = schMonthNo(m[1]); return isNaN(mo) ? null : { y: +m[2] < 100 ? 2000 + +m[2] : +m[2], m: mo, d: null }; }
+  if ((m = /^(\d{1,2})[\s\-\/]([A-Za-z]{3,9})[\s\-\/,.]*(\d{2,4})$/.exec(t))) { const mo = schMonthNo(m[2]); return isNaN(mo) ? null : { y: +m[3] < 100 ? 2000 + +m[3] : +m[3], m: mo, d: +m[1] }; }
+  return null;
+}
 function schParse(rows, p, opt) {
-  opt = opt || {}; const fmt = opt.fmt || new Set();
-  let hi = -1, ix = {};
-  for (let r = 0; r < Math.min(rows.length, 12) && hi < 0; r++) {
+  opt = opt || {}; const fmt = opt.fmt || new Set(), disp = opt.disp || [], r0 = opt.r0 || 0;
+  let hi = -1, ix = {}, extraA = 0;
+  for (let r = 0; r < Math.min(rows.length, 15) && hi < 0; r++) {
     const h = (rows[r] || []).map(schNorm), f = re => h.findIndex(x => re.test(x));
-    const c = { y: f(/^year$/), m: f(/^month$/), d: f(/^day$/), a: f(/^actual( ?%)?$/), p: f(/^planned/), r: f(/^remarks?$/) };
-    if (c.y >= 0 && c.m >= 0 && c.a >= 0) { hi = r; ix = c; }
+    const c = { y: f(/^year$/), m: f(/^month$/), d: f(/^day$/), dt: f(/^(date|period|month ?[-\/]? ?year|as at|as of|cut-?off( date)?)$/), a: f(/^actual/), p: f(/^plan/), r: f(/^(remarks?|notes?|comments?)$/) };
+    if (c.a >= 0 && ((c.y >= 0 && c.m >= 0) || c.dt >= 0)) { hi = r; ix = c; extraA = h.filter(x => /^actual/.test(x)).length - 1; }
   }
-  if (hi < 0) return { err: 'Header row not found. Expected columns: ' + SCH_HDR.join(' | ') + ' (Year, Month and Actual % are required; Day, Planned % and Remark are optional).' };
-  const items = [];
+  if (hi < 0) return { err: 'Header row not found. Expected columns: ' + SCH_HDR.join(' | ') + ' — Actual % plus either Year + Month (Day optional) or one Date / Period column. Planned % and Remark are optional.' };
+  const T0 = (r, c) => (c >= 0 ? ((disp[r] && disp[r][c] != null) ? String(disp[r][c]) : (rows[r] && rows[r][c] != null ? String(rows[r][c]) : '')) : '');
+  const layoutDate = !(ix.y >= 0 && ix.m >= 0), items = []; let nBlank = 0;
   for (let r = hi + 1; r < rows.length; r++) {
-    const row = rows[r] || []; if (!row.some(x => x != null && String(x).trim() !== '')) continue;
+    const row = rows[r] || []; if (!row.some(x => x != null && String(x).trim() !== '')) { nBlank++; continue; }
     const at = c => (c >= 0 ? row[c] : null), pf = c => fmt.has(r + ',' + c);
-    items.push({ row: r + 1, y: schCell(at(ix.y)).v, m: schMonthNo(at(ix.m)), d: ix.d >= 0 ? schCell(at(ix.d)).v : null, a: schCell(at(ix.a), pf(ix.a)), pl: ix.p >= 0 ? schCell(at(ix.p), pf(ix.p)) : { v: null }, rm: ix.r >= 0 ? String(at(ix.r) == null ? '' : at(ix.r)).trim() : '' });
+    let y, m, d, dbad = '';
+    if (layoutDate) { const dd = schDateCell(at(ix.dt)); if (dd) { y = dd.y; m = dd.m; d = dd.d; } else { y = NaN; m = NaN; d = null; dbad = at(ix.dt) == null || String(at(ix.dt)).trim() === '' ? 'Date is blank' : 'Date "' + T0(r, ix.dt) + '" is not understood'; } }
+    else { y = schCell(at(ix.y)).v; m = schMonthNo(at(ix.m)); d = ix.d >= 0 ? schCell(at(ix.d)).v : null; }
+    items.push({ row: r + r0 + 1, y, m, d, dbad, a: schCell(at(ix.a), pf(ix.a)), pl: ix.p >= 0 ? schCell(at(ix.p), pf(ix.p)) : { v: null }, rm: ix.r >= 0 ? String(at(ix.r) == null ? '' : at(ix.r)).trim() : '',
+      x: { date: layoutDate ? T0(r, ix.dt) : [T0(r, ix.y), T0(r, ix.m), T0(r, ix.d)].filter(z => z !== '').join(' · '), a: T0(r, ix.a), pl: T0(r, ix.p) } });
   }
-  /* fraction handling: a cell formatted % in Excel is a fraction (0.45 → 45 %); a text "45%" is already a percent; if NOTHING carries a % and every number in the
-     column is ≤ 1, the column is read as fractions — shown as a switch in the preview so a genuinely tiny (<1 %) history can be flipped back. */
-  const nums = items.map(i => i.a).filter(c => c.v != null && !c.pctStr && !c.pctFmt).map(c => c.v), anyPctFmt = items.some(i => i.a.pctFmt);
-  const autoFrac = !anyPctFmt && nums.length > 0 && Math.max(...nums) > 0 && nums.every(v => v <= 1), frac = opt.frac == null ? autoFrac : !!opt.frac;
-  const conv = c => c.v == null ? null : schR2(c.pctStr ? c.v : c.pctFmt ? c.v * 100 : frac ? c.v * 100 : c.v);
-  const ok = [], rej = [], warn = [], seen = {};
+  /* fraction handling, PER COLUMN: a cell formatted % in Excel is a fraction (0.45 → 45 %); a text "45%" is already a percent; if NOTHING in the column carries a % and
+     every number in it is ≤ 1, the column is read as fractions — shown as a switch in the preview so a genuinely tiny (<1 %) history can be flipped back. */
+  const auto = col => { const cs = items.map(i => i[col]).filter(c => c && c.v != null && !c.pctStr && !c.pctFmt).map(c => c.v); return !items.some(i => i[col] && i[col].pctFmt) && cs.length > 0 && Math.max(...cs) > 0 && cs.every(v => v <= 1); };
+  const autoA = auto('a'), autoP = auto('pl'), fracA = opt.fracA == null ? autoA : !!opt.fracA, fracP = opt.fracP == null ? autoP : !!opt.fracP;
+  const conv = (c, fr) => c.v == null ? null : schP6(c.pctStr ? c.v : c.pctFmt ? c.v * 100 : fr ? c.v * 100 : c.v);
+  const ok = [], rej = [], warn = [], seen = {}, lines = []; let merged = 0;
+  if (extraA > 0) warn.push('More than one column starts with "Actual" — the first one is read.');
   items.forEach(i => {
-    if (i.a.bad) return rej.push({ row: i.row, why: 'Actual % is not a number' });
-    const o = { y: i.y, m: i.m, d: i.d, act: conv(i.a) }, ck = schCheck(p, o);
-    if (ck.why) return rej.push({ row: i.row, why: ck.why });
-    const plv = i.pl.v == null ? null : conv(i.pl), rec = { row: i.row, date: ck.date, dl: ck.dl, act: o.act, v1: plv != null && plv >= 0 && plv <= 100 ? plv : null, rm: i.rm, warn: ck.warn };
+    const L = { row: i.row, x: i.x, st: 'rej', why: '', date: null, act: null, v1: null }; lines.push(L);
+    const bad = t => { L.why = t; rej.push({ row: i.row, why: t }); };
+    if (i.dbad) return bad(i.dbad);
+    if (i.a.bad) return bad('Actual % "' + i.x.a + '" is not a number');
+    const o = { y: i.y, m: i.m, d: i.d, act: conv(i.a, fracA) }, ck = schCheck(p, o);
+    if (ck.why) return bad(ck.why);
+    const plv = i.pl.v == null ? null : conv(i.pl, fracP), rec = { row: i.row, date: ck.date, dl: ck.dl, act: o.act, v1: plv != null && plv >= 0 && plv <= 100 ? plv : null, rm: i.rm, warn: ck.warn, line: L };
     if (plv != null && rec.v1 == null) warn.push('Row ' + i.row + ': Planned % (V1 ref) ' + plv + ' is outside 0–100 — ignored');
     if (ck.warn) warn.push('Row ' + i.row + ': ' + ck.warn);
-    if (seen[ck.date]) { warn.push('Rows ' + seen[ck.date].row + ' and ' + i.row + ' are both dated ' + fmtD(ck.date) + ' — the last one wins'); ok.splice(ok.indexOf(seen[ck.date]), 1); }
+    if (seen[ck.date]) { const o2 = seen[ck.date]; warn.push('Rows ' + o2.row + ' and ' + i.row + ' are both dated ' + fmtD(ck.date) + ' — the last one wins'); ok.splice(ok.indexOf(o2), 1); o2.line.st = 'merged'; o2.line.why = 'same date as row ' + i.row + ' — replaced by it (last one wins)'; merged++; }
+    L.st = 'ok'; L.date = ck.date; L.act = o.act; L.v1 = rec.v1; L.warn = ck.warn;
     seen[ck.date] = rec; ok.push(rec);
   });
   ok.sort((a, b) => a.date.localeCompare(b.date));
-  const dec = []; ok.forEach((r, k) => { if (k && r.act < ok[k - 1].act) dec.push(fmtD(r.date) + ' (' + r.act + '% after ' + ok[k - 1].act + '%)'); });
+  const dec = []; ok.forEach((r, k) => { if (k && r.act < ok[k - 1].act) dec.push(fmtD(r.date) + ' (' + schFmtP(r.act) + '% after ' + schFmtP(ok[k - 1].act) + '%)'); });
   if (dec.length) warn.push('Actual % decreases at ' + dec.length + ' point(s): ' + dec.slice(0, 4).join('; ') + (dec.length > 4 ? ' …' : '') + ' — allowed, please check.');
-  return { rows: ok, rej, warn, autoFrac, frac, total: items.length };
+  const recon = { read: items.length, ok: ok.length, rej: rej.length, merged, blank: nBlank }; recon.balanced = recon.read === recon.ok + recon.rej + recon.merged;
+  return { rows: ok, rej, warn, lines, recon, autoA, autoP, fracA, fracP, total: items.length, layout: layoutDate ? 'date' : 'ymd' };
 }
 
 /* ---------- import modal ---------- */
@@ -12500,7 +12533,7 @@ function schTemplate() {
 function schOpen(pid) {
   if (!canEdit(PC_EDIT)) return toast('Blocked: only Project Control imports S-curve history');
   if (!window.XLSX) return toast('Excel reader not loaded — use paste instead');
-  SCH = { pid, res: null, file: '', raw: null, fmt: new Set(), frac: null }; schRender();
+  SCH = { pid, res: null, file: '', raw: null, fmt: new Set(), disp: [], r0: 0, fracA: null, fracP: null, sheet: '' }; schRender();
 }
 function schRender() {
   const r = SCH.res, p = pById(SCH.pid);
@@ -12515,42 +12548,55 @@ function schRender() {
 }
 function schPreviewHtml(r) {
   if (r.err) return `<div class="errsum" style="margin-top:12px">${esc(r.err)}</div>`;
-  const live = schLive(SCH.pid), liveD = new Set(live.map(u => u.date)), fileD = new Set(r.rows.map(x => x.date));
-  const repl = r.rows.filter(x => liveD.has(x.date)).length, nw = r.rows.length - repl, drop = live.filter(u => !fileD.has(u.date)).length, pend = schPendOf(SCH.pid);
-  return `<div class="small muted" style="margin:12px 0 8px">${esc(SCH.file)} · ${r.total} rows read</div>
-    <div class="kpis">${kpi('New', nw, 'dates not in history yet')}${kpi('Replaces existing history', repl, drop ? drop + ' more dropped — not in this file' : live.length ? 'same dates' : 'no history yet', drop ? 'warn' : '')}${kpi('Rejected', r.rej.length, r.rej.length ? 'fix and re-upload' : '', r.rej.length ? 'bad' : '')}</div>
-    ${r.autoFrac || r.frac ? `<div class="warnline"><label style="display:flex;gap:8px;align-items:center;cursor:pointer"><input type="checkbox" ${r.frac ? 'checked' : ''} onchange="schFracSet(this.checked)"> Actual % values are read as <b>fractions</b> (0.45 = 45 %) — every number is ≤ 1 and no cell is formatted as %. Untick if the project really was below 1 % complete.</label></div>` : ''}
-    ${pend.length ? `<div class="warnline">A history batch (${esc(schBatches(SCH.pid).filter(b => b.st !== 'Verified')[0].id)}, ${schBatches(SCH.pid).filter(b => b.st !== 'Verified')[0].st.toLowerCase()}) is still pending — submitting this file replaces it.</div>` : ''}
+  const live = schLive(SCH.pid), liveD = new Set(live.map(u => u.date)), fileD = new Set(r.rows.map(x => x.date)), c = r.recon;
+  const repl = r.rows.filter(x => liveD.has(x.date)).length, nw = r.rows.length - repl, drop = live.filter(u => !fileD.has(u.date)).length, pend = schBatches(SCH.pid).filter(b => b.st !== 'Verified');
+  const sw = (col, on, what) => `<div class="warnline"><label style="display:flex;gap:8px;align-items:center;cursor:pointer"><input type="checkbox" ${on ? 'checked' : ''} onchange="schFracSet('${col}',this.checked)"> ${what} values are read as <b>fractions</b> (0.45 = 45 %) — every number is ≤ 1 and no cell is formatted as %. Untick if they really are percentages below 1.</label></div>`;
+  const tag = L => L.st === 'ok' ? `<span class="b good">✓ imported</span>${L.warn ? ' <span class="small muted">' + esc(L.warn) + '</span>' : ''}` : L.st === 'merged' ? `<span class="b warn">merged</span> <span class="small">${esc(L.why)}</span>` : `<span class="b bad">✗ rejected</span> <span class="small">${esc(L.why)}</span>`;
+  return `<div class="small muted" style="margin:12px 0 8px">${esc(SCH.file)}${SCH.sheet ? ' · sheet "' + esc(SCH.sheet) + '"' : ''} · ${r.layout === 'date' ? 'one Date column' : 'Year / Month / Day columns'}</div>
+    <div class="${c.balanced ? 'info-box' : 'errsum'}"><b>${c.balanced ? '✓ Reconciled' : '✗ NOT reconciled — do not import'}:</b> ${c.read} line(s) read from the file = <b>${c.ok}</b> imported + <b>${c.rej}</b> rejected + <b>${c.merged}</b> merged duplicate date(s)${c.blank ? ` <span class="small">(${c.blank} blank line(s) ignored)</span>` : ''}. Every line is listed below — Excel on the left, what will be imported on the right.</div>
+    <div class="kpis" style="margin-top:10px">${kpi('New', nw, 'dates not in history yet')}${kpi('Replaces existing history', repl, drop ? drop + ' more dropped — not in this file' : live.length ? 'same dates' : 'no history yet', drop ? 'warn' : '')}${kpi('Rejected', r.rej.length, r.rej.length ? 'see the table — fix and re-upload' : '', r.rej.length ? 'bad' : '')}</div>
+    ${r.autoA || r.fracA ? sw('a', r.fracA, 'Actual %') : ''}${r.autoP || r.fracP ? sw('p', r.fracP, 'Planned % (V1 ref)') : ''}
+    ${pend.length ? `<div class="warnline">A history batch (${esc(pend[0].id)}, ${pend[0].st.toLowerCase()}) is still pending — submitting this file replaces it.</div>` : ''}
     ${r.warn.slice(0, 12).map(w => `<div class="warnline">${esc(w)}</div>`).join('')}${r.warn.length > 12 ? `<div class="small muted">… and ${r.warn.length - 12} more warning(s)</div>` : ''}
-    ${r.rej.length ? `<details open style="margin-top:10px"><summary class="small"><b>${r.rej.length} row(s) rejected</b> — not imported</summary><ul class="small">${r.rej.slice(0, 30).map(x => `<li>Row ${x.row}: ${esc(x.why)}</li>`).join('')}${r.rej.length > 30 ? `<li>… and ${r.rej.length - 30} more</li>` : ''}</ul></details>` : ''}
-    ${r.rows.length ? `<div class="tw" style="margin-top:10px;max-height:240px;overflow:auto"><table class="t schPv"><thead><tr><th>Date</th><th class="n">Actual %</th><th class="n">Planned % (baseline)</th><th class="n">Planned % (V1 ref)</th><th>Remark</th></tr></thead><tbody>${r.rows.slice(0, 40).map(x => `<tr><td>${fmtD(x.date)}${x.dl ? ' <span class="small muted">month-end</span>' : ''}</td><td class="n">${x.act.toFixed(2)}</td><td class="n">${plannedAt(pById(SCH.pid), x.date).toFixed(2)}</td><td class="n">${x.v1 == null ? '—' : x.v1.toFixed(2)}</td><td class="small">${esc(x.rm)}</td></tr>`).join('')}</tbody></table></div>${r.rows.length > 40 ? `<div class="small muted">first 40 of ${r.rows.length} shown</div>` : ''}` : ''}`;
+    <div class="tw" style="margin-top:10px;max-height:340px;overflow:auto"><table class="t schPv"><thead><tr><th>Excel row</th><th>In Excel · date</th><th class="n">Actual</th><th class="n">Planned</th><th>→ Date</th><th class="n">→ Actual %</th><th class="n">→ Planned % (V1)</th><th>Result</th></tr></thead><tbody>${r.lines.map(L => `<tr style="${L.st === 'rej' ? 'background:var(--bad-bg)' : L.st === 'merged' ? 'background:var(--warn-bg)' : ''}"><td class="mono">${L.row}</td><td>${esc(L.x.date)}</td><td class="n">${esc(L.x.a)}</td><td class="n">${esc(L.x.pl)}</td><td>${L.date ? fmtD(L.date) : '—'}</td><td class="n">${L.act == null ? '—' : schFmtP(L.act)}</td><td class="n">${L.v1 == null ? '—' : schFmtP(L.v1)}</td><td style="white-space:normal">${tag(L)}</td></tr>`).join('')}</tbody></table></div>`;
 }
 function schReparse() {
-  const p = pById(SCH.pid), r = schParse(SCH.raw, p, { fmt: SCH.fmt, frac: SCH.frac }); SCH.res = r; schRender();
+  const p = pById(SCH.pid), r = schParse(SCH.raw, p, { fmt: SCH.fmt, disp: SCH.disp, r0: SCH.r0, fracA: SCH.fracA, fracP: SCH.fracP }); SCH.res = r; schRender();
 }
-function schFracSet(on) { SCH.frac = !!on; schReparse(); }
+function schFracSet(col, on) { if (col === 'a') SCH.fracA = !!on; else SCH.fracP = !!on; schReparse(); }
+function schSheetRows(ws) {
+  const rows = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: null }), fmt = new Set(), disp = []; let r0 = 0;
+  try { const rg = XLSX.utils.decode_range(ws['!ref']); r0 = rg.s.r;
+    for (let R = rg.s.r; R <= rg.e.r; R++) { disp[R - rg.s.r] = []; for (let C = rg.s.c; C <= rg.e.c; C++) { const c = ws[XLSX.utils.encode_cell({ r: R, c: C })]; if (!c) continue; disp[R - rg.s.r][C - rg.s.c] = c.w != null ? c.w : (c.v == null ? '' : String(c.v)); if (typeof c.v === 'number' && c.z && /%/.test(String(c.z))) fmt.add((R - rg.s.r) + ',' + (C - rg.s.c)); } } } catch (x) { }
+  return { rows, fmt, disp, r0 };
+}
 function schRead(file) {
   if (!file) return; if (!window.XLSX) return toast('Excel reader not loaded — use paste instead');
   const rd = new FileReader(); rd.onload = e => { let wb; try { wb = XLSX.read(new Uint8Array(e.target.result), { type: 'array', cellDates: true, cellNF: true }); } catch (x) { return toast('Could not read the file'); }
-    const ws = wb.Sheets[wb.SheetNames[0]], rows = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: null }), fmt = new Set();
-    try { const rg = XLSX.utils.decode_range(ws['!ref']); for (let R = rg.s.r; R <= rg.e.r; R++) for (let C = rg.s.c; C <= rg.e.c; C++) { const c = ws[XLSX.utils.encode_cell({ r: R, c: C })]; if (c && typeof c.v === 'number' && c.z && /%/.test(String(c.z))) fmt.add((R - rg.s.r) + ',' + (C - rg.s.c)); } } catch (x) { }
-    SCH.file = file.name; SCH.raw = rows; SCH.fmt = fmt; SCH.frac = null; schReparse(); }; rd.readAsArrayBuffer(file);
+    const p = pById(SCH.pid); let pick = null;                         /* every sheet is tried — the first with a recognisable header wins */
+    for (const nm of wb.SheetNames) { const sh = schSheetRows(wb.Sheets[nm]); if (!pick) pick = { nm, sh }; if (!schParse(sh.rows, p, { fmt: sh.fmt, disp: sh.disp, r0: sh.r0 }).err) { pick = { nm, sh }; break; } }
+    SCH.file = file.name; SCH.sheet = wb.SheetNames.length > 1 ? pick.nm : ''; SCH.raw = pick.sh.rows; SCH.fmt = pick.sh.fmt; SCH.disp = pick.sh.disp; SCH.r0 = pick.sh.r0; SCH.fracA = null; SCH.fracP = null; schReparse(); }; rd.readAsArrayBuffer(file);
 }
 function schPasteRead() {
   const t = ($('#schPaste') || {}).value || ''; if (!t.trim()) return toast('Paste the rows first');
-  SCH.file = 'pasted rows'; SCH.raw = t.replace(/\r/g, '').split('\n').map(l => l.split('\t')); SCH.fmt = new Set(); SCH.frac = null; schReparse();
+  SCH.file = 'pasted rows'; SCH.sheet = ''; SCH.raw = t.replace(/\r/g, '').split('\n').map(l => l.split('\t')); SCH.fmt = new Set(); SCH.disp = []; SCH.r0 = 0; SCH.fracA = null; SCH.fracP = null; schReparse();
 }
 function schMake(p, x, bid, bn, mode, src) {
   const T = CFG.TODAY, planned = plannedAt(p, x.date), who = schWho();
   return { id: `PH-${codeN(p)}-${schPad(bn)}-${x.date.replace(/-/g, '')}`, pid: p.id, date: x.date, cad: 'History', src, st: 'Submitted', by: who, subOn: T, items: [], fc: {}, rm: {}, note: x.rm || '', dl: !!x.dl, bm: mode, batch: bid,
-    snap: { actual: x.act, planned: schR2(planned), spi: planned > 0 ? Math.round(x.act / planned * 100) / 100 : null, v1Planned: x.v1 == null ? null : x.v1 } };
+    snap: { actual: x.act, planned: schR2(planned), spi: planned > 0 ? Math.round(x.act / planned * 100) / 100 : null, v1Planned: x.v1 == null ? null : x.v1 } };   /* actual / v1Planned stored exactly as parsed — no 2 dp rounding */
 }
 function schApply() {
   if (!canEdit(PC_EDIT)) return toast('Blocked: only Project Control imports S-curve history');
   const r = SCH && SCH.res; if (!r || r.err || !r.rows.length) return;
   const p = pById(SCH.pid), bn = schNextBatch(p), bid = `HB-${codeN(p)}-${schPad(bn)}`, old = schBatches(p.id).filter(b => b.st !== 'Verified');
+  if (!r.recon || !r.recon.balanced) return toast('Blocked: the file does not reconcile line by line — nothing imported');
+  const keep = DB.prog.slice();
   DB.prog = DB.prog.filter(u => !(u.pid === p.id && isHist(u) && u.st !== 'Verified'));
   r.rows.forEach(x => DB.prog.push(schMake(p, x, bid, bn, 'full', 'import')));
+  /* self-check: what was saved must equal what the preview showed, point for point */
+  const made = DB.prog.filter(u => u.batch === bid), badRows = r.rows.filter(x => { const m = made.find(u => u.date === x.date); return !m || m.snap.actual !== x.act || (m.snap.v1Planned ?? null) !== (x.v1 ?? null) || (m.note || '') !== (x.rm || ''); });
+  if (made.length !== r.rows.length || badRows.length) { DB.prog = keep; return toast('Import aborted — the saved rows differ from the file (' + (badRows.length || Math.abs(made.length - r.rows.length)) + ' mismatch). Nothing was changed.'); }
   const live = schLive(p.id).length;
   hist(p.id, `S-curve history batch ${bid} submitted for verification — ${r.rows.length} point(s), ${schMonthLbl(r.rows[0].date)} → ${schMonthLbl(r.rows[r.rows.length - 1].date)}, from ${SCH.file}${r.rej.length ? ', ' + r.rej.length + ' row(s) rejected' : ''}; replaces all earlier history on verification${live ? ' (' + live + ' verified point(s) now live)' : ''}${old.length ? '; replaced pending batch ' + old.map(b => b.id).join(', ') : ''}`);
   SCH = null; persist(); closeModal(); planRender(); toast(`${bid} submitted — ${r.rows.length} point(s) wait for PM / CPO verification`);
@@ -12593,8 +12639,8 @@ function schPointOpen(pid, id) {
       <div class="schF" style="margin-top:12px"><label>Year<input class="ti" id="schY" type="number" min="1990" max="2100" value="${d ? d.slice(0, 4) : T.slice(0, 4)}" ${u ? 'disabled' : ''}></label>
         <label>Month<select class="ti" id="schM" ${u ? 'disabled' : ''}>${MON.map((mn, i) => `<option value="${i + 1}" ${d && +d.slice(5, 7) === i + 1 ? 'selected' : ''}>${mn}</option>`).join('')}</select></label>
         <label>Day (optional)<input class="ti" id="schD" type="number" min="1" max="31" value="${u && !u.dl ? +d.slice(8, 10) : ''}" ${u ? 'disabled' : ''}></label>
-        <label>Actual %<input class="ti" id="schA" type="number" min="0" max="100" step="0.01" value="${u ? u.snap.actual : ''}"></label>
-        <label>Planned % (V1 ref, optional)<input class="ti" id="schP" type="number" min="0" max="100" step="0.01" value="${u && u.snap.v1Planned != null ? u.snap.v1Planned : ''}"></label></div>
+        <label>Actual %<input class="ti" id="schA" type="number" min="0" max="100" step="any" value="${u ? u.snap.actual : ''}"></label>
+        <label>Planned % (V1 ref, optional)<input class="ti" id="schP" type="number" min="0" max="100" step="any" value="${u && u.snap.v1Planned != null ? u.snap.v1Planned : ''}"></label></div>
       <label class="small muted" style="display:block;margin-top:10px">Remark<input class="ti" id="schR" style="width:100%" value="${u ? esc(u.note || '') : ''}"></label>
       <div class="errsum" id="schErr" style="margin-top:10px;display:none"></div></div>
     <div class="mf"><span class="sp"></span><button class="btn" onclick="closeModal()">Cancel</button><button class="btn pri" onclick="schPointSave()">Submit for verification</button></div></div></div>`;
@@ -12605,7 +12651,7 @@ function schPointSave() {
   if (schBatches(p.id).some(b => b.st === 'Submitted')) return err('A history batch is waiting for verification — verify or return it first');
   const o = { y: num(v('schY')), m: num(v('schM')), d: num(v('schD')), act: num(v('schA')) }, ck = schCheck(p, o); if (ck.why) return err(ck.why);
   const pl = num(v('schP')); if (pl != null && !(pl >= 0 && pl <= 100)) return err('Planned % (V1 ref) must be 0–100');
-  const x = { date: ck.date, dl: ck.dl, act: schR2(o.act), v1: pl == null ? null : schR2(pl), rm: (v('schR') || '').trim() }, cur = schLive(p.id).find(u => u.date === x.date);
+  const x = { date: ck.date, dl: ck.dl, act: schP6(o.act), v1: pl == null ? null : schP6(pl), rm: (v('schR') || '').trim() }, cur = schLive(p.id).find(u => u.date === x.date);
   if (cur && cur.snap.actual === x.act && (cur.snap.v1Planned ?? null) === x.v1 && (cur.note || '') === x.rm) return err('No change — this date already holds these values');
   const bn = schNextBatch(p), bid = `HB-${codeN(p)}-${schPad(bn)}`;
   DB.prog = DB.prog.filter(u => !(u.pid === p.id && isHist(u) && u.st !== 'Verified'));
@@ -12654,10 +12700,14 @@ function schPointsCard(p, sc) {
     const rec = sc.rec[i], a = sc.actual[i], pl = sc.planned[i], carried = rec && i > 0 && rec.date <= sc.dates[i - 1], hr = isHist(rec);
     const src = !rec ? '<span class="muted">—</span>' : `<a class="mono" href="#puHist" onclick="document.getElementById('puHist').scrollIntoView({block:'center'});return false">${hr ? 'History (' + (rec.src === 'import' ? 'imported' : 'manual') + ')' : esc(rec.id)}</a>${carried ? ` <span class="small muted">carried from ${fmtD(rec.date)}</span>` : ''}`;
     const act = !rec ? '' : hr && !carried && pc ? `<button class="btn sm" onclick="schPointOpen(${p.id},'${rec.id}')" title="Edit this history point (goes through verification)">✎</button>` : !hr ? `<span class="muted" title="Correct this by submitting a new progress update.">ⓘ</span>` : '';
-    return `<tr><td>${esc(sc.labels[i])}${S.scGran === 'month' ? '' : ' <span class="small muted">' + sc.dates[i].slice(0, 4) + '</span>'}</td><td class="n">${pl == null ? '—' : pl.toFixed(2)}</td><td class="n">${a == null ? '—' : a.toFixed(2)}</td><td class="n">${a == null ? '—' : `<span class="${a - pl < -5 ? 'bad' : a - pl < 0 ? 'warn' : 'good'}" style="font-weight:600">${(a - pl >= 0 ? '+' : '') + (a - pl).toFixed(2)}</span>`}</td><td class="src">${src}</td><td>${act}</td></tr>`;
+    return `<tr><td>${esc(sc.labels[i])}${S.scGran === 'month' ? '' : ' <span class="small muted">' + sc.dates[i].slice(0, 4) + '</span>'}</td><td class="n">${pl == null ? '—' : pl.toFixed(2)}</td><td class="n">${a == null ? '—' : schFmtP(a)}</td><td class="n">${a == null ? '—' : `<span class="${a - pl < -5 ? 'bad' : a - pl < 0 ? 'warn' : 'good'}" style="font-weight:600">${(a - pl >= 0 ? '+' : '') + (a - pl).toFixed(2)}</span>`}</td><td class="src">${src}</td><td>${act}</td></tr>`;
   }).join('') || '<tr><td colspan="6" class="empty">No data points yet</td></tr>';
   const box = S.schClr === p.id ? `<div class="warnline bad" style="display:flex;gap:12px;flex-wrap:wrap;margin:0 0 10px"><span style="flex:1 1 420px"><b>Clear ALL S-curve history of ${esc(p.code)}?</b> ${hist_.length} history point(s) will be removed (${hist_.filter(u => u.st === 'Verified').length} verified, ${hist_.filter(u => u.st !== 'Verified').length} pending). Progress updates (PU-…) are never touched. Recorded in the project history. Use <b>Export history</b> first if you may need it back.</span><span style="display:flex;gap:6px;flex-wrap:wrap;align-self:flex-start"><button class="btn sm" onclick="schExport(${p.id})">⇩ Export history first</button><button class="btn sm warnb" onclick="schClearDo(${p.id})">Yes — clear ${hist_.length} point(s)</button><button class="btn sm" onclick="schClearCancel()">Cancel</button></span></div>` : '';
-  return card(`Data points (${gl})`, `${box}<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">${pc ? `<button class="btn sm" onclick="schPointOpen(${p.id},'')">＋ Add history point</button>` : ''}<button class="btn sm" onclick="schExport(${p.id})" title="Verified history points in the import-template format">⇩ Export history</button>${cpo && hist_.length ? `<span class="sp" style="flex:1"></span><button class="btn sm warnb" onclick="schClearAsk(${p.id})">🗑 Clear history…</button>` : ''}</div>
+  const raw = S.scView === 'raw', mrec = new Set(sCurve(p, 'month').rec.filter(Boolean).map(u => u.id));
+  const rawBody = schAllOf(p.id).slice().sort((x, y) => y.date.localeCompare(x.date) || y.id.localeCompare(x.id)).map(u => `<tr><td>${fmtD(u.date)}${u.dl ? ' <span class="small muted">month-end</span>' : ''}</td><td class="n">${schFmtP(u.snap.actual)}</td><td class="n">${u.snap.v1Planned == null ? '—' : schFmtP(u.snap.v1Planned)}</td><td class="n">${u.snap.planned == null ? '—' : u.snap.planned.toFixed(2)}</td><td class="small" style="white-space:normal">${esc(u.note || '')}</td><td><span class="b ${u.st === 'Verified' ? 'good' : u.st === 'Submitted' ? 'warn' : 'bad'}">${u.st}</span> <span class="small muted mono">${esc(u.batch || '')}</span></td><td class="small">${u.st !== 'Verified' ? 'not drawn — not verified yet' : mrec.has(u.id) ? 'drawn' : p.end && u.date.slice(0, 7) > p.end.slice(0, 7) ? 'not drawn — after the planned end month' : 'in Weekly / Daily only — a later point in the same month sets the monthly value'}</td></tr>`).join('') || '<tr><td colspan="7" class="empty">No history points</td></tr>';
+  const tgl = `<div class="vtog" style="margin-bottom:8px"><button class="${raw ? '' : 'on'}" onclick="S.scView='series';planRender()">Chart series</button><button class="${raw ? 'on' : ''}" onclick="S.scView='raw';planRender()" title="Every history point exactly as imported / entered — the same lines as the Excel">Imported points (${hist_.length})</button></div>`;
+  if (raw) return card('Data points — imported points', `${box}${tgl}<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">${pc ? `<button class="btn sm" onclick="schPointOpen(${p.id},'')">＋ Add history point</button>` : ''}<button class="btn sm" onclick="schExport(${p.id})">⇩ Export history</button>${cpo && hist_.length ? `<span class="sp" style="flex:1"></span><button class="btn sm warnb" onclick="schClearAsk(${p.id})">🗑 Clear history…</button>` : ''}</div><div class="tw"><table class="t schT"><thead><tr><th>Date</th><th class="n">Actual %</th><th class="n">Planned % (V1 ref)</th><th class="n">Planned % (baseline)</th><th>Remark</th><th>Status · batch</th><th>On the chart</th></tr></thead><tbody>${rawBody}</tbody></table></div>`, { note: hist_.length + ' point(s) as imported', src: 'one line per history point = one line per Excel row imported (after reconciliation) · values exactly as stored' });
+  return card(`Data points (${gl})`, `${box}${tgl}<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">${pc ? `<button class="btn sm" onclick="schPointOpen(${p.id},'')">＋ Add history point</button>` : ''}<button class="btn sm" onclick="schExport(${p.id})" title="Verified history points in the import-template format">⇩ Export history</button>${cpo && hist_.length ? `<span class="sp" style="flex:1"></span><button class="btn sm warnb" onclick="schClearAsk(${p.id})">🗑 Clear history…</button>` : ''}</div>
     <div class="tw"><table class="t schT"><thead><tr><th>Period</th><th class="n">Planned %</th><th class="n">Actual %</th><th class="n">Variance (pp)</th><th>Source</th><th></th></tr></thead><tbody>${body}</tbody></table></div>
     ${rows.length > 12 ? `<div class="bd" style="padding-top:6px"><button class="btn sm" onclick="S.scAll=!S.scAll;planRender()">${S.scAll ? 'Show latest 12' : 'Show all ' + rows.length}</button></div>` : ''}`, { note: `${rows.length} ${gl} row(s) up to today`, src: 'same series as the chart (<code>sCurve()</code>) · source = the verified record supplying the actual · history points are reference data only' });
 }
