@@ -436,7 +436,7 @@ const CFG = {
      overdue alerts, update cadence, the S-curve as-of point, document ageing,
      the LAP week and every watch list — so it must be the real date, in Labuan
      time, not the machine's UTC date and not a frozen prototype constant. */
-  BUILD: '2026-10-12k',      /* shown in Setup and on the as-of badge — check this after a republish */
+  BUILD: '2026-10-12l',      /* shown in Setup and on the as-of badge — check this after a republish */
   TODAY: (() => {
     try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur' }).format(new Date()); }
     catch (e) { return new Date(Date.now() + 288e5).toISOString().slice(0, 10); }   /* UTC+8, no DST in Malaysia */
@@ -1992,25 +1992,44 @@ function schSet(pid, k, v) {
   if (k === 'cal') wSync(p);
   hist(pid, `Schedule setting: ${k === 'freq' ? 'update frequency' : 'working calendar'} → ${v || 'not set'}`); persist(); planRender();
 }
-/* ---------- Rev C step 2 (2026-10-12k): loading curves + curve-based planned % ----------
-   A curve is the 21-point usage profile P6 stores (0 %, 5 % … 100 % of the duration). Cumulative share at time
-   fraction f = area under the piecewise-linear profile from 0 to f ÷ total area. Linear = flat profile.
-   The seven other P6 standard curves are listed but carry NO values until the CPO pastes them from
-   P6 (Resource Curves → Modify) — they are never estimated, and an empty curve cannot be assigned. */
-const CURVE_LINEAR = Array(21).fill(5);
-const CURVE_SEED = [{ name: 'Linear', pts: CURVE_LINEAR }].concat(['Bell Shaped', 'Front Loaded', 'Back Loaded', 'Early Peak', 'Late Peak', 'Double Peak', 'Three Phase'].map(n => ({ name: n, pts: null })));
+/* ---------- Rev C step 2 (2026-10-12k, method + library corrected 2026-10-12l): loading curves + curve-based planned % ----------
+   A curve is the 21-value table P6 stores (RSRCCURVDATA pct_usage_0…20): v0 is always 0 and vk (k = 1…20) is the % of the
+   activity's units used in the k-th 5 % slice of its duration (the 20 values total 100). Cumulative at the end of slice k = v1+…+vk —
+   P6's green line. Cumulative at time fraction f: n = floor(f ÷ 0.05); cum = (v1+…+vn) + v(n+1) × (f − n×0.05) ÷ 0.05, i.e. straight
+   line inside the current slice. (NOT area-under-profile — that understates Front Loaded: at f = 0.5 it gives 62.8 % vs P6's 65.0 %.)
+   The seed below is the exact Default / Global library read from P6 Professional 17 (Resource Curves → Modify, 13 Oct 2026). */
+const CURVE_LINEAR = [0].concat(Array(20).fill(5));
+const CURVE_SEED = [
+  { name: "Back Loaded", pts: [0,3.5,3.5,3.5,3.5,3.5,3.5,3.5,3.5,3.5,3.5,6.5,6.5,6.5,6.5,6.5,6.5,6.5,6.5,6.5,6.5] },
+  { name: "Bell Shaped", pts: [0,0.5,0.5,1.5,1.5,4,4,7.5,7.5,11.5,11.5,11.5,11.5,7.5,7.5,4,4,1.5,1.5,0.5,0.5] },
+  { name: "Front Loaded", pts: [0,6.5,6.5,6.5,6.5,6.5,6.5,6.5,6.5,6.5,6.5,3.5,3.5,3.5,3.5,3.5,3.5,3.5,3.5,3.5,3.5] },
+  { name: "Linear", pts: [0,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5] },
+  { name: "Offset Triangular", pts: [0,1,1,2.5,2.5,3.5,3.5,5,5,6.5,6.5,7.5,7.5,8.5,8.5,7,7,5,5,3.5,3.5] },
+  { name: "Three Step", pts: [0,4,4,4,4,4,4,6.5,6.5,6.5,6.5,6.5,6.5,6.5,6.5,4,4,4,4,4,4] },
+  { name: "Trapezoidal", pts: [0,1,1,3.5,3.5,5.5,5.5,7.5,7.5,7.5,7.5,7.5,7.5,7.5,7.5,5.5,5.5,3.5,3.5,1,1] },
+  { name: "Triangular", pts: [0,1,1,3,3,5,5,7,7,9,9,9,9,7,7,5,5,3,3,1,1] },
+  { name: "Triangular Decrease", pts: [0,9,9,8.5,8.5,7,7,6.5,6.5,5.5,5.5,4.5,4.5,3.5,3.5,3,3,1.5,1.5,1,1] },
+  { name: "Triangular Increase", pts: [0,1,1,1.5,1.5,3,3,3.5,3.5,4.5,4.5,5.5,5.5,6.5,6.5,7,7,8.5,8.5,9,9] },
+  { name: "Double Peak", pts: [0,1.3,2.5,3.8,5.1,7.6,10.1,7.6,5.1,3.8,2.5,2.5,2.5,3.8,5.1,7.6,10.1,7.6,5.1,3.8,2.5] },
+  { name: "Early Peak", pts: [0,1.2,2.5,3.8,5,7.5,10.1,10.1,10.1,8.8,7.5,6.3,5,5,5,3.8,2.5,2,1.5,1.3,1] },
+  { name: "Backload Triangular", pts: [0,1,1,2.5,2.5,3.5,3.5,5,5,6.5,6.5,7.5,7.5,8.5,8.5,7,7,5,5,3.5,3.5] },
+  { name: "Concave", pts: [0,10.4,11.2,11.2,11.2,0,0,0,0,0,0,0,0,0,0,0,11.2,11.2,11.2,11.2,11.2] },
+  { name: 'Exaggerated Bell Shaped', pts: null }   /* listed in P6, no Modify screenshot yet — CPO pastes the 21 values */
+];
+const CURVE_SEEDED = CURVE_SEED.filter(c => c.pts).map(c => c.name);
 function curveLib() {
-  const l = (DB.lists || {}).curves, lib = Array.isArray(l) && l.length ? l : CURVE_SEED;
-  return lib.some(c => c.name === 'Linear') ? lib : [CURVE_SEED[0]].concat(lib);
+  const st = (DB.lists || {}).curves, out = (Array.isArray(st) ? st : []).map(c => { const sd = CURVE_SEED.find(x => x.name === c.name); return !c.pts && sd && sd.pts ? Object.assign({}, c, { pts: sd.pts }) : c; });
+  CURVE_SEED.forEach(sd => { if (!out.some(c => c.name === sd.name)) out.push(sd); });
+  const k = out.findIndex(c => c.name === 'Linear'); return k > 0 ? [out[k]].concat(out.filter((c, i) => i !== k)) : out;
 }
 const curvePtsOf = a => { const c = curveLib().find(x => x.name === (a.curve || 'Linear')); return c && c.pts ? c.pts : (Array.isArray(a.curvePts) && a.curvePts.length === 21 ? a.curvePts : (c ? CURVE_LINEAR : CURVE_LINEAR)); };
 const curveOk = a => { const n = a.curve || 'Linear', c = curveLib().find(x => x.name === n); return !!(c && c.pts) || (Array.isArray(a.curvePts) && a.curvePts.length === 21); };
 function curveCum(pts, f) {
   if (f <= 0) return 0; if (f >= 1) return 1;
-  const n = pts.length - 1, seg = i => (pts[i] + pts[i + 1]) / 2; let tot = 0; for (let i = 0; i < n; i++) tot += seg(i);
+  let tot = 0; for (let i = 1; i <= 20; i++) tot += +pts[i] || 0;
   if (!(tot > 0)) return f;
-  const x = f * n, k = Math.min(n - 1, Math.floor(x)), fr = x - k; let acc = 0; for (let i = 0; i < k; i++) acc += seg(i);
-  const v = pts[k] + (pts[k + 1] - pts[k]) * fr; return (acc + (pts[k] + v) / 2 * fr) / tot;
+  const x = f * 20, n = Math.min(19, Math.floor(x)); let acc = 0; for (let i = 1; i <= n; i++) acc += +pts[i] || 0;
+  return (acc + (+pts[n + 1] || 0) * (x - n)) / tot;
 }
 /* planned % of the project at date d from the Plan schedule: Σ leaf Proj Wt × curveCum(working-day fraction), baseline dates (bs → be) when set.
    Returns a function d → % (null when there is no dated leaf). opts.norm divides by the scheduled weight (share of the scheduled scope). */
@@ -2020,7 +2039,7 @@ function plannedFn(p, opts = {}) {
   return d => { let t = 0; L.forEach(x => { if (d < x.s) return; t += x.w * (d >= x.e || !x.tot ? 1 : curveCum(x.pts, wdIncl(x.s, d, cal) / x.tot)); }); return t / (opts.norm ? W : 1); };
 }
 const plannedAuto = (p, d) => { const f = plannedFn(p); return f ? f(d) : null; };
-function curveSpark(pts) { if (!pts) return '<span class="muted small">—</span>'; const mx = Math.max(...pts) || 1, W = 56, H = 16; return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" style="vertical-align:middle"><polyline fill="none" stroke="var(--brand-2,#2a8)" stroke-width="1.4" points="${pts.map((v, i) => (i / 20 * (W - 2) + 1).toFixed(1) + ',' + (H - 1 - v / mx * (H - 2)).toFixed(1)).join(' ')}"/></svg>`; }
+function curveSpark(pts) { if (!pts) return '<span class="muted small">—</span>'; const W = 56, H = 16, tot = pts.slice(1).reduce((a, b) => a + (+b || 0), 0) || 1; let c = 0; const P = pts.map((v, i) => { if (i) c += +v || 0; return (i / 20 * (W - 2) + 1).toFixed(1) + ',' + (H - 1 - c / tot * (H - 2)).toFixed(1); }); return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" style="vertical-align:middle" aria-label="cumulative curve"><polyline fill="none" stroke="var(--brand-2,#2a8)" stroke-width="1.4" points="${P.join(' ')}"/></svg>`; }
 function actTree(id) { const out = [], q = [DB.act.find(a => a.id === id)]; while (q.length) { const a = q.shift(); if (!a) continue; out.push(a); DB.act.filter(x => x.parent === a.id).forEach(x => q.push(x)); } return out; }
 function actCurve(id, name) {
   const a = DB.act.find(x => x.id === id); if (!a) return; const p = pById(a.pid); if (!canEdit(['Project Control'])) return toast('Blocked: only Project Control edits the schedule');
@@ -2939,13 +2958,13 @@ const CURVE_EDIT = ['CPO'];
 function curveCard() {
   const ed = CURVE_EDIT.includes(role()), lib = curveLib(), use = n => DB.act.filter(a => (a.curve || 'Linear') === n).length;
   const ta = (id, v) => `<textarea id="${id}" rows="2" style="width:100%;font:12px/1.4 ui-monospace,monospace" placeholder="21 numbers — paste from P6 (pct_usage 0 … 20), separated by space, comma or tab">${esc(v || '')}</textarea>`;
-  const row = c => { const n = use(c.name), open = S.cvEd === c.name; return `<tr><td><b>${esc(c.name)}</b>${c.name === 'Linear' ? ' <span class="tag" title="System curve — flat profile">system</span>' : ''}</td><td>${curveSpark(c.pts)}</td><td>${c.pts ? '<span class="b good">values loaded</span>' : '<span class="b warn">no P6 values yet</span>'}</td><td class="n">${n ? `<span class="b info">${n}</span>` : '<span class="muted">—</span>'}</td><td style="white-space:nowrap">${ed && c.name !== 'Linear' ? `<button class="btn sm" onclick="cvOp('edit','${esc(c.name)}')">${c.pts ? 'Edit values' : 'Paste values'}</button><button class="xbtn" title="${n ? 'In use — cannot delete' : 'Delete'}" onclick="cvOp('del','${esc(c.name)}')" ${n ? 'disabled style="opacity:.3"' : ''}>×</button>` : ''}</td></tr>` + (open ? `<tr><td colspan="5"><div class="note-box"><div class="addrow" style="margin-bottom:6px"><input id="cvName" type="text" value="${esc(c.name)}" aria-label="Curve name"></div>${ta('cvTxt', c.pts ? c.pts.join(' ') : '')}<div class="btnrow" style="margin-top:6px"><button class="btn sm pri" onclick="cvOp('save','${esc(c.name)}')">Save curve</button><button class="btn sm" onclick="cvOp('cancel')">Cancel</button></div></div></td></tr>` : ''); };
-  return `<div class="grid" id="cvCard" style="margin-top:14px">${card('Loading curves (P6 resource curves)', `<div class="small muted" style="margin-bottom:10px">Used by <b>Plan → Schedule → Curve</b> to spread each activity's weight across its duration. Each curve is the 21-point usage profile P6 stores (0 %, 5 % … 100 % of the duration). Copy the exact values from P6 Professional → Enterprise → Resource Curves → select → Modify; Linear is built in. A curve with no values cannot be assigned.</div>
+  const row = c => { const n = use(c.name), open = S.cvEd === c.name; return `<tr><td><b>${esc(c.name)}</b>${c.name === 'Linear' ? ' <span class="tag" title="System curve — flat profile">system</span>' : CURVE_SEEDED.includes(c.name) ? ' <span class="tag" title="Read from P6 Professional 17">P6</span>' : ''}</td><td>${curveSpark(c.pts)}</td><td>${c.pts ? '<span class="b good">values loaded</span>' : '<span class="b warn">no P6 values yet</span>'}</td><td class="n">${n ? `<span class="b info">${n}</span>` : '<span class="muted">—</span>'}</td><td style="white-space:nowrap">${ed && c.name !== 'Linear' ? `<button class="btn sm" onclick="cvOp('edit','${esc(c.name)}')">${c.pts ? 'Edit values' : 'Paste values'}</button><button class="xbtn" title="${CURVE_SEEDED.includes(c.name) ? 'Built-in P6 curve' : n ? 'In use — cannot delete' : 'Delete'}" onclick="cvOp('del','${esc(c.name)}')" ${n || CURVE_SEEDED.includes(c.name) ? 'disabled style="opacity:.3"' : ''}>×</button>` : ''}</td></tr>` + (open ? `<tr><td colspan="5"><div class="note-box"><div class="addrow" style="margin-bottom:6px"><input id="cvName" type="text" value="${esc(c.name)}" aria-label="Curve name"></div>${ta('cvTxt', c.pts ? c.pts.join(' ') : '')}<div class="btnrow" style="margin-top:6px"><button class="btn sm pri" onclick="cvOp('save','${esc(c.name)}')">Save curve</button><button class="btn sm" onclick="cvOp('cancel')">Cancel</button></div></div></td></tr>` : ''); };
+  return `<div class="grid" id="cvCard" style="margin-top:14px">${card('Loading curves (P6 resource curves)', `<div class="small muted" style="margin-bottom:10px">Used by <b>Plan → Schedule → Curve</b> to spread each activity's weight across its duration. Each curve is the 21-value table P6 stores: v0 = 0, then the % of the activity's units used in each 5 % slice of its duration (20 values totalling 100); the running total is P6's green line. The Default / Global curves read from P6 Professional 17 are built in; any other curve is added by pasting its 21 values from Resource Curves → Modify. A curve with no values cannot be assigned.</div>
     ${ed ? '' : `<div class="lockbar">🔒 Only the CPO edits the curve library. ${esc(role())} has view access.</div>`}
     <div class="tw"><table class="t"><thead><tr><th>Curve</th><th>Profile</th><th>Status</th><th class="n">Activities</th><th style="width:170px"></th></tr></thead><tbody>${lib.map(row).join('')}</tbody></table></div>
-    ${ed ? `<div style="margin-top:12px"><b class="small">Add a curve</b><div class="addrow" style="margin:6px 0"><input id="cvNewName" type="text" placeholder="Curve name (as in P6)…"></div>${ta('cvNewTxt', '')}<div class="btnrow" style="margin-top:6px"><button class="btn sm pri" onclick="cvOp('add')">+ Add curve</button></div></div>` : ''}`, { note: `${lib.filter(c => c.pts).length} of ${lib.length} have values`, src: 'P6 RSRCCURVDATA · stored in Setup lists' })}</div>`;
+    ${ed ? `<div style="margin-top:12px"><b class="small">Add a curve</b><div class="addrow" style="margin:6px 0"><input id="cvNewName" type="text" placeholder="Curve name (as in P6)…"></div>${ta('cvNewTxt', '')}<div class="btnrow" style="margin-top:6px"><button class="btn sm pri" onclick="cvOp('add')">+ Add curve</button></div></div>` : ''}`, { note: `${lib.filter(c => c.pts).length} of ${lib.length} have values`, src: 'P6 Professional 17 · Resource Curves → Modify (RSRCCURVDATA) · stored in Setup lists' })}</div>`;
 }
-function cvParse(t) { const v = String(t || '').replace(/%/g, '').split(/[\s,;]+/).filter(x => x !== '').map(Number); if (v.length !== 21) return { err: `Expected 21 values, found ${v.length}` }; if (v.some(x => !isFinite(x) || x < 0)) return { err: 'Every value must be a number ≥ 0' }; if (!(v.reduce((a, b) => a + b, 0) > 0)) return { err: 'Values cannot all be zero' }; return { v }; }
+function cvParse(t) { const v = String(t || '').replace(/%/g, '').split(/[\s,;]+/).filter(x => x !== '').map(Number); if (v.length !== 21) return { err: `Expected 21 values (0 % … 100 %), found ${v.length}` }; if (v.some(x => !isFinite(x) || x < 0)) return { err: 'Every value must be a number ≥ 0' }; if (v[0] !== 0) return { err: 'The first value (0 %) must be 0 — P6 curves start at 0' }; const T = v.slice(1).reduce((a, b) => a + b, 0); if (Math.abs(T - 100) > 1) return { err: `The 20 slice values must total 100 (this totals ${Math.round(T * 100) / 100})` }; return { v }; }
 function cvOp(op, name) {
   if (!CURVE_EDIT.includes(role())) return toast('Blocked: only the CPO edits the curve library');
   const lib = curveLib().map(c => Object.assign({}, c)), put = msg => { DB.lists = DB.lists || {}; DB.lists.curves = lib; DB.hist.push({ pid: 0, d: CFG.TODAY, by: actor(), a: 'Loading curves: ' + msg }); persist(); planRender(); };
@@ -2953,8 +2972,8 @@ function cvOp(op, name) {
   if (op === 'cancel') { S.cvEd = null; return planRender(); }
   if (op === 'add') { const n = (($('#cvNewName') || {}).value || '').trim(), r = cvParse(($('#cvNewTxt') || {}).value); if (!n) return toast('Enter the curve name'); if (/['"<>&]/.test(n)) return toast('Blocked: the name cannot contain quotes or < > &'); if (lib.some(c => c.name.toLowerCase() === n.toLowerCase())) return toast(`"${n}" already exists`); if (r.err) return toast('Blocked: ' + r.err); lib.push({ name: n, pts: r.v }); return put(`added "${n}"`); }
   const c = lib.find(x => x.name === name); if (!c || c.name === 'Linear') return;
-  if (op === 'del') { if (DB.act.some(a => a.curve === name)) return toast('Blocked: activities use this curve'); lib.splice(lib.indexOf(c), 1); return put(`deleted "${name}"`); }
-  if (op === 'save') { const n = (($('#cvName') || {}).value || '').trim() || name, r = cvParse(($('#cvTxt') || {}).value); if (r.err) return toast('Blocked: ' + r.err); if (n !== name && lib.some(x => x.name.toLowerCase() === n.toLowerCase())) return toast(`"${n}" already exists`);
+  if (op === 'del') { if (CURVE_SEEDED.includes(name)) return toast('Blocked: built-in P6 curve — edit its values instead'); if (DB.act.some(a => a.curve === name)) return toast('Blocked: activities use this curve'); lib.splice(lib.indexOf(c), 1); return put(`deleted "${name}"`); }
+  if (op === 'save') { const n = (($('#cvName') || {}).value || '').trim() || name, r = cvParse(($('#cvTxt') || {}).value); if (r.err) return toast('Blocked: ' + r.err); if (CURVE_SEED.some(x => x.name === name) && n !== name) return toast('Blocked: a built-in P6 curve name cannot be changed'); if (n !== name && lib.some(x => x.name.toLowerCase() === n.toLowerCase())) return toast(`"${n}" already exists`);
     if (/['"<>&]/.test(n)) return toast('Blocked: the name cannot contain quotes or < > &'); const k = DB.act.filter(a => a.curve === name).length; DB.act.forEach(a => { if (a.curve === name) { a.curve = n; a.curvePts = r.v.slice(); } }); c.name = n; c.pts = r.v; S.cvEd = null; return put(`${name === n ? 'values updated for' : 'renamed "' + name + '" → '} "${n}"${k ? ` (${k} activities refreshed)` : ''}`); }
 }
 const __mCurves = ROUTES.master; ROUTES.master = (...a) => __mCurves(...a).replace('<div class="ml">', `<div class="small muted" style="margin-bottom:10px">Loading curves (P6 resource curves) are maintained at the <a href="javascript:void(0)" onclick="document.getElementById('cvCard').scrollIntoView({behavior:'smooth'})">bottom of this page ↓</a></div><div class="ml">`) + curveCard();
