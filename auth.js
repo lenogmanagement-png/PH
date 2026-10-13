@@ -29,7 +29,8 @@ const ROLES = [
   'Project Manager', 'Project Engineer', 'Project Supervisor', 'Project Control',
   'Project Services Coordinator', 'HSE Officer', 'QAQC Engineer',
   'Procurement', 'Mechanical Tech/Fitter', 'HOD',
-  'RA/WL/Task Leader', 'Workshop Foreman', 'Interim Supervisor',
+  'RA/WL/Task Leader', 'Workshop Foreman', 'Interim Supervisor', 'Intern',
+  'Project Control + Engineer',
 ];
 
 /* ---------- schema ---------- */

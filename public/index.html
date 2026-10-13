@@ -436,7 +436,7 @@ const CFG = {
      overdue alerts, update cadence, the S-curve as-of point, document ageing,
      the LAP week and every watch list — so it must be the real date, in Labuan
      time, not the machine's UTC date and not a frozen prototype constant. */
-  BUILD: '2026-10-12l',      /* shown in Setup and on the as-of badge — check this after a republish */
+  BUILD: '2026-10-13a',      /* shown in Setup and on the as-of badge — check this after a republish */
   TODAY: (() => {
     try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur' }).format(new Date()); }
     catch (e) { return new Date(Date.now() + 288e5).toISOString().slice(0, 10); }   /* UTC+8, no DST in Malaysia */
@@ -460,6 +460,24 @@ const CFG = {
 /* ---------- 2. ROLES & RASCI ---------- */
 const ROLES = ['Project Manager', 'Project Engineer', 'Project Supervisor', 'Project Control', 'Project Services Coordinator', 'HOD', 'CPO', 'HSE Officer', 'QAQC Engineer'];
 const RK = { 'Project Manager': 'PM', 'Project Engineer': 'PE', 'Project Control': 'PC', 'Project Supervisor': 'PS', 'Project Services Coordinator': 'PSC', 'HOD': 'HOD', 'CPO': 'CPO', 'HSE Officer': 'HSE', 'QAQC Engineer': 'QA' };
+/* 13a — COMBINED ROLE "Project Control + Engineer" (special cases). Registered like any role (ay_siteroles.js · server/auth.js).
+   Access = UNION of Project Control and Project Engineer. Every permission check in the Hub is a name list
+   (canEdit([...]) · WF transitions · alert roles · includes(role())), so the alias lives in ONE place: an array that is asked
+   "do you contain Project Control + Engineer?" answers yes when it holds that name, Project Control or Project Engineer.
+   Only that exact string is affected — every other .includes() call is untouched. Use indexOf() when you need the LITERAL answer.
+   Equality checks (r === 'Project Control') cannot see the alias: use isRoleOf(r, 'Project Control'). */
+const ROLE_PCE = 'Project Control + Engineer';
+const PCE_PARTS = ['Project Control', 'Project Engineer'];
+(function () {
+  if (Array.prototype.__pce) return;
+  const _inc = Array.prototype.includes;
+  Object.defineProperty(Array.prototype, 'includes', { configurable: true, writable: true, value: function (x, from) {
+    if (x === ROLE_PCE && from === undefined) return _inc.call(this, ROLE_PCE) || _inc.call(this, PCE_PARTS[0]) || _inc.call(this, PCE_PARTS[1]);
+    return _inc.apply(this, arguments);
+  } });
+  Object.defineProperty(Array.prototype, '__pce', { value: true });
+})();
+const isRoleOf = (r, name) => r === name || (r === ROLE_PCE && PCE_PARTS.indexOf(name) >= 0);
 const SECTION = { 'Project Control': 'Project Control Section', 'Project Engineer': 'Project Delivery Section', 'Project Services Coordinator': 'Project Services Section' };
 const RASCI = [
   // [stage, flow, PM, PE, PC, PSC, HOD, CPO, HSE, QA, Client]
@@ -1482,8 +1500,8 @@ ROUTES.budget = (id) => {
   const legacy = p => st(p) === 'Baseline Locked' && !blMs(p.id).length;
   const cnt = f => P.filter(f).length;
   const nextFor = p => { const s = st(p), r = role(), b = p.budget;
-    if (['Not Submitted', 'Draft', 'Returned'].includes(s)) return r === 'Project Control' ? '<span class="b info">Draft, review &amp; submit</span>' : BL_EDIT.includes(r) ? '<span class="b info">Draft</span>' : '<span class="muted small">With Project Control</span>';
-    if (blLegacyPC(b)) return r === 'Project Control' ? '<span class="b warn">Your review</span>' : '<span class="muted small">With Project Control</span>';
+    if (['Not Submitted', 'Draft', 'Returned'].includes(s)) return isRoleOf(r, 'Project Control') ? '<span class="b info">Draft, review &amp; submit</span>' : BL_EDIT.includes(r) ? '<span class="b info">Draft</span>' : '<span class="muted small">With Project Control</span>';
+    if (blLegacyPC(b)) return isRoleOf(r, 'Project Control') ? '<span class="b warn">Your review</span>' : '<span class="muted small">With Project Control</span>';
     if (blHod(b)) return r === 'HOD' ? '<span class="b warn">Your endorsement</span>' : '<span class="muted small">With HOD</span>';
     if (s === 'Endorsed') return r === 'CPO' ? '<span class="b warn">Your approval</span>' : '<span class="muted small">With CPO</span>';
     return legacy(p) ? '<span class="muted small">Legacy (pre-v2, no WBS)</span>' : '<span class="b good">Locked</span>'; };
@@ -1505,8 +1523,8 @@ function blDetail(p) {
   const cur = BL_STEP[s];
   const box = (title, body, btns, note, ph) => `<div class="actbox"><div style="font-weight:650;margin-bottom:6px">${title}</div><div class="small muted" style="margin-bottom:8px">${body}</div>${note ? `<textarea id="blNote" placeholder="${ph}"></textarea>` : ''}<div class="btnrow">${btns}</div></div>`;
   let act;
-  if (ed) act = box(s === 'Returned' ? 'Returned — revise and resubmit' : 'Build the baseline', s === 'Returned' ? `Reviewer's note: <b>${esc(b.note || '')}</b>` : `Work through the tabs: WBS &amp; milestones → claim schedule → budget → phasing → review. ${ck.C.filter(c => c.ok).length} of ${ck.C.length} checks pass.`, `<button class="btn" onclick="blAct('save')">Save draft</button><button class="btn pri" onclick="S.blTab='review';blRender()">${r === 'Project Control' ? 'Review &amp; submit →' : 'Review checks →'}</button>`);
-  else if (blLegacyPC(b) && r === 'Project Control') act = box('Your review — Project Control', 'This baseline was submitted before the 4-step flow, so it still needs your review. Mark reviewed (it then goes to the HOD) or return with a reason.', `<button class="btn pri" onclick="blAct('pc')">Mark PC reviewed</button><button class="btn warnb" onclick="blAct('return')">Return</button>`, true, 'Comment (required to return)…');
+  if (ed) act = box(s === 'Returned' ? 'Returned — revise and resubmit' : 'Build the baseline', s === 'Returned' ? `Reviewer's note: <b>${esc(b.note || '')}</b>` : `Work through the tabs: WBS &amp; milestones → claim schedule → budget → phasing → review. ${ck.C.filter(c => c.ok).length} of ${ck.C.length} checks pass.`, `<button class="btn" onclick="blAct('save')">Save draft</button><button class="btn pri" onclick="S.blTab='review';blRender()">${isRoleOf(r, 'Project Control') ? 'Review &amp; submit →' : 'Review checks →'}</button>`);
+  else if (blLegacyPC(b) && isRoleOf(r, 'Project Control')) act = box('Your review — Project Control', 'This baseline was submitted before the 4-step flow, so it still needs your review. Mark reviewed (it then goes to the HOD) or return with a reason.', `<button class="btn pri" onclick="blAct('pc')">Mark PC reviewed</button><button class="btn warnb" onclick="blAct('return')">Return</button>`, true, 'Comment (required to return)…');
   else if (blHod(b) && r === 'HOD') act = box('Your endorsement — HOD', 'Reviewed and submitted by Project Control. Confirm scope, schedule and budget are right for this project.', `<button class="btn pri" onclick="blAct('endorse')">Endorse</button><button class="btn warnb" onclick="blAct('return')">Return</button>`, true, 'Comment (required to return)…');
   else if (s === 'Endorsed' && r === 'CPO') act = box('Your decision — CPO', `Lumpsum ${RM(S2.L)} + contingency ${S2.cp}% = <b>${RM(S2.T)}</b> against contract ${RM(S2.V)} · margin <b>${pct(S2.marginPct)}</b>${S2.marginPct < CFG.minMarginPct ? ' <span class="b warn">below ' + CFG.minMarginPct + '%</span>' : ''}. Approving locks Rev ${b.rev || 0}.`, `<button class="btn pri" onclick="blAct('approve')">Approve &amp; lock</button><button class="btn warnb" onclick="blAct('return')">Return</button>`, true, 'Comment (required to return)…');
   else if (s === 'Baseline Locked' && ['Project Manager', 'Project Control'].includes(r)) act = box(`Locked — Rev ${b.rev || 0}`, 'Changes need a re-baseline. It opens Rev ' + ((b.rev || 0) + 1) + ' as a draft; Rev ' + (b.rev || 0) + ' stays in force until the new revision is locked.', `<button class="btn" onclick="blAct('rebase')">Request re-baseline</button>`, true, 'Reason for re-baseline (required) — e.g. approved VO, scope change…');
@@ -1628,11 +1646,11 @@ function blAct(a) {
   const p = pById(S.blPid), b = p.budget, r = role(), note = (($('#blNote') || {}).value || '').trim(), rev = b.rev || 0, S2 = blSummary(p);
   const block = m => toast('Blocked: ' + m);
   if (a === 'save') { if (!blCanEdit(p)) return block('read-only'); blDirty(p); hist(p.id, `Baseline Rev ${rev} — draft saved (${blMs(p.id).length} milestones, ${RM(S2.L)})`); toast('Draft saved'); }
-  else if (a === 'submit') { if (!blCanEdit(p)) return block('read-only'); if (r !== 'Project Control') return block('only Project Control reviews and submits the baseline'); const ck = blChecks(p); if (!ck.ok) return block(ck.C.filter(c => !c.ok).length + ' gate check(s) failing'); b.lumpsum = S2.L; b.contingency = S2.C; b.status = 'Submitted'; b.pcDone = true; b.submittedBy = r; b.note = null; hist(p.id, `Baseline Rev ${rev} → Submitted — reviewed by Project Control, sent to HOD for endorsement (${RM(S2.L)} + ${S2.cp}% contingency)`); toast(p.code + ' baseline reviewed and submitted to HOD'); }
-  else if (a === 'pc') { if (r !== 'Project Control' || !blLegacyPC(b)) return block('only Project Control reviews a baseline submitted under the old flow'); b.pcDone = true; hist(p.id, `Baseline Rev ${rev} → PC Reviewed` + (note ? ': ' + note : '')); toast('Marked PC reviewed — routed to HOD'); }
+  else if (a === 'submit') { if (!blCanEdit(p)) return block('read-only'); if (!isRoleOf(r, 'Project Control')) return block('only Project Control reviews and submits the baseline'); const ck = blChecks(p); if (!ck.ok) return block(ck.C.filter(c => !c.ok).length + ' gate check(s) failing'); b.lumpsum = S2.L; b.contingency = S2.C; b.status = 'Submitted'; b.pcDone = true; b.submittedBy = r; b.note = null; hist(p.id, `Baseline Rev ${rev} → Submitted — reviewed by Project Control, sent to HOD for endorsement (${RM(S2.L)} + ${S2.cp}% contingency)`); toast(p.code + ' baseline reviewed and submitted to HOD'); }
+  else if (a === 'pc') { if (!isRoleOf(r, 'Project Control') || !blLegacyPC(b)) return block('only Project Control reviews a baseline submitted under the old flow'); b.pcDone = true; hist(p.id, `Baseline Rev ${rev} → PC Reviewed` + (note ? ': ' + note : '')); toast('Marked PC reviewed — routed to HOD'); }
   else if (a === 'endorse') { if (r !== 'HOD' || !blHod(b)) return block('only the HOD endorses a baseline that Project Control has submitted'); b.status = 'Endorsed'; hist(p.id, `Baseline Rev ${rev} → Endorsed by ${r}` + (note ? ': ' + note : '')); toast('Endorsed — routed to CPO'); }
   else if (a === 'approve') { if (r !== 'CPO' || b.status !== 'Endorsed') return block('only CPO approves an endorsed baseline'); b.lumpsum = S2.L; b.contingency = S2.C; b.status = 'Baseline Locked'; b.locked = { lumpsum: S2.L, contingency: S2.C, rev }; b.revs = [...(b.revs || []), { rev, date: CFG.TODAY, by: actor(), lumpsum: S2.L, contingency: S2.C, ms: blMs(p.id).map(m => ({ wbs: m.wbs, name: m.name, w: m.w, value: m.value, total: msTotal(m) })), claims: blCl(p.id).map(c => ({ no: c.no, value: c.value, plan: c.plan })) }]; if (p.phase === 'Budget & Baseline' || p.phase === 'Project Baseline') p.phase = 'Execution'; hist(p.id, `Baseline Rev ${rev} → Baseline Locked (CPO Approved)` + (note ? ': ' + note : '')); toast(`${p.code} baseline Rev ${rev} locked`); }
-  else if (a === 'return') { if (!note) return block('write the reason for returning'); const ok = (r === 'Project Control' && blLegacyPC(b)) || (r === 'HOD' && blHod(b)) || (r === 'CPO' && b.status === 'Endorsed'); if (!ok) return block('not your step'); b.status = 'Returned'; b.pcDone = false; b.note = note; hist(p.id, `Baseline Rev ${rev} → Returned by ${r}: ${note}`); toast('Returned to project team'); }
+  else if (a === 'return') { if (!note) return block('write the reason for returning'); const ok = (isRoleOf(r, 'Project Control') && blLegacyPC(b)) || (r === 'HOD' && blHod(b)) || (r === 'CPO' && b.status === 'Endorsed'); if (!ok) return block('not your step'); b.status = 'Returned'; b.pcDone = false; b.note = note; hist(p.id, `Baseline Rev ${rev} → Returned by ${r}: ${note}`); toast('Returned to project team'); }
   else if (a === 'rebase') { if (!['Project Manager', 'Project Control'].includes(r) || b.status !== 'Baseline Locked') return block('only PM or Project Control can request a re-baseline'); if (!note) return block('write the reason for the re-baseline'); b.rev = rev + 1; b.status = 'Draft'; b.pcDone = false; hist(p.id, `Re-baseline requested — Rev ${rev + 1} opened as draft: ${note}`); toast(`Rev ${rev + 1} opened — Rev ${rev} stays in force until locked`); S.blTab = 'wbs'; }
   persist(); refreshProjSel(); blRender();
 }
@@ -2745,7 +2763,7 @@ ROUTES.risks = (id) => {
 };
 function rkSet(id, k, v) { const r = DB.risk2.find(x => x.id === id); r[k] = k === 'ms' ? (v ? +v : null) : ['L', 'I', 'rL', 'rI'].includes(k) ? +v : v; persist(); planRender(); }
 function rkAct(id) { const r = DB.risk2.find(x => x.id === id), t = ($('#rka_' + id + '_t') || {}).value, due = ($('#rka_' + id + '_d') || {}).value, own = ($('#rka_' + id + '_o') || {}).value; if (!t || !t.trim()) return toast('Enter the action first'); (r.actions = r.actions || []).push({ t: t.trim(), owner: own || r.owner || role(), due: due || addDays(CFG.TODAY, 30), st: 'Open' }); hist(r.pid, `Risk ${r.no}: action added — ${t.trim()}`); persist(); planRender(); }
-function rkOp(op, pid) { const n = risksOf(pid).length + 1, sec = { 'Project Control': 'Project Control', 'Project Engineer': 'Project Delivery', 'Project Services Coordinator': 'Project Services', 'HSE Officer': 'HSE', 'QAQC Engineer': 'QAQC' }[role()] || 'Project Delivery'; DB.risk2.push({ id: Math.max(0, ...DB.risk2.map(x => x.id)) + 1, pid, no: 'R-' + String(n).padStart(2, '0'), sec, t: 'New risk', cause: '', cons: '', ms: null, L: 3, I: 3, rL: 2, rI: 3, owner: role(), actions: [], st: 'Proposed', by: actor() }); hist(pid, `Risk R-${String(n).padStart(2, '0')} registered by ${role()} (${sec})`); persist(); planRender(); }
+function rkOp(op, pid) { const n = risksOf(pid).length + 1, sec = { 'Project Control': 'Project Control', 'Project Control + Engineer': 'Project Control', 'Project Engineer': 'Project Delivery', 'Project Services Coordinator': 'Project Services', 'HSE Officer': 'HSE', 'QAQC Engineer': 'QAQC' }[role()] || 'Project Delivery'; DB.risk2.push({ id: Math.max(0, ...DB.risk2.map(x => x.id)) + 1, pid, no: 'R-' + String(n).padStart(2, '0'), sec, t: 'New risk', cause: '', cons: '', ms: null, L: 3, I: 3, rL: 2, rI: 3, owner: role(), actions: [], st: 'Proposed', by: actor() }); hist(pid, `Risk R-${String(n).padStart(2, '0')} registered by ${role()} (${sec})`); persist(); planRender(); }
 
 /* ================= GATE 3 — PLAN READINESS HUB ================= */
 function g3Checks(p) { const m = metcSum(p), c = crewSum(p), xs = metcOf(p.id), soonNeed = xs.filter(x => { const n = metcNeed(x); return n && days(p.start, n) <= CFG.needSoonDays; });
@@ -4130,7 +4148,7 @@ const partyRoles = o => { const r = partiesOf(o).filter(x => x.k === 'role').map
 const partyUsers = o => [...new Set(partiesOf(o).filter(x => x.k === 'user').map(x => x.v))];
 const meUid = () => { try { return typeof meId === 'function' ? meId() : ''; } catch (e) { return ''; } };
 const isParty = o => partyRoles(o).includes(role()) || (meUid() && partyUsers(o).includes(meUid()));
-const isLeadNow = o => { const l = leadOf(o); return l.k === 'role' ? l.v === role() : l.k === 'user' ? l.v === meUid() || partyRole(l) === role() : false; };
+const isLeadNow = o => { const l = leadOf(o); return l.k === 'role' ? isRoleOf(role(), l.v) : l.k === 'user' ? l.v === meUid() || isRoleOf(role(), partyRole(l)) : false; };  /* 13a: isRoleOf lets the combined role lead an action assigned to either part */
 function ptNorm(P) {   /* de-duplicate, exactly one Lead */
   const seen = new Set(), out = P.filter(x => { const key = x.k + '|' + String(x.v).toLowerCase(); if (!x.v || seen.has(key)) return false; seen.add(key); return true; });
   P.length = 0; out.forEach(x => P.push(x));
@@ -4492,7 +4510,7 @@ exBar = function (p, cur) {
 exHead = function (p, crumb, title, sub, cur) { const s = secOf(cur); return `<div class="ph"><div><div class="crumb">Execute · ${s ? esc(s.t) : crumb}</div><h1>${title}</h1><div class="sub">${sub}</div></div></div>${headerStrip(p)}${exBar(p, cur)}`; };
 const openPlain = (key, title, sub) => `<div class="ph"><div><div class="crumb">Execute · ${esc((secOf(key) || {}).t || '')}</div><h1>${title}</h1><div class="sub">${sub}</div></div></div>`;
 const ALLROLES = () => ROLES.slice();
-const roleSec = r => ({ 'Project Control': 'Project Control', 'Project Engineer': 'Project Delivery', 'Project Services Coordinator': 'Project Services', 'HSE Officer': 'HSE', 'QAQC Engineer': 'QAQC', 'Project Manager': 'Project Management', HOD: 'Management', CPO: 'Management' })[r] || 'Project Management';
+const roleSec = r => ({ 'Project Control': 'Project Control', 'Project Control + Engineer': 'Project Control', 'Project Engineer': 'Project Delivery', 'Project Services Coordinator': 'Project Services', 'HSE Officer': 'HSE', 'QAQC Engineer': 'QAQC', 'Project Manager': 'Project Management', HOD: 'Management', CPO: 'Management' })[r] || 'Project Management';
 
 /* ================================================================
    REGISTER ENGINE — one pattern for Issue, VO, UCUA, Incident, NCR
@@ -7726,6 +7744,8 @@ ROUTES.signup = () => {
         ['RA/WL/Task Leader', 'Site task leader (risk assessment / work leader). Same access as the Project Supervisor — project information and delivery updates, Company Store; no commercial data.'],
         ['Workshop Foreman', 'Leads workshop work. Same access as the Project Supervisor — project information and delivery updates, Company Store; no commercial data.'],
         ['Interim Supervisor', 'Stands in for the Project Supervisor. Same access — project information and delivery updates, Company Store; no commercial data.'],
+        ['Intern', 'Learns on the job under a supervisor. Same access as the Project Supervisor — project information and delivery updates, Company Store; no commercial data.'],
+        ['Project Control + Engineer', 'Special-case role. Holds Project Control AND Project Engineer access together — schedule, baseline, cost entry and tracking, plus delivery, site reporting and engineering approvals. Commercial data visible as for both.'],
         ['Mechanical Tech/Fitter', 'Updates the Company Store (serial nos, calibration, stock). Reads project information — no commercial data, no HSE / QAQC, no Setup.']]
         .filter(([r]) => ROLES.includes(r)).map(([r, d]) => `<tr><td><b>${RK[r] || ''}</b> ${esc(r)}</td><td class="small">${esc(d)}</td></tr>`).join('')}
     </tbody></table></div>`, { np: true })}</div></div>`;
@@ -12272,7 +12292,7 @@ INT_NAV.forEach(k => { const f = ROUTES[k]; ROUTES[k] = function () { return int
 /* ================================================================
    SITE SUPERVISORY ROLES                                                build 2026-10-10d
    ----------------------------------------------------------------
-   RA/WL/Task Leader · Workshop Foreman · Interim Supervisor
+   RA/WL/Task Leader · Workshop Foreman · Interim Supervisor · Intern (added 2026-10-13)
    Registered like any other role (server/auth.js ROLES carries them too). Access = Project Supervisor, exactly:
      · Commercial = Hidden by default (ACC_DEF) — budget / baseline, cost, VO, claims, contract value and every RM figure
        still on a page is masked (t_access.js). The CPO / HOD may change it per role in Setup → Roles, RASCI & Access.
@@ -12281,15 +12301,32 @@ INT_NAV.forEach(k => { const f = ROUTES[k]; ROUTES[k] = function () { return int
        My Actions are open to any registered user.
    To give these roles the Project Supervisor's access in any NEW rule, extend the Project Supervisor entry and add SITE_ROLES.
    ================================================================ */
-const SITE_ROLES = ['RA/WL/Task Leader', 'Workshop Foreman', 'Interim Supervisor'];
+const SITE_ROLES = ['RA/WL/Task Leader', 'Workshop Foreman', 'Interim Supervisor', 'Intern'];
 (function () {
-  const KEY = { 'RA/WL/Task Leader': 'RWT', 'Workshop Foreman': 'WF', 'Interim Supervisor': 'IS' };
+  const KEY = { 'RA/WL/Task Leader': 'RWT', 'Workshop Foreman': 'WF', 'Interim Supervisor': 'IS', 'Intern': 'INT' };
   SITE_ROLES.forEach(r => {
     if (!ROLES.includes(r)) { ROLES.push(r); RASCI.forEach(row => { while (row.length < 2 + ROLES.length) row.push('-'); }); }
     RK[r] = KEY[r];
     ACC_DEF[r] = Object.assign({}, ACC_DEF['Project Supervisor'] || { commercial: 'H' });
     if (!STORE_EDIT.includes(r)) STORE_EDIT.push(r);
   });
+})();
+
+/* 13a — Project Control + Engineer (special cases). Access = union of Project Control and Project Engineer, resolved by the alias in
+   b_core.js (ROLE_PCE · isRoleOf). Commercial default stays Visible (both parts are), Company Store maintenance follows PC / PE through
+   the alias, RASCI column = the stronger of the PE and PC cells on each row (A > R > S > C > I). */
+(function () {
+  const r = ROLE_PCE;
+  if (ROLES.indexOf(r) < 0) {
+    ROLES.push(r);
+    const iPE = ROLES.indexOf('Project Engineer'), iPC = ROLES.indexOf('Project Control'), pri = ['A', 'R', 'S', 'C', 'I'];
+    RASCI.forEach(row => {
+      while (row.length < 2 + ROLES.length - 1) row.push('-');
+      const a = row[2 + iPE] || '-', b = row[2 + iPC] || '-';
+      row.push(pri.indexOf(a) >= 0 && (pri.indexOf(b) < 0 || pri.indexOf(a) <= pri.indexOf(b)) ? a : pri.indexOf(b) >= 0 ? b : '-');
+    });
+  }
+  RK[r] = 'PCE';
 })();
 
 /* 10f — the Register page (login.html) takes its role list from the SERVER (auth.js), not from this file. If a build is
@@ -12301,7 +12338,7 @@ const SRV_ROLE = { miss: [] };
   function paint() { const b = document.getElementById('srvWarn'), show = SRV_ROLE.miss.length && ['CPO', 'HOD'].includes(role()); if (!show) { if (b) b.style.display = 'none'; return; }
     const x = bar(); x.style.display = ''; x.innerHTML = `<b>Server files are older than this app.</b> The Register page cannot offer: ${SRV_ROLE.miss.map(esc).join(', ')}. Deploy <b>auth.js</b> (and <b>db.js</b>) from the build zip and restart the server.`; }
   const __rn = renderNav; renderNav = function () { __rn.apply(this, arguments); try { paint(); } catch (e) { } };
-  if (/^https?:$/.test(location.protocol)) fetch('/api/auth/me', { headers: { Accept: 'application/json' } }).then(r => r.json()).then(o => { if (o && Array.isArray(o.roles)) { SRV_ROLE.miss = ROLES.filter(r => r !== 'CPO' && !o.roles.includes(r)); try { paint(); } catch (e) { } } }).catch(() => { });
+  if (/^https?:$/.test(location.protocol)) fetch('/api/auth/me', { headers: { Accept: 'application/json' } }).then(r => r.json()).then(o => { if (o && Array.isArray(o.roles)) { SRV_ROLE.miss = ROLES.filter(r => r !== 'CPO' && o.roles.indexOf(r) < 0); try { paint(); } catch (e) { } } }).catch(() => { });
 })();
 </script>
 <script>
