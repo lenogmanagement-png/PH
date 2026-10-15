@@ -9886,7 +9886,7 @@ const REV_FIELDS = REV_COMMON.concat([['baseValue', 'Value'], ['acv', 'Annual va
 const revSame = (a, b) => {
   const n = x => x === '' || x == null ? '' : String(x);
   if (n(a) === n(b)) return true;
-  const fa = parseFloat(a), fb = parseFloat(b);
+   const fa = Number(a), fb = Number(b);
   if (!isNaN(fa) || !isNaN(fb)) return (isNaN(fa) ? 0 : fa) === (isNaN(fb) ? 0 : fb);
   return false;
 };
@@ -13121,7 +13121,7 @@ $('#asof').textContent = fmtD(CFG.TODAY);
   /* which build is live — hover the badge, so a stale republish is obvious */
   $('#dataBadge').title = 'Build ' + CFG.BUILD + (onServer ? ' · served' : ' · offline file');
 })();
-$('#roleSel').innerHTML = ROLES.map(r => `<option ${r === 'CPO' ? 'selected' : ''}>${r}</option>`).join('');
+   acSyncRole(false); acFoot();
 refreshProjSel();
 $('#roleSel').addEventListener('change', () => { route(); toast('Viewing as ' + role()); });
 $('#projSel').addEventListener('change', e => { if (typeof pfGo === 'function') return pfGo(e.target.value); S.pid = e.target.value; route(); });
