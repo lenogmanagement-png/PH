@@ -280,6 +280,8 @@ table.t tfoot td{font-weight:650;background:var(--surface-2)}
 .grow{display:grid;grid-template-columns:200px minmax(0,1fr);align-items:center;border-bottom:1px solid var(--line-2);min-height:34px}
 .grow .gl2{font-size:12px;padding:4px 8px 4px 0}
 .gtrack{position:relative;height:34px}
+.gyl{position:absolute;top:0;bottom:0;width:1px;background:var(--line);opacity:.8}
+.gantt.gyr .gmon span{font-weight:700;font-size:12.5px}
 .gbar{position:absolute;top:9px;height:16px;border-radius:4px;background:var(--brand-3)}
 .gbar i{position:absolute;left:0;top:0;bottom:0;background:var(--brand);border-radius:4px}
 .gmon{display:grid;font-size:10.5px;color:var(--ink-3)}
@@ -445,7 +447,7 @@ const CFG = {
      overdue alerts, update cadence, the S-curve as-of point, document ageing,
      the LAP week and every watch list — so it must be the real date, in Labuan
      time, not the machine's UTC date and not a frozen prototype constant. */
-  BUILD: '2026-10-16b',      /* shown in Setup and on the as-of badge — check this after a republish */
+  BUILD: '2026-10-16c',      /* shown in Setup and on the as-of badge — check this after a republish */
   TODAY: (() => {
     try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur' }).format(new Date()); }
     catch (e) { return new Date(Date.now() + 288e5).toISOString().slice(0, 10); }   /* UTC+8, no DST in Malaysia */
@@ -804,10 +806,15 @@ function donut(parts, center, sub) {
   s += `<text x="80" y="80" text-anchor="middle" style="font-size:22px;font-weight:700;fill:var(--ink)">${center}</text><text x="80" y="97" text-anchor="middle" class="ax">${sub}</text></svg>`;
   return `<div class="donutw" style="display:flex;gap:20px 28px;align-items:center;justify-content:center;flex-wrap:wrap;min-height:230px"><div class="chart" style="width:210px">${s}</div><div style="display:grid;gap:6px;font-size:12.5px">${parts.map(p => `<div style="display:flex;gap:8px;align-items:center"><i style="width:10px;height:10px;border-radius:3px;background:${p.c}"></i>${esc(p.n)} <b style="margin-left:6px">${p.fmt || p.v}</b></div>`).join('')}</div></div>`;
 }
-function gantt(rows, from, to) {
-  const ks = months(from, to), T = days(from, addDays(to.slice(0, 7) + '-28', 4)), X = d => clamp(days(from, d) / T) * 100;
-  return `<div class="tw"><div class="gantt"><div class="grow" style="min-height:22px"><div></div><div class="gmon" style="grid-template-columns:repeat(${ks.length},1fr)">${ks.map(k => `<span>${ymLabel(k)}</span>`).join('')}</div></div>
-  ${rows.map(r => `<div class="grow"><div class="gl2"><a href="${r.href || '#'}"><b>${esc(r.code)}</b></a> <span class="muted small">${esc(r.sub || '')}</span></div><div class="gtrack">
+function gantt(rows, from, to, unit) {
+  /* 16c: unit 'year' draws one column per calendar year (Contract timeline on the Portfolio Dashboard); default stays one column per month */
+  const yr = unit === 'year';
+  if (yr) { from = from.slice(0, 4) + '-01-01'; to = to.slice(0, 4) + '-12-31'; }
+  const ks = yr ? Array.from({ length: +to.slice(0, 4) - +from.slice(0, 4) + 1 }, (_, i) => String(+from.slice(0, 4) + i)) : months(from, to);
+  const T = yr ? days(from, to) + 1 : days(from, addDays(to.slice(0, 7) + '-28', 4)), X = d => clamp(days(from, d) / T) * 100;
+  const gl = yr ? ks.slice(1).map(k => `<div class="gyl" style="left:${X(k + '-01-01')}%"></div>`).join('') : '';
+  return `<div class="tw"><div class="gantt${yr ? ' gyr' : ''}"><div class="grow" style="min-height:22px"><div></div><div class="gmon" style="grid-template-columns:repeat(${ks.length},1fr)">${ks.map(k => `<span>${yr ? k : ymLabel(k)}</span>`).join('')}</div></div>
+  ${rows.map(r => `<div class="grow"><div class="gl2"><a href="${r.href || '#'}"><b>${esc(r.code)}</b></a> <span class="muted small">${esc(r.sub || '')}</span></div><div class="gtrack">${gl}
     <div class="today" style="left:${X(CFG.TODAY)}%"></div>
     <div class="gbar" style="left:${X(r.s)}%;width:${Math.max(1, X(r.e) - X(r.s))}%;background:${r.bg || 'var(--brand-3)'}" data-tip="<b>${esc(r.code)} · ${esc(r.name)}</b>${fmtD(r.s)} → ${fmtD(r.e)}${r.p != null ? '<br>Progress ' + pct(r.p) : ''}"><i style="width:${r.p || 0}%;background:${r.fg || 'var(--brand)'}"></i></div>
   </div></div>`).join('')}</div></div>`;
@@ -7269,8 +7276,8 @@ dashContracts = function () {
       ${attentionCard(al, 'Contract attention')}
     </div>
     <div class="mt">
-      ${(() => { const from = C.map(c => c.start).sort()[0] || '2025-01-01', to = (+ym(CFG.TODAY).slice(0, 4) + 1) + '-12-31';
-        return card('Contract timeline', gantt(C.map(c => ({ code: c.code, name: c.name, sub: c.client, s: c.start, e: c.end, p: c.ceiling ? ctPoVal(c) / c.ceiling * 100 : 0, href: '#/orders/' + c.id, bg: 'var(--brand-3)' })), from, to), { note: 'bar fill = ceiling drawdown', src: 'contract term · PO value received' }); })()}
+      ${(() => { const from = C.map(c => c.start).sort()[0] || '2025-01-01', ends = C.map(c => c.end || '').sort(), to = Math.max(+ym(CFG.TODAY).slice(0, 4) + 1, +(ends[ends.length - 1] || '0').slice(0, 4)) + '-12-31';
+        return card('Contract timeline', gantt(C.map(c => ({ code: c.code, name: c.name, sub: c.client, s: c.start, e: c.end, p: c.ceiling ? ctPoVal(c) / c.ceiling * 100 : 0, href: '#/orders/' + c.id, bg: 'var(--brand-3)' })), from, to, 'year'), { note: 'by year · bar fill = ceiling drawdown', src: 'contract term · PO value received' }); })()}
     </div>
 ` + ceoContracts();
 };
@@ -7321,6 +7328,7 @@ function pfPrint() {
   root.innerHTML = html; S.dashTab = keep;
   /* strip what the CEO pack does not need */
   root.querySelectorAll('.card').forEach(c => { const h = c.querySelector('.hd h3'); if (h && /^Attention Required$/i.test(h.textContent.trim())) c.remove(); });
+  root.querySelectorAll('.grid').forEach(g => { if (g.children.length === 1) g.style.gridTemplateColumns = 'minmax(0,1fr)'; });   /* 16c: Issue Register now shares a row with Attention — let it use the full width once Attention is removed */
   root.querySelectorAll('.pfBar, .tabbox').forEach(e => e.remove());
   root.querySelectorAll('[onclick]').forEach(e => e.removeAttribute('onclick'));
   closeModal(); setTimeout(() => window.print(), 250);
@@ -11873,7 +11881,7 @@ function abkApply() {
 #momPrint{display:none}
 @page mom{size:A4 portrait;margin:12mm}   /* named page: does not touch the landscape @page rules the dashboards print with */
 @media print{
-  body>*:not(#momPrint){display:none!important}
+  body.momPrinting>*:not(#momPrint){display:none!important}   /* 16c: scoped to the MOM print only — unscoped, it also hid #printRoot (Portfolio / Project print) */
   html,body{background:#fff!important}
   #momPrint,#momPrint *{visibility:visible!important}   /* other print rules (dashboards, toolbox) hide every `body *` */
   #momPrint{display:block!important;page:mom;color:#000;background:#fff;font:12px/1.45 Calibri,Arial,sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact}
@@ -12258,7 +12266,8 @@ function imPrint(id) {
   const m = DB.imeet.find(x => x.id === id); if (!m) return;
   let el = document.getElementById('momPrint'); if (el) el.remove();
   el = document.createElement('div'); el.id = 'momPrint'; el.innerHTML = imPrintHtml(m); document.body.appendChild(el);
-  const done = () => { const e = document.getElementById('momPrint'); if (e) e.remove(); window.removeEventListener('afterprint', done); };
+  const done = () => { const e = document.getElementById('momPrint'); if (e) e.remove(); document.body.classList.remove('momPrinting'); window.removeEventListener('afterprint', done); };
+  document.body.classList.add('momPrinting');
   window.addEventListener('afterprint', done); setTimeout(() => { try { window.print(); } catch (e) { done(); } }, 150);
 }
 
