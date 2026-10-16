@@ -66,6 +66,8 @@ html{background:var(--bg)}
 .pcal th.pk{color:var(--bad-ink);background:var(--bad-bg);border-radius:5px}
 .pcal td{height:22px;border-radius:4px;background:var(--line-2);text-align:center}
 .pcal td.lb{background:none;text-align:left;white-space:nowrap;padding-right:8px;height:auto}
+.pcal .lbx{max-width:min(420px,34vw);overflow:hidden;text-overflow:ellipsis}
+@media (max-width:700px){.pcal .lbx{max-width:46vw}}
 .pcal td.pre{background:var(--c1);opacity:.55}.pcal td.exe{background:var(--brand)}.pcal td.tnt{background:repeating-linear-gradient(45deg,var(--brand-3) 0 4px,transparent 4px 8px);outline:1px solid var(--brand-3)}.pcal td.clo{background:var(--c4);opacity:.7}
 .pcal td.pkc{box-shadow:inset 0 0 0 2px var(--bad)}
 .pcal tr.tot td{background:none;font-weight:680;font-variant-numeric:tabular-nums}
@@ -443,7 +445,7 @@ const CFG = {
      overdue alerts, update cadence, the S-curve as-of point, document ageing,
      the LAP week and every watch list — so it must be the real date, in Labuan
      time, not the machine's UTC date and not a frozen prototype constant. */
-  BUILD: '2026-10-16a',      /* shown in Setup and on the as-of badge — check this after a republish */
+  BUILD: '2026-10-16b',      /* shown in Setup and on the as-of badge — check this after a republish */
   TODAY: (() => {
     try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur' }).format(new Date()); }
     catch (e) { return new Date(Date.now() + 288e5).toISOString().slice(0, 10); }   /* UTC+8, no DST in Malaysia */
@@ -969,9 +971,8 @@ function dashProjects() {
       ${kpi('Spent', RM(spentO), `ERP + Manpower + MISC · ${appr ? pct(sum(base, x => x.m.spent) / appr * 100, 0) : '—'} of approved budget`, 'fin')}
       ${kpi('Profit', RM(profit), `contract value − spent to date · margin ${value ? pct(profit / value * 100, 1) : '—'} · planned ${RM(planProfit)} at approved budget`, (profit < 0 ? 'bad ' : '') + 'fin')}
     </div>
-    <div class="grid g-32 mt">
+    <div class="mt">
       ${card(typeof canSee === 'function' && !canSee('commercial') ? 'Progress' : 'Progress &amp; Cost', pcTable(M), { note: 'worst first', src: 'milestones (weight × progress) · cost ledger (HOD Approved) · <code>computeMetrics()</code>' })}
-      ${attentionCard(al)}
     </div>
     <div class="grid g3 mt">
       ${card('Health Status', donut([{ n: 'On track', v: hc.on_track, c: 'var(--good)' }, { n: 'At risk', v: hc.at_risk, c: 'var(--warn)' }, { n: 'Delayed', v: hc.delayed, c: 'var(--bad)' }, { n: 'Not set up (no baseline / WBS)', v: hc.nowbs, c: 'var(--c4)' }, { n: 'In register review', v: hc.planning, c: 'var(--c1)' }, { n: 'Completed', v: hc.completed, c: 'var(--c6)' }], M.length, 'projects'), { src: `derived from SPI · ≥${CFG.spi.onTrack} on track · ≥${CFG.spi.atRisk} at risk` })}
@@ -991,7 +992,8 @@ function dashProjects() {
         `<div class="kpis" style="grid-template-columns:repeat(4,minmax(0,1fr));margin-top:10px">${kpi('LTI', lti, 'derived', lti ? 'bad' : 'good')}${kpi('Near miss', DB.inc.filter(i => i.type === 'Near miss' && P.some(p => p.id === i.pid)).length, 'YTD')}${kpi('NCR open', DB.ncr.filter(n => n.st !== 'Closed' && P.some(p => p.id === n.pid)).length, 'of ' + DB.ncr.filter(n => P.some(p => p.id === n.pid)).length, 'warn')}${kpi('UA/UC', sum(hseUa), '6 months')}</div>`, { src: 'incident register · manhour register · NCR log (LTI no longer a stored field)' })}
     </div>
     <div class="mt">${disciplineCard()}</div>
-    <div class="mt">${card('Issue Register', `<div class="tw"><table class="t"><thead><tr><th>ID</th><th>Project</th><th>Issue</th><th>Severity</th><th>Owner</th><th>Raised</th><th>Age</th><th>Status</th></tr></thead><tbody>${open.map(i => `<tr class="cl" onclick="go('#/cockpit/${i.pid}')"><td class="mono">${i.id}</td><td>${pcode(i.pid)}</td><td>${esc(i.t)}</td><td><span class="b ${i.sev === 'Critical' ? 'bad' : i.sev === 'High' ? 'warn' : 'mute'}">${i.sev}</span></td><td>${i.owner}</td><td>${fmtD(i.raised)}</td><td class="n">${days(i.raised, CFG.TODAY)} d</td><td>${i.st}</td></tr>`).join('')}</tbody></table></div>`, { np: true, src: 'issues (project-linked)' })}</div>`;
+    <div class="grid g-32 mt">${card('Issue Register', `<div class="tw"><table class="t"><thead><tr><th>ID</th><th>Project</th><th>Issue</th><th>Severity</th><th>Owner</th><th>Raised</th><th>Age</th><th>Status</th></tr></thead><tbody>${open.map(i => `<tr class="cl" onclick="go('#/cockpit/${i.pid}')"><td class="mono">${i.id}</td><td>${pcode(i.pid)}</td><td>${esc(i.t)}</td><td><span class="b ${i.sev === 'Critical' ? 'bad' : i.sev === 'High' ? 'warn' : 'mute'}">${i.sev}</span></td><td>${i.owner}</td><td>${fmtD(i.raised)}</td><td class="n">${days(i.raised, CFG.TODAY)} d</td><td>${i.st}</td></tr>`).join('')}</tbody></table></div>`, { np: true, src: 'issues (project-linked)' })}
+      ${attentionCard(al)}</div>`;
 }
 function dashContracts() {
   const C = DB.projects.filter(p => p.kind === 'Contract' && INPORT(p) && (S.pid === 'all' || p.id == S.pid));
@@ -5710,6 +5712,13 @@ function phaseOf(p, k) {
   return '';
 }
 const PH_N = { pre: 'Pre-execution (award → start)', exe: 'Execution', tnt: 'Execution — tentative (register review)', clo: 'Close-out' };
+/* 13c — Phase Calendar row label = the project TITLE (was the phase name). The long contract boilerplate that opens most titles
+   ("ENGINEERING, PROCUREMENT, CONSTRUCTION AND COMMISSIONING (“EPCC”) FOR …") is dropped so the distinctive part fits; the full
+   title, code and phase are in the hover tooltip. The phase itself is still shown by the cell colours and the cell tooltips. */
+function pcalTitle(n) {
+  const t = String(n || '').replace(/^\s*THE\s+/i, '').replace(/^\s*ENGINEERING,?\s+PROCUREMENT,?\s+CONSTRUCTION\s+(?:AND|&)\s+COMMISSIONING\s*(?:[(\[]\s*["“”']?EPCC["“”']?\s*[)\]])?\s*(?:WORKS\s+)?(?:FOR|OF)?\s+/i, '').trim();
+  return t || String(n || '');
+}
 function phaseCal(M) {
   const Y = S.calY, ks = months(Y + '-01', Y + '-12'), tk = ym(CFG.TODAY);
   const rows = M.map(x => ({ ...x, ph: ks.map(k => phaseOf(x.p, k)) })).filter(r => r.ph.some(Boolean)).sort((a, b) => a.p.start.localeCompare(b.p.start));
@@ -5734,7 +5743,7 @@ function phaseCal(M) {
   const chart = legend([{ n: 'Pre-execution', c: 'var(--c1)' }, { n: 'Execution', c: 'var(--brand)' }, { n: 'Execution (tentative)', c: 'var(--brand-3)' }, { n: 'Close-out', c: 'var(--c4)' }, { n: 'Planned headcount (right axis)', c: 'var(--c2)', line: 1 }])
     + combo({ labels: ks.map(ymLabel), stacked: true, bars: [{ n: 'Pre-execution', c: 'var(--c1)', v: pre }, { n: 'Execution', c: 'var(--brand)', v: exe }, { n: 'Execution (tentative)', c: 'var(--brand-3)', v: tnt }, { n: 'Close-out', c: 'var(--c4)', v: clo }], lines: [{ n: 'Headcount', c: 'var(--c2)', v: hc }], rightLines: true, fmtL: v => Number.isInteger(v) ? v : '', fmtR: v => Math.round(v) + ' pax', h: 230, todayIdx: ks.indexOf(tk) >= 0 ? ks.indexOf(tk) : null });
   const grid = `<div class="tw mt pcw"><table class="pcal"><thead><tr><th style="text-align:left">Project</th>${ks.map((k, i) => `<th class="${pk.includes(i) ? 'pk' : ''} ${k === tk ? 'tdy' : ''}">${ymLabel(k).slice(0, 3)}</th>`).join('')}</tr></thead><tbody>
-    ${rows.map(r => `<tr><td class="lb"><a href="#/cockpit/${r.p.id}"><b>${r.p.code}</b></a> <span class="muted">${esc(r.p.phase)}</span></td>${r.ph.map((c, i) => `<td class="${c} ${c && pk.includes(i) && (c === 'exe' || c === 'tnt') ? 'pkc' : ''}" data-tip="<b>${esc(r.p.code)} · ${ymLabel(ks[i])}</b>${c ? PH_N[c] : 'not active'}<br>${fmtD(r.p.start)} → ${fmtD(r.p.end)}"></td>`).join('')}</tr>`).join('')}
+    ${rows.map(r => `<tr><td class="lb"><div class="lbx" title="${esc(r.p.code + ' · ' + r.p.phase + ' · ' + r.p.name)}"><a href="#/cockpit/${r.p.id}"><b>${r.p.code}</b></a> <span class="muted">${esc(pcalTitle(r.p.name))}</span></div></td>${r.ph.map((c, i) => `<td class="${c} ${c && pk.includes(i) && (c === 'exe' || c === 'tnt') ? 'pkc' : ''}" data-tip="<b>${esc(r.p.code)} · ${ymLabel(ks[i])}</b>${c ? PH_N[c] : 'not active'}<br>${fmtD(r.p.start)} → ${fmtD(r.p.end)}"></td>`).join('')}</tr>`).join('')}
     <tr class="tot"><td class="lb">In execution</td>${ex.map(n => `<td class="${heat(n)}">${n || ''}</td>`).join('')}</tr>
     <tr class="tot"><td class="lb">Active (all phases)</td>${ks.map((_, i) => `<td>${pre[i] + ex[i] + clo[i] || ''}</td>`).join('')}</tr>
     <tr class="tot"><td class="lb">Planned headcount</td>${hc.map(v => `<td class="muted">${v || ''}</td>`).join('')}</tr></tbody></table></div>`;
