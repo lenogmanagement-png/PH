@@ -273,11 +273,6 @@ table.t tfoot td{font-weight:650;background:var(--surface-2)}
 .progress{height:7px;background:var(--line-2);border-radius:6px;overflow:hidden;min-width:60px;position:relative}
 .progress i{display:block;height:100%;background:var(--brand-2)}
 .progress.warn i{background:var(--warn)}.progress.bad i{background:var(--bad)}.progress.blue i{background:var(--c1)}
-.pcrow{display:grid;grid-template-columns:minmax(120px,190px) minmax(0,1fr) 150px;gap:4px 12px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line-2)}
-.pcrow:last-child{border-bottom:0}
-.pcrow .bars{display:grid;gap:4px}
-.pcrow .bars div{display:grid;grid-template-columns:54px minmax(0,1fr) 44px;gap:8px;align-items:center;font-size:11px;color:var(--ink-3)}
-.pcrow .bars div span:last-child{text-align:right;color:var(--ink-2);font-variant-numeric:tabular-nums}
 /* gantt */
 .gantt{min-width:720px}
 .grow{display:grid;grid-template-columns:200px minmax(0,1fr);align-items:center;border-bottom:1px solid var(--line-2);min-height:34px}
@@ -327,9 +322,21 @@ table.t tfoot td{font-weight:650;background:var(--surface-2)}
   .content{padding-inline:16px}
   .top{padding-inline:16px}
   .fld{flex:1 1 100%}.fld select{flex:1}
-  .pcrow{grid-template-columns:minmax(0,1fr)}
   .lin .row{grid-template-columns:minmax(0,1fr)}
 }
+
+/* 13b — Portfolio Dashboard · Progress & Cost status table */
+.pcTs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-bottom:12px}
+.pcT{border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:var(--surface-2)}.pcT .k{font-size:10.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--ink-3)}
+.pcT .v{font-size:20px;font-weight:700;line-height:1.2}.pcT .d{font-size:11px;color:var(--ink-2);overflow-wrap:anywhere}.pcT.warn .v{color:var(--warn)}.pcT.bad .v{color:var(--bad)}
+.pcTbl td{vertical-align:middle}.pcTbl .pcC{min-width:170px}.pcTbl .pcN{white-space:nowrap}.pcW{font-size:11.5px;color:var(--ink-2);margin-top:2px}.pcW b.bad,.pcS.bad b{color:var(--bad-ink)}
+.pcB{position:relative;height:9px;background:var(--line-2);border-radius:5px;min-width:120px}.pcB i{position:absolute;left:0;top:0;bottom:0;border-radius:5px;background:var(--brand-2)}
+.pcB i.warn{background:var(--warn)}.pcB i.bad{background:var(--bad)}.pcB i.mute{background:var(--c6)}.pcB.cost i{background:var(--c1)}.pcB.cost i.ov{background:var(--bad);border-radius:0 5px 5px 0}
+.pcB.cost i:not(.ov){border-radius:5px 0 0 5px}.pcB u{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--ink);border-radius:1px;text-decoration:none}
+.pcS{font-size:11.5px;color:var(--ink-2);margin-top:5px;font-variant-numeric:tabular-nums}.pcS b{color:var(--ink)}
+.pcL{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:11px;color:var(--ink-3);margin-top:10px}.pcL i{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:5px;vertical-align:-1px}.pcL i.g{background:var(--brand-2)}.pcL i.r{background:var(--bad)}
+.pcL u{display:inline-block;width:2px;height:11px;background:var(--ink);margin-right:5px;vertical-align:-2px}
+@media (max-width:820px){.pcTs{grid-template-columns:repeat(2,minmax(0,1fr))}}
 
 /* ---- Module 2: register ---- */
 .mask{position:fixed;inset:0;background:rgba(6,16,13,.55);display:flex;align-items:flex-start;justify-content:center;z-index:100;overflow-y:auto;padding:32px 16px}
@@ -436,7 +443,7 @@ const CFG = {
      overdue alerts, update cadence, the S-curve as-of point, document ageing,
      the LAP week and every watch list — so it must be the real date, in Labuan
      time, not the machine's UTC date and not a frozen prototype constant. */
-  BUILD: '2026-10-13a',      /* shown in Setup and on the as-of badge — check this after a republish */
+  BUILD: '2026-10-16a',      /* shown in Setup and on the as-of badge — check this after a republish */
   TODAY: (() => {
     try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur' }).format(new Date()); }
     catch (e) { return new Date(Date.now() + 288e5).toISOString().slice(0, 10); }   /* UTC+8, no DST in Malaysia */
@@ -887,6 +894,37 @@ ROUTES.dashboard = () => {
 function attentionCard(list, title = 'Attention Required') {
   return card(title, list.length ? `<ul class="alist">${list.slice(0, 9).map(a => `<li onclick="go('${a.href || '#/' + (a.mod === 'cockpit' ? 'cockpit/' + a.pid : a.mod)}')"><span class="sev ${a.sev}"></span><div><div>${esc(a.t)}</div><div class="who">${esc(a.d)} · <b>${a.roles.join(' / ')}</b></div></div></li>`).join('')}</ul>` : '<div class="empty">Nothing needs attention.</div>', { np: true, note: `${list.length} items`, right: `<a class="small" href="#/actions">Open My Actions →</a>` });
 }
+/* 13b — Portfolio Dashboard · Progress & Cost as a STATUS TABLE (was three squashed bars per project). Same figures, no new calculation:
+   every value comes from computeMetrics(); only the layout and the plain-language reading are new.
+   · Progress bar = actual %, white tick = planned % today (colour = SPI band). Cost bar is drawn to 150 % so an overrun shows as red beyond the budget tick.
+   · "no update" = no progress update has ever been applied (and no imported S-curve history) — SPI 0.00 there is "nothing reported", not "zero performance".
+   · Cost cells, CPI, "over budget" are class "fin" (hidden for roles without commercial access, as before). Sorted worst first. */
+function pcTable(M) {
+  const rows = M.filter(x => x.m.nMs).map(({ p, m }) => {
+    const planned = m.planned || 0, actual = m.actual || 0, gap = actual - planned;
+    const noUpd = !(actual > 0) && !progOf(p.id).some(u => u.st === 'Verified' || isHist(u));
+    const hasB = m.budget > 0, spentPct = hasB ? m.spent / m.budget * 100 : null, over = m.baselineOK && hasB && m.spent > m.budget;
+    return { p, m, planned, actual, gap, noUpd, hasB, spentPct, over, rank: { delayed: 0, at_risk: 1, nowbs: 2, on_track: 4 }[m.health] ?? 3 };
+  }).sort((a, b) => a.rank - b.rank || a.gap - b.gap || a.p.code.localeCompare(b.p.code));
+  if (!rows.length) return '<div class="small muted">No project with a milestone baseline yet.</div>';
+  const codes = xs => xs.length ? xs.slice(0, 3).map(r => r.p.code).join(' · ') + (xs.length > 3 ? ' +' + (xs.length - 3) : '') : '—';
+  const nU = rows.filter(r => r.noUpd), nO = rows.filter(r => r.over), nB = rows.filter(r => !r.m.baselineOK);
+  const tile = (k, v, d, cls = '', fin = false) => `<div class="pcT ${cls} ${fin ? 'fin' : ''}"><div class="k">${k}</div><div class="v">${v}</div><div class="d">${d}</div></div>`;
+  const strip = `<div class="pcTs">${tile('Projects reporting', rows.length, (() => { const c = h => rows.filter(r => r.m.health === h).length, o = rows.length - c('on_track') - c('at_risk') - c('delayed'); return `${c('on_track')} on track · ${c('at_risk')} at risk · ${c('delayed')} delayed${o ? ' · ' + o + ' other' : ''}`; })())}${tile('No progress update applied', nU.length, codes(nU), nU.length ? 'warn' : '')}${tile('Over budget', nO.length, codes(nO), nO.length ? 'bad' : '', true)}${tile('No cost baseline locked', nB.length, codes(nB), nB.length ? 'warn' : '', true)}</div>`;
+  const tr = r => {
+    const { p, m, planned, actual, gap, noUpd, hasB, spentPct, over } = r, sc = noUpd ? '' : spiCls(m.spi);
+    const why = noUpd ? `${planned >= 99.5 ? 'Plan complete' : 'Plan ' + pct(planned, 0)} — <b>no progress update applied</b>` : Math.abs(gap) < 5 ? 'On plan' : gap < 0 ? `<b>${Math.abs(gap).toFixed(0)} pp behind</b> plan` : `${gap.toFixed(0)} pp ahead of plan`;
+    const why2 = over ? `<span class="fin">, <b class="bad">${RMc(m.spent - m.budget)} over budget</b></span>` : '';
+    const pbar = `<div class="pcB"><i class="${sc}" style="width:${clamp(actual, 0, 100)}%"></i><u style="left:calc(${clamp(planned, 0, 100)}% - 1px)" title="Planned ${pct(planned, 1)} today"></u></div><div class="pcS"><b>${pct(actual, 0)}</b> actual · ${pct(planned, 0)} plan</div>`;
+    const cbar = !hasB ? `<span class="muted small">No cost baseline${m.spent > 0 ? ' · ' + RMc(m.spent) + ' spent' : ''}</span>`
+      : `<div class="pcB cost"><i class="${m.baselineOK ? '' : 'mute'}" style="width:${Math.min(spentPct, 100) / 1.5}%"></i>${spentPct > 100 ? `<i class="ov" style="left:${100 / 1.5}%;width:${(Math.min(spentPct, 150) - 100) / 1.5}%"></i>` : ''}<u style="left:calc(${100 / 1.5}% - 1px)" title="100 % of budget"></u></div><div class="pcS ${over ? 'bad' : ''}"><b>${pct(spentPct, 0)}</b> · ${RMc(m.spent)} of ${RMc(m.budget)}${m.baselineOK ? '' : ' · not locked'}</div>`;
+    return `<tr><td><a href="#/cockpit/${p.id}"><b>${p.code}</b></a> ${hBadge(m.health)}<div class="small muted">${esc(p.name)}</div><div class="pcW">${why}${why2}</div></td>
+      <td class="pcC">${pbar}</td><td class="n pcN">${noUpd ? '<span class="b mute" title="No progress update has been applied yet">no update</span>' : `<b class="${sc}">${x2(m.spi)}</b>`}</td>
+      <td class="pcC fin">${cbar}</td><td class="n pcN fin">${m.baselineOK && m.cpi != null ? `<b class="${cpiCls(m.cpi)}">${x2(m.cpi)}</b>` : `<span class="muted" title="${m.baselineOK ? 'No spend recorded yet' : 'Withheld until the cost baseline is locked'}">—</span>`}</td></tr>`;
+  };
+  return strip + `<div class="tw"><table class="t pcTbl"><thead><tr><th>Project</th><th>Progress — actual vs plan</th><th class="n">SPI</th><th class="fin">Cost — spent vs budget</th><th class="n fin">CPI</th></tr></thead><tbody>${rows.map(tr).join('')}</tbody></table></div>
+    <div class="pcL"><span><i class="g"></i>actual (green on plan · amber behind · red well behind)</span><span><u></u>planned % today</span><span class="fin"><u></u>100 % of budget · bar drawn to 150 %</span><span class="fin"><i class="r"></i>spend beyond budget</span></div>`;
+}
 function dashProjects() {
   const P = DB.projects.filter(p => p.kind === 'Project' && INPORT(p) && (S.pid === 'all' || p.id == S.pid));
   const M = P.map(p => ({ p, m: computeMetrics(p) }));
@@ -932,11 +970,7 @@ function dashProjects() {
       ${kpi('Profit', RM(profit), `contract value − spent to date · margin ${value ? pct(profit / value * 100, 1) : '—'} · planned ${RM(planProfit)} at approved budget`, (profit < 0 ? 'bad ' : '') + 'fin')}
     </div>
     <div class="grid g-32 mt">
-      ${card(typeof canSee === 'function' && !canSee('commercial') ? 'Progress' : 'Progress &amp; Cost', M.filter(x => x.m.nMs).map(({ p, m }) => `<div class="pcrow"><div><a href="#/cockpit/${p.id}"><b>${p.code}</b></a> ${hBadge(m.health)}<div class="small muted">${esc(p.name)}</div></div>
-        <div class="bars"><div><span>Planned</span><div class="progress blue"><i style="width:${m.planned}%"></i></div><span>${pct(m.planned, 0)}</span></div>
-        <div><span>Actual</span><div class="progress ${spiCls(m.spi)}"><i style="width:${m.actual}%"></i></div><span>${pct(m.actual, 0)}</span></div>
-        <div class="fin"><span>Spent</span><div class="progress ${m.baselineOK ? cpiCls(m.cpi) : 'warn'}"><i style="width:${m.budget ? Math.min(100, m.spent / m.budget * 100) : 0}%"></i></div><span>${m.budget ? pct(m.spent / m.budget * 100, 0) : '—'}</span></div></div>
-        <div class="small"><div>SPI <b class="${spiCls(m.spi)}">${x2(m.spi)}</b><span class="fin"> · CPI <b>${m.baselineOK ? x2(m.cpi) : 'withheld'}</b></span></div><div class="muted fin">${RMc(m.spent)} of ${RMc(m.budget)}</div></div></div>`).join(''), { src: 'milestones (weight × progress) · cost ledger (HOD Approved) · <code>computeMetrics()</code>' })}
+      ${card(typeof canSee === 'function' && !canSee('commercial') ? 'Progress' : 'Progress &amp; Cost', pcTable(M), { note: 'worst first', src: 'milestones (weight × progress) · cost ledger (HOD Approved) · <code>computeMetrics()</code>' })}
       ${attentionCard(al)}
     </div>
     <div class="grid g3 mt">
@@ -1605,7 +1639,7 @@ function blTabPhase(p, ed) {
 function blTabReview(p, ed, ck) {
   return `<div class="grid g-32" style="align-items:start"><div>${ck.C.map(c => `<div class="chk"><span class="ic ${c.ok ? 'ok' : 'no'}">${c.ok ? '✓' : '✗'}</span><span>${esc(c.t)}</span><span class="d">${esc(c.d)}</span></div>`).join('')}
     ${ck.W.map(w => `<div class="warnline">${w}</div>`).join('')}</div>
-    <div class="card"><div class="hd"><h3>Submit baseline</h3></div><div class="bd">${ed ? (ck.ok ? `<div class="small muted" style="margin-bottom:10px">All gate checks pass. Submitting confirms Project Control has reviewed it and sends Rev ${p.budget.rev || 0} to the <b>HOD</b> for endorsement; nobody can edit until it is returned.</div>${isRoleOf(role(), 'Project Control') ? `<button class="btn pri" onclick="blAct('submit')">Review &amp; submit to HOD</button>` : `<div class="note-box">Only <b>Project Control</b> reviews and submits the baseline. You can keep drafting; ask Project Control to submit.</div>`}` : `<div class="note-box">${ck.C.filter(c => !c.ok).length} check(s) must pass before submitting. Fix them in tabs 1–3.</div><button class="btn pri" disabled style="margin-top:10px">Review &amp; submit to HOD</button>`) : `<div class="small muted">Status: <b>${blLbl(p.budget)}</b>. Project Control drafts, reviews and submits; PM / PE can help draft, and only while the baseline is in draft or returned.</div>`}</div></div></div>`;
+    <div class="card"><div class="hd"><h3>Submit baseline</h3></div><div class="bd">${ed ? (ck.ok ? `<div class="small muted" style="margin-bottom:10px">All gate checks pass. Submitting confirms Project Control has reviewed it and sends Rev ${p.budget.rev || 0} to the <b>HOD</b> for endorsement; nobody can edit until it is returned.</div>${role() === 'Project Control' ? `<button class="btn pri" onclick="blAct('submit')">Review &amp; submit to HOD</button>` : `<div class="note-box">Only <b>Project Control</b> reviews and submits the baseline. You can keep drafting; ask Project Control to submit.</div>`}` : `<div class="note-box">${ck.C.filter(c => !c.ok).length} check(s) must pass before submitting. Fix them in tabs 1–3.</div><button class="btn pri" disabled style="margin-top:10px">Review &amp; submit to HOD</button>`) : `<div class="small muted">Status: <b>${blLbl(p.budget)}</b>. Project Control drafts, reviews and submits; PM / PE can help draft, and only while the baseline is in draft or returned.</div>`}</div></div></div>`;
 }
 
 /* ---------- edits ---------- */
@@ -9886,7 +9920,7 @@ const REV_FIELDS = REV_COMMON.concat([['baseValue', 'Value'], ['acv', 'Annual va
 const revSame = (a, b) => {
   const n = x => x === '' || x == null ? '' : String(x);
   if (n(a) === n(b)) return true;
-   const fa = Number(a), fb = Number(b);
+  const fa = parseFloat(a), fb = parseFloat(b);
   if (!isNaN(fa) || !isNaN(fb)) return (isNaN(fa) ? 0 : fa) === (isNaN(fb) ? 0 : fb);
   return false;
 };
@@ -13121,7 +13155,7 @@ $('#asof').textContent = fmtD(CFG.TODAY);
   /* which build is live — hover the badge, so a stale republish is obvious */
   $('#dataBadge').title = 'Build ' + CFG.BUILD + (onServer ? ' · served' : ' · offline file');
 })();
-   acSyncRole(false); acFoot();
+$('#roleSel').innerHTML = ROLES.map(r => `<option ${r === 'CPO' ? 'selected' : ''}>${r}</option>`).join('');
 refreshProjSel();
 $('#roleSel').addEventListener('change', () => { route(); toast('Viewing as ' + role()); });
 $('#projSel').addEventListener('change', e => { if (typeof pfGo === 'function') return pfGo(e.target.value); S.pid = e.target.value; route(); });
