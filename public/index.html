@@ -12372,6 +12372,297 @@ INT_NAV.forEach(k => { const f = ROUTES[k]; ROUTES[k] = function () { return int
 </script>
 <script>
 /* ================================================================
+   ADDITIONAL (INDEPENDENT) SCHEDULES                           build 2026-10-19b
+   ----------------------------------------------------------------
+   Plan → Project Control → Schedule gets a switcher:
+     • Master schedule — the existing L3→L6 schedule. Unchanged. It stays the ONE
+       schedule linked to the baseline milestones, Loading, Plan Dashboard,
+       Execute progress and Gate 3.
+     • Any number of independent schedules (look-ahead, recovery, shutdown window,
+       subcontractor programme …). Each has its own activities, calendar and
+       baseline, and feeds NOTHING else in the Hub.
+   Stored on the project record (p.xsch) so the existing 'projects' register
+   carries it to the server — no server / db.js change needed.
+   ================================================================ */
+const xsOf = p => (p && Array.isArray(p.xsch)) ? p.xsch : [];
+const xsEd = () => canEdit(['Project Control']);
+/* the master schedule can be named too (kept in p.schCfg beside its calendar / baseline settings) */
+const xsMasterName = p => ((p && p.schCfg && p.schCfg.name) || '').trim() || 'Master schedule';
+function xsMasterSet(pid, v) {
+  if (!xsEd()) return xsBlock();
+  const p = pById(pid); if (!p) return; v = String(v || '').trim();
+  if (v && xsOf(p).some(x => x.name.toLowerCase() === v.toLowerCase())) return toast('Blocked: another schedule already has that name');
+  const was = xsMasterName(p); p.schCfg = p.schCfg || {}; p.schCfg.name = v;
+  hist(pid, `Master schedule renamed: ${was} → ${xsMasterName(p)}`); persist(); planRender();
+}
+function xsCur(p) { const id = (S.xsSel || {})[p.id]; return id ? xsOf(p).find(x => x.id === id) || null : null; }
+function xsPick(pid, id) { S.xsSel = S.xsSel || {}; S.xsSel[pid] = id || ''; S.xsAsk = null; planRender(); }
+function xsGet(pid, xid) { const p = pById(pid); return { p, x: p ? xsOf(p).find(x => x.id === xid) : null }; }
+function xsBlock() { toast('Blocked: Project Control maintains the schedules'); }
+
+/* ---------- model: tree, roll-ups, weights, planned / actual ---------- */
+function xsModel(x) {
+  const A = x.acts || [], byId = {}, kids = {}, cal = x.cal || 'Mon-Fri';
+  A.forEach(a => { byId[a.id] = a; });
+  A.forEach(a => { const k = a.parent && byId[a.parent] ? a.parent : 0; (kids[k] = kids[k] || []).push(a); });
+  Object.values(kids).forEach(l => l.sort((a, b) => String(a.code).localeCompare(String(b.code), undefined, { numeric: true })));
+  const R = {};
+  const roll = a => {
+    if (R[a.id]) return R[a.id];
+    const k = kids[a.id] || [];
+    if (!k.length) return R[a.id] = { s: a.s || '', e: a.e || '', bs: a.bs || '', be: a.be || '', mh: +a.mh || 0, leaf: true };
+    const c = k.map(roll), S_ = c.map(r => r.s).filter(Boolean).sort(), E_ = c.map(r => r.e).filter(Boolean).sort(), BS = c.map(r => r.bs).filter(Boolean).sort(), BE = c.map(r => r.be).filter(Boolean).sort();
+    return R[a.id] = { s: S_[0] || '', e: E_.pop() || '', bs: BS[0] || '', be: BE.pop() || '', mh: sum(c, r => r.mh), leaf: false };
+  };
+  A.forEach(roll);
+  const leaves = A.filter(a => !(kids[a.id] || []).length);
+  let basis = leaves.map(a => +a.mh || 0), how = 'MH';
+  if (!sum(basis)) { basis = leaves.map(a => wdIncl(a.s, a.e, cal)); how = 'duration'; }
+  if (!sum(basis)) { basis = leaves.map(() => 1); how = 'equal'; }
+  const tot = sum(basis) || 1, W = {}; leaves.forEach((a, i) => W[a.id] = basis[i] / tot);
+  const frac = (s, e, d) => { if (!s || !e) return 0; if (d < s) return 0; if (d >= e) return 1; const t = wdIncl(s, e, cal); return t ? wdIncl(s, d, cal) / t : 1; };
+  const planAt = (d, useBl) => sum(leaves, a => W[a.id] * frac(useBl ? a.bs : a.s, useBl ? a.be : a.e, d)) * 100;
+  const actual = sum(leaves, a => W[a.id] * clamp((+a.prog || 0) / 100)) * 100;
+  const wsum = a => { const k = kids[a.id] || []; return k.length ? sum(k, wsum) : (W[a.id] || 0); };
+  const prog = {}, pr = a => {
+    if (a.id in prog) return prog[a.id];
+    const k = kids[a.id] || []; if (!k.length) return prog[a.id] = +a.prog || 0;
+    const ws = k.map(wsum), t = sum(ws);
+    return prog[a.id] = t ? sum(k.map((c, i) => pr(c) * ws[i])) / t : sum(k.map(pr)) / k.length;
+  };
+  A.forEach(pr);
+  const all = A.map(a => R[a.id]), win = { s: all.map(r => r.s).filter(Boolean).sort()[0] || '', e: all.map(r => r.e).filter(Boolean).sort().pop() || '' };
+  return { A, byId, kids, R, leaves, W, how, cal, planAt, actual, prog, win };
+}
+
+/* ---------- create / settings / delete / baseline ---------- */
+function xsNewAsk(pid) { if (!xsEd()) return xsBlock(); S.xsAsk = { pid, k: 'new' }; planRender(); }
+function xsCreate(pid) {
+  if (!xsEd()) return xsBlock();
+  const p = pById(pid); if (!p) return;
+  const name = (($('#xs_new_name') || {}).value || '').trim(), desc = (($('#xs_new_desc') || {}).value || '').trim(), from = ($('#xs_new_from') || {}).value || 'blank';
+  if (!name) return toast('Blocked: give the schedule a name');
+  if (xsOf(p).some(x => x.name.toLowerCase() === name.toLowerCase()) || xsMasterName(p).toLowerCase() === name.toLowerCase()) return toast('Blocked: a schedule with that name already exists');
+  p.xsch = xsOf(p).slice();
+  const n = (p.xsSeq = (p.xsSeq || 0) + 1), x = { id: 'XS' + n, name, desc, cal: schCal(p), by: actor(), on: CFG.TODAY, bl: null, seq: 0, acts: [] };
+  if (from === 'master') {
+    const ms = blMs(p.id), A = actOf(p.id), map = {};
+    ms.forEach(m => { const id = ++x.seq; map['m' + m.id] = id; x.acts.push({ id, code: String(m.wbs || id), name: m.name, lvl: 1, parent: null, s: m.s || '', e: m.e || '', resp: '', mh: 0, prog: +m.prog || 0, pred: '' }); });
+    A.slice().sort((a, b) => a.lvl - b.lvl).forEach(a => { const id = ++x.seq; map[a.id] = id; x.acts.push({ id, code: a.code, name: a.name, lvl: a.lvl - 2, parent: a.lvl === 4 ? (map['m' + a.ms] || null) : (map[a.parent] || null), s: a.s || '', e: a.e || '', resp: a.resp || '', mh: +a.mh || 0, prog: a.prog != null ? +a.prog : 0, pred: a.pred || '' }); });
+  }
+  xsSnap(x); p.xsch.push(x); S.xsAsk = null; S.xsSel = S.xsSel || {}; S.xsSel[pid] = x.id;
+  hist(pid, `Schedule "${name}" created (independent${from === 'master' ? ', copied from the master schedule — ' + x.acts.length + ' rows' : ''})`);
+  persist(); toast('Schedule created'); planRender();
+}
+function xsSet(pid, xid, k, v) {
+  if (!xsEd()) return xsBlock();
+  const { x } = xsGet(pid, xid); if (!x) return;
+  if (k === 'name') { v = String(v || '').trim(); if (!v) return toast('Blocked: the name cannot be empty'); const P = pById(pid); if (xsOf(P).some(y => y !== x && y.name.toLowerCase() === v.toLowerCase()) || xsMasterName(P).toLowerCase() === v.toLowerCase()) return toast('Blocked: another schedule already has that name'); }
+  const was = x[k]; x[k] = v; hist(pid, `Schedule "${x.name}": ${k === 'cal' ? 'working calendar' : k === 'desc' ? 'purpose' : k} ${was || '—'} → ${v || '—'}`); persist(); planRender();
+}
+function xsDel(pid, xid, step) {
+  if (!xsEd()) return xsBlock();
+  const { p, x } = xsGet(pid, xid); if (!x) return;
+  if (step === 'ask') { S.xsAsk = { pid, k: 'del', xid }; return planRender(); }
+  if (step === 'cancel') { S.xsAsk = null; return planRender(); }
+  p.xsch = xsOf(p).filter(y => y.id !== xid); S.xsAsk = null; if (S.xsSel) S.xsSel[pid] = '';
+  hist(pid, `Schedule "${x.name}" deleted (${(x.acts || []).length} rows)`); persist(); toast('Schedule deleted'); planRender();
+}
+function xsBase(pid, xid, step) {
+  if (!xsEd()) return xsBlock();
+  const { x } = xsGet(pid, xid); if (!x) return;
+  if (step === 'ask') { S.xsAsk = { pid, k: 'bl', xid }; return planRender(); }
+  if (step === 'cancel') { S.xsAsk = null; return planRender(); }
+  const first = !x.bl; (x.acts || []).forEach(a => { a.bs = a.s || ''; a.be = a.e || ''; });
+  x.bl = { d: CFG.TODAY, by: actor(), n: (x.bl ? x.bl.n || 0 : 0) + 1 }; S.xsAsk = null;
+  hist(pid, `Schedule "${x.name}": ${first ? 'baseline set' : 're-baselined (#' + x.bl.n + ')'}`); persist(); toast(first ? 'Baseline set' : 'Re-baselined'); planRender();
+}
+
+/* ---------- progress history: one point per day, written whenever the schedule's actual % changes.
+   This is what the Execute → Progress S-curve draws as the "actual" line for an independent schedule. ---------- */
+function xsSnap(x) {
+  const M = xsModel(x); if (!M.leaves.length) return;
+  const T = CFG.TODAY, a = Math.round(M.actual * 100) / 100, pl = Math.round(M.planAt(T) * 100) / 100;
+  x.pts = (x.pts || []).filter(q => q.d !== T);
+  const prev = x.pts.filter(q => q.d < T).sort((q, r) => q.d.localeCompare(r.d)).pop();
+  if (!prev && a === 0) return;                    /* nothing recorded yet and nothing done — no point needed */
+  x.pts.push({ d: T, a, p: pl, by: actor() });
+}
+
+/* ---------- activities ---------- */
+function xsAct(pid, xid, aid, k, v) {
+  if (!xsEd()) return xsBlock();
+  const { x } = xsGet(pid, xid); if (!x) return; const a = (x.acts || []).find(r => r.id === aid); if (!a) return;
+  if (k === 'mh') v = Math.max(0, +v || 0);
+  if (k === 'prog') v = Math.max(0, Math.min(100, +v || 0));
+  if (k === 'code') { v = String(v || '').trim(); if (!v) return toast('Blocked: the code cannot be empty'); if (x.acts.some(r => r !== a && r.code === v)) return toast('Blocked: code ' + v + ' is already used'); }
+  if ((k === 's' && v && a.e && v > a.e) || (k === 'e' && v && a.s && v < a.s)) return toast('Blocked: finish is before start');
+  a[k] = v; if (['prog', 'mh', 's', 'e'].includes(k)) xsSnap(x); persist(); planRender();
+}
+function xsNextCode(x, parent) {
+  const sib = (x.acts || []).filter(a => (a.parent || null) === (parent ? parent.id : null));
+  const tail = sib.map(a => +String(a.code).split('.').pop() || 0), n = (tail.length ? Math.max(...tail) : 0) + 1;
+  let c = parent ? parent.code + '.' + n : String(n), i = n; while ((x.acts || []).some(a => a.code === c)) { i++; c = parent ? parent.code + '.' + i : String(i); }
+  return c;
+}
+function xsOp(pid, xid, op, aid) {
+  if (!xsEd()) return xsBlock();
+  const { x } = xsGet(pid, xid); if (!x) return; x.acts = x.acts || [];
+  if (op === 'top' || op === 'child') {
+    const par = op === 'child' ? x.acts.find(a => a.id === aid) : null; if (op === 'child' && !par) return;
+    if (par && par.lvl >= 6) return toast('Blocked: deepest level is 6');
+    const id = x.seq = (x.seq || Math.max(0, ...x.acts.map(a => a.id))) + 1;
+    x.acts.push({ id, code: xsNextCode(x, par), name: par ? 'New activity' : 'New group', lvl: par ? par.lvl + 1 : 1, parent: par ? par.id : null, s: par ? par.s || '' : '', e: par ? par.e || '' : '', resp: '', mh: 0, prog: 0, pred: '' });
+    if (par) { par.mh = 0; par.prog = 0; }
+    persist(); return planRender();
+  }
+  if (op === 'del') {
+    const gone = new Set([aid]); let grew = true; while (grew) { grew = false; x.acts.forEach(a => { if (a.parent && gone.has(a.parent) && !gone.has(a.id)) { gone.add(a.id); grew = true; } }); }
+    const a = x.acts.find(r => r.id === aid); x.acts = x.acts.filter(r => !gone.has(r.id));
+    hist(pid, `Schedule "${x.name}": deleted ${a ? a.code + ' ' + a.name : 'row'}${gone.size > 1 ? ' and ' + (gone.size - 1) + ' row(s) beneath' : ''}`);
+    xsSnap(x); persist(); return planRender();
+  }
+}
+
+/* ---------- views ---------- */
+function xsBar(p, cur) {
+  const ed = xsEd(), X = xsOf(p);
+  const chip = (id, label, badge, on) => `<a role="tab" aria-selected="${on}" href="javascript:void(0)" class="${on ? 'on' : ''}" onclick="xsPick(${p.id},'${id}')">${label}${badge}</a>`;
+  const chips = chip('', esc(xsMasterName(p)), '<span class="b good" title="Master — linked to milestones, loading, progress and Gate 3">master · linked</span>', !cur) +
+    X.map(x => chip(x.id, esc(x.name), `<span class="b mute">${(x.acts || []).length}</span>`, cur && cur.id === x.id)).join('') +
+    (ed ? `<a href="javascript:void(0)" onclick="xsNewAsk(${p.id})" style="border-style:dashed">+ New schedule</a>` : '');
+  const ask = S.xsAsk && S.xsAsk.pid === p.id && S.xsAsk.k === 'new' && ed ? `<div class="card" style="margin:0 0 12px"><div class="hd"><h3>New independent schedule</h3><span class="small muted">does not feed loading, progress, the Plan Dashboard or Gate 3</span></div><div class="bd">
+      <div style="display:grid;grid-template-columns:150px 1fr;gap:8px 12px;align-items:center;max-width:720px">
+        <label class="small muted" for="xs_new_name">Name</label><input class="ti" id="xs_new_name" placeholder="e.g. 3-week look-ahead, Recovery schedule, Shutdown window" autofocus>
+        <label class="small muted" for="xs_new_desc">Purpose</label><input class="ti" id="xs_new_desc" placeholder="optional — what this schedule is for">
+        <label class="small muted" for="xs_new_from">Start from</label><select class="ti" id="xs_new_from" style="width:auto"><option value="blank">Blank</option><option value="master">Copy of the master schedule (one-off copy, then independent)</option></select>
+      </div><div class="btnrow" style="margin-top:10px"><button class="btn pri" onclick="xsCreate(${p.id})">Create schedule</button><button class="btn" onclick="S.xsAsk=null;planRender()">Cancel</button></div></div></div>` : '';
+  return `<div class="dept" role="tablist" aria-label="Schedules">${chips}</div>${ask}`;
+}
+function xsView(p, x) {
+  const ed = xsEd(), M = xsModel(x), cal = M.cal, T = CFG.TODAY, win = M.win;
+  const span = win.s && win.e ? Math.max(1, days(win.s, win.e)) : 1, Xp = d => win.s ? clamp(days(win.s, d) / span) * 100 : 0;
+  const bar = (s, e, bs, be, par) => s && e ? `<div class="gb">${bs && be ? `<i style="left:${Xp(bs)}%;width:${Math.max(1, Xp(be) - Xp(bs))}%;opacity:.28;background:var(--ink-3)"></i>` : ''}<i class="${par ? 'ms' : ''}" style="left:${Xp(s)}%;width:${Math.max(1, Xp(e) - Xp(s))}%"></i></div>` : '';
+  const ask = S.xsAsk && S.xsAsk.pid === p.id && S.xsAsk.xid === x.id ? S.xsAsk.k : '';
+  const planNow = M.leaves.length ? M.planAt(T) : null, blNow = x.bl && M.leaves.length ? M.planAt(T, true) : null;
+  const late = M.leaves.filter(a => a.e && a.e < T && (+a.prog || 0) < 100).length, slip = x.bl ? M.leaves.filter(a => a.be && a.e && a.e > a.be).length : 0;
+  const kp = `<div class="kpis">${kpi('Activities', M.A.length, M.leaves.length + ' leaf · weighted by ' + M.how)}${kpi('Window', win.s ? fmtD(win.s) : '—', win.e ? 'to ' + fmtD(win.e) : 'no dates yet')}${kpi('Planned today', planNow == null ? '—' : pct(planNow, 1), x.bl ? 'baseline ' + pct(blNow, 1) : 'current dates · no baseline')}${kpi('Actual', M.leaves.length ? pct(M.actual, 1) : '—', planNow == null ? '' : (M.actual - planNow >= 0 ? '+' : '') + (M.actual - planNow).toFixed(1) + ' pts vs plan', planNow == null ? '' : M.actual + 0.05 >= planNow ? 'good' : 'warn')}${kpi('Late / slipped', late + ' / ' + slip, 'past finish & not 100% / finish after baseline', late || slip ? 'warn' : 'good')}</div>`;
+  const set = card('Schedule settings', `<div style="display:grid;grid-template-columns:150px 1fr;gap:8px 12px;align-items:center">
+      <label class="small muted" for="xs_${x.id}_name">Name</label><div>${ed ? `<input class="ti" id="xs_${x.id}_name" value="${esc(x.name)}" onchange="xsSet(${p.id},'${x.id}','name',this.value)">` : `<b>${esc(x.name)}</b>`}</div>
+      <label class="small muted" for="xs_${x.id}_desc">Purpose</label><div>${ed ? `<input class="ti" id="xs_${x.id}_desc" value="${esc(x.desc || '')}" placeholder="what this schedule is for" onchange="xsSet(${p.id},'${x.id}','desc',this.value)">` : esc(x.desc || '—')}</div>
+      <label class="small muted" for="xs_${x.id}_cal">Working calendar</label><div>${ed ? `<select class="ti" id="xs_${x.id}_cal" style="width:auto" onchange="xsSet(${p.id},'${x.id}','cal',this.value)">${['Mon-Fri', '7-day'].map(f => `<option ${cal === f ? 'selected' : ''}>${f}</option>`).join('')}</select>` : `<b>${esc(cal)}</b>`}<div class="small muted">Drives the Days column and the planned curve.</div></div>
+      <label class="small muted">Baseline</label><div>${x.bl ? `<b>Set ${fmtD(x.bl.d)}</b> by ${esc(x.bl.by || '—')}${x.bl.n > 1 ? ` · re-baseline #${x.bl.n - 1}` : ''}` : '<span class="b warn">Not set</span>'}
+        ${ed ? (ask === 'bl' ? `<div class="note-box" style="margin-top:6px">${x.bl ? 'Copy every row’s current start / finish into this schedule’s baseline?' : 'Capture the current dates as this schedule’s baseline?'}<div class="btnrow" style="margin-top:6px"><button class="btn sm pri" onclick="xsBase(${p.id},'${x.id}','go')">Confirm</button><button class="btn sm" onclick="xsBase(${p.id},'${x.id}','cancel')">Cancel</button></div></div>` : `<div style="margin-top:6px"><button class="btn sm ${x.bl ? '' : 'pri'}" onclick="xsBase(${p.id},'${x.id}','ask')">${x.bl ? 'Re-baseline' : 'Set baseline'}</button></div>`) : ''}</div>
+      <label class="small muted">Created</label><div class="small">${fmtD(x.on)} by ${esc(x.by || '—')}</div>
+    </div>
+    ${ed ? (ask === 'del' ? `<div class="note-box" style="margin-top:12px">Delete <b>${esc(x.name)}</b> and its ${(x.acts || []).length} row(s)? The master schedule is not affected.<div class="btnrow" style="margin-top:6px"><button class="btn sm pri" onclick="xsDel(${p.id},'${x.id}','go')">Delete schedule</button><button class="btn sm" onclick="xsDel(${p.id},'${x.id}','cancel')">Cancel</button></div></div>` : `<div class="btnrow" style="margin-top:12px"><button class="btn sm" onclick="xsDel(${p.id},'${x.id}','ask')">Delete this schedule</button></div>`) : ''}`, { note: ed ? 'Project Control · independent' : 'read-only' });
+  const info = card('Independent schedule', `<div class="small" style="line-height:1.6">This schedule stands on its own. It does <b>not</b> feed the manpower / equipment loading, the Plan Dashboard S-curve, Execute → Progress, or Gate 3 readiness — those all read the master schedule (<a href="javascript:void(0)" onclick="xsPick(${p.id},'')">${esc(xsMasterName(p))}</a>).<br>Progress here is entered directly in the % column. Parent rows roll up dates, MH and % from the rows beneath.</div>`);
+  let curve = '';
+  if (win.s && win.e) {
+    const ks = months(win.s, win.e).slice(0, 120), ti = ks.indexOf(ym(T));
+    const lines = [{ n: 'Current plan %', c: 'var(--brand-2)', v: ks.map(k => M.planAt(monthEnd(k) < win.e ? monthEnd(k) : win.e)) }];
+    if (x.bl) lines.unshift({ n: 'Baseline plan %', c: 'var(--c1)', v: ks.map(k => M.planAt(monthEnd(k), true)), dash: 1 });
+    if (ti >= 0) lines.push({ n: 'Actual % (today)', c: 'var(--c2)', v: ks.map((k, i) => i === ti ? M.actual : null) });
+    curve = `<div class="mt">${card('Planned S-curve', legend(lines.map(l => ({ n: l.n, c: l.c, line: 1 }))) + combo({ labels: ks.map(ymLabel), lines, fmtL: v => Math.round(v) + '%', h: 220, todayIdx: ti >= 0 ? ti : null }), { note: 'linear over working days per leaf, weighted by ' + M.how, src: 'this schedule only' })}</div>`;
+  }
+  const dd = (a, k, v, rolled) => rolled || !ed ? `<td>${v ? fmtD(v) : '<span class="muted">—</span>'}</td>` : inTd(`xa_${x.id}_${a.id}_${k}`, a[k], 'date', `xsAct(${p.id},'${x.id}',${a.id},'${k}',this.value)`);
+  const row = a => {
+    const k = M.kids[a.id] || [], leaf = !k.length, r = M.R[a.id], pg = M.prog[a.id] || 0, slipT = x.bl && r.be && r.e && r.e > r.be ? `<span class="b warn" style="margin-left:4px" title="Baseline finish ${fmtD(r.be)}">+${days(r.be, r.e)} d</span>` : '';
+    const pad = `padding-left:${8 + (a.lvl - 1) * 16}px`;
+    return `<tr class="lvl${Math.min(6, a.lvl + 3)}">${ed ? `<td class="ed"><input class="ti mono" id="xa_${x.id}_${a.id}_code" value="${esc(a.code)}" style="width:86px" onchange="xsAct(${p.id},'${x.id}',${a.id},'code',this.value)"></td>` : `<td class="mono">${esc(a.code)}</td>`}
+      ${ed ? `<td class="ed"><input class="ti" id="xa_${x.id}_${a.id}_name" value="${esc(a.name)}" style="${pad};${leaf ? '' : 'font-weight:650'}" onchange="xsAct(${p.id},'${x.id}',${a.id},'name',this.value)"></td>` : `<td style="${pad};${leaf ? '' : 'font-weight:650'}">${esc(a.name)}</td>`}
+      <td class="n">L${a.lvl}</td>${dd(a, 's', r.s, !leaf)}${dd(a, 'e', r.e, !leaf)}<td class="n">${r.s && r.e ? wdIncl(r.s, r.e, cal) : '—'}${slipT}</td>
+      ${ed && leaf ? selTd(`xa_${x.id}_${a.id}_resp`, ROLES, a.resp, `xsAct(${p.id},'${x.id}',${a.id},'resp',this.value)`, '— not set —') : `<td>${leaf ? (a.resp ? esc(a.resp) : '<span class="muted">—</span>') : ''}</td>`}
+      ${ed && leaf ? inTd(`xa_${x.id}_${a.id}_mh`, a.mh, 'number', `xsAct(${p.id},'${x.id}',${a.id},'mh',this.value)`, 'num', 'min="0"') : `<td class="n">${r.mh ? (leaf ? '' : '<i class="muted">Σ </i>') + r.mh.toLocaleString() : '—'}</td>`}
+      ${ed && leaf ? inTd(`xa_${x.id}_${a.id}_prog`, a.prog, 'number', `xsAct(${p.id},'${x.id}',${a.id},'prog',this.value)`, 'num', 'min="0" max="100" step="5"') : `<td class="n">${leaf ? '' : '<i class="muted">Σ </i>'}${pct(pg, 0)}</td>`}
+      ${ed && leaf ? inTd(`xa_${x.id}_${a.id}_pred`, a.pred, 'text', `xsAct(${p.id},'${x.id}',${a.id},'pred',this.value)`, '', 'placeholder="e.g. 1.2 FS"') : `<td class="small mono">${esc(a.pred || '')}</td>`}
+      <td>${bar(r.s, r.e, r.bs, r.be, !leaf)}</td>
+      <td style="white-space:nowrap">${ed ? `${a.lvl < 6 ? `<button class="btn sm" title="Add a row under ${esc(a.code)}" onclick="xsOp(${p.id},'${x.id}','child',${a.id})">+L${a.lvl + 1}</button>` : ''}<button class="xbtn" title="Delete${leaf ? '' : ' (and everything beneath)'}" onclick="xsOp(${p.id},'${x.id}','del',${a.id})">×</button>` : ''}</td></tr>` + k.map(row).join('');
+  };
+  const roots = M.kids[0] || [];
+  const table = `<div class="card mt"><div class="hd"><h3>${esc(x.name)}</h3><span class="small muted">${M.A.length} rows · ${sum(M.leaves, a => +a.mh || 0).toLocaleString()} MH${x.desc ? ' · ' + esc(x.desc) : ''}</span><span class="sp"></span>${ed ? `<button class="btn sm pri" onclick="xsOp(${p.id},'${x.id}','top')">+ Add L1 row</button>` : ''}</div>
+    ${ed ? '' : `<div class="bd" style="padding-bottom:0"><div class="lockbar">🔒 Only Project Control edits schedules.</div></div>`}
+    <div class="tw"><table class="t"><thead><tr><th style="width:100px">Code</th><th style="min-width:240px">Activity</th><th class="n">Lvl</th><th style="width:140px">Start</th><th style="width:140px">Finish</th><th class="n" title="${cal} working days">Days</th><th style="min-width:170px">Responsible</th><th class="n" style="min-width:90px">MH</th><th class="n" style="min-width:80px">% done</th><th style="width:120px">Predecessor</th><th style="min-width:160px">${win.s ? fmtD(win.s) + ' → ' + fmtD(win.e) : 'Gantt'}</th><th></th></tr></thead><tbody>
+    ${roots.map(row).join('') || `<tr><td colspan="12" class="empty">No rows yet${ed ? ' — press <b>+ Add L1 row</b>' : ''}.</td></tr>`}
+    </tbody></table></div></div>`;
+  return `${kp}<div class="grid g-32">${set}${info}</div>${curve}${table}`;
+}
+
+/* ---------- Execute → Progress: the S-curve can be switched to any independent schedule ---------- */
+function xsExeCur(p) { const id = (S.xsExe || {})[p.id]; return id ? xsOf(p).find(x => x.id === id) || null : null; }
+function xsExePick(pid, id) { S.xsExe = S.xsExe || {}; S.xsExe[pid] = id || ''; planRender(); }
+function xsExeBar(p, cur) {
+  const chip = (id, label, badge, on) => `<a role="tab" aria-selected="${on}" href="javascript:void(0)" class="${on ? 'on' : ''}" onclick="xsExePick(${p.id},'${id}')">${label}${badge}</a>`;
+  return `<div class="small muted" style="margin:0 0 6px">S-curve for schedule</div><div class="dept" role="tablist" aria-label="S-curve schedule">${chip('', esc(xsMasterName(p)), '<span class="b good">official</span>', !cur)}${xsOf(p).map(x => chip(x.id, esc(x.name), '<span class="b mute">independent</span>', cur && cur.id === x.id)).join('')}</div>`;
+}
+function xsCurve(x, gran) {
+  const M = xsModel(x), T = CFG.TODAY, s = M.win.s, e = M.win.e; if (!s || !e) return { M, none: true };
+  let pts;
+  if (gran === 'week') { pts = []; for (let d = addDays(s, 6); d <= addDays(e, 6); d = addDays(d, 7)) pts.push({ l: fmtD(d).replace(/ \d{4}$/, ''), d }); }
+  else if (gran === 'day') { pts = []; for (let d = s, i = 0; d <= e && i < 1500; d = addDays(d, 1), i++) pts.push({ l: fmtD(d).replace(/ \d{4}$/, ''), d }); }
+  else pts = months(s, e).map(k => ({ l: ymLabel(k), d: monthEnd(k) }));
+  const at = d => d > e ? e : d, P = (x.pts || []).slice().sort((a, b) => a.d.localeCompare(b.d));
+  const planned = pts.map(q => M.planAt(at(q.d))), base = x.bl ? pts.map(q => M.planAt(at(q.d), true)) : null;
+  const actual = pts.map((q, i) => { const pd = i ? pts[i - 1].d : '0000'; if (pd >= T) return null; const d = q.d > T ? T : q.d; let v = null; P.forEach(r => { if (r.d <= d) v = r.a; }); return v; });
+  const ti = pts.findIndex(q => q.d >= T);
+  return { M, labels: pts.map(q => q.l), planned, base, actual, ti: ti < 0 ? null : ti, P };
+}
+function xsExeCard(p, x) {
+  const g = S.scGran || 'month', C = xsCurve(x, g);
+  const tog = `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px"><div class="vtog"><button class="${g === 'month' ? 'on' : ''}" onclick="S.scGran='month';planRender()">Monthly</button><button class="${g === 'week' ? 'on' : ''}" onclick="S.scGran='week';planRender()">Weekly</button><button class="${g === 'day' ? 'on' : ''}" onclick="S.scGran='day';planRender()">Daily</button></div><a class="btn sm" href="#/project/${p.id}/plan/schedule" onclick="xsPick(${p.id},'${x.id}')">Open schedule →</a></div>`;
+  if (C.none) return card(`S-curve — ${esc(x.name)}`, tog + `<div class="empty">This schedule has no dated rows yet — add start / finish dates in Plan → Project Control → Schedule.</div>`, { note: 'independent schedule' });
+  const lines = [{ n: 'Planned % (current dates)', c: 'var(--c1)', v: C.planned, dash: 1 }];
+  if (C.base) lines.push({ n: 'Planned % (this schedule’s baseline)', c: 'var(--ink-3)', v: C.base, dash: 1 });
+  lines.push({ n: 'Actual % (recorded)', c: 'var(--brand-2)', v: C.actual });
+  const M = C.M, now = M.leaves.length ? M.planAt(CFG.TODAY) : null;
+  const kp = `<div class="kpis" style="margin-bottom:8px">${kpi('Actual', pct(M.actual, 1), C.P.length ? 'last recorded ' + fmtD(C.P[C.P.length - 1].d) : 'nothing recorded yet')}${kpi('Planned today', now == null ? '—' : pct(now, 1), 'current dates')}${kpi('Variance', now == null ? '—' : ((M.actual - now >= 0 ? '+' : '') + (M.actual - now).toFixed(1) + ' pts'), M.actual + 0.05 >= (now || 0) ? 'ahead / on plan' : 'behind plan', now == null ? '' : M.actual + 0.05 >= now ? 'good' : 'warn')}</div>`;
+  return card(`S-curve — ${esc(x.name)}`, tog + kp + legend(lines.map(l => ({ n: l.n, c: l.c, line: 1 }))) + combo({ labels: C.labels, lines, fmtL: v => Math.round(v) + '%', h: 250, todayIdx: C.ti }),
+    { note: 'independent schedule — does not change project progress, SPI or claims', src: 'planned = Σ leaf weight × elapsed working days (by ' + M.how + ') · actual = the schedule’s % done, recorded each day it changes' });
+}
+function xsExePoints(p, x) {
+  const P = (x.pts || []).slice().sort((a, b) => b.d.localeCompare(a.d)), vis = S.xsPtsAll ? P : P.slice(0, 12);
+  return card(`Data points — ${esc(x.name)}`, `<div class="tw"><table class="t"><thead><tr><th>Date</th><th class="n">Planned %</th><th class="n">Actual %</th><th class="n">Variance (pp)</th><th>Recorded by</th></tr></thead><tbody>${vis.map(q => `<tr><td>${fmtD(q.d)}</td><td class="n">${q.p == null ? '—' : q.p.toFixed(2)}</td><td class="n">${q.a.toFixed(2)}</td><td class="n"><span class="${q.a - q.p < -5 ? 'bad' : q.a - q.p < 0 ? 'warn' : 'good'}" style="font-weight:600">${(q.a - q.p >= 0 ? '+' : '') + (q.a - q.p).toFixed(2)}</span></td><td class="small">${esc(q.by || '')}</td></tr>`).join('') || '<tr><td colspan="5" class="empty">No progress recorded yet — enter % done on the schedule rows.</td></tr>'}</tbody></table></div>${P.length > 12 ? `<div class="bd" style="padding-top:6px"><button class="btn sm" onclick="S.xsPtsAll=!S.xsPtsAll;planRender()">${S.xsPtsAll ? 'Show latest 12' : 'Show all ' + P.length}</button></div>` : ''}`,
+    { np: true, note: P.length + ' point(s)', src: 'one point per day the schedule’s % done changed' });
+}
+/* end index of the <div …> element that starts at i (balanced <div> / </div> count) */
+function xsDivEnd(s, i) { const re = /<div\b|<\/div>/g; re.lastIndex = i; let d = 0, m; while ((m = re.exec(s))) { if (m[0] === '</div>') { d--; if (d === 0) return m.index + 6; } else d++; } return -1; }
+
+/* ---------- hooks ---------- */
+(function () {
+  /* Plan → Project Control → Schedule: switcher + master name row + independent schedule view */
+  const __xsBase = ROUTES.schedule;
+  ROUTES.schedule = function (id) {
+    let html = __xsBase.apply(this, arguments);
+    let c; try { c = planCtx('schedule', id); } catch (e) { return html; }
+    if (!c || !c.p) return html;
+    const p = c.p, cur = xsCur(p), i = html.indexOf('<div class="grid g-32">');
+    if (i < 0) return html;
+    if (!cur) {
+      const g = '<div class="fg2" style="display:grid;grid-template-columns:150px 1fr;gap:8px 12px;align-items:center">', j = html.indexOf(g, i);
+      const nameRow = `<label class="small muted" for="sc_name">Schedule name</label><div>${xsEd() ? `<input class="ti" id="sc_name" value="${esc(xsMasterName(p))}" onchange="xsMasterSet(${p.id},this.value)">` : `<b>${esc(xsMasterName(p))}</b>`}<div class="small muted">The master schedule — the only one linked to milestones, loading, progress and Gate 3.</div></div>`;
+      if (j >= 0) html = html.slice(0, j + g.length) + nameRow + html.slice(j + g.length);
+    }
+    return html.slice(0, i) + xsBar(p, cur) + (cur ? xsView(p, cur) : html.slice(i));
+  };
+  /* Execute → Progress: S-curve switcher (shown only when the project has an independent schedule) */
+  const __xsProg = ROUTES.progress;
+  ROUTES.progress = function (id) {
+    const html = __xsProg.apply(this, arguments);
+    let c; try { c = execCtx('progress', id); } catch (e) { return html; }
+    if (!c || !c.p || !xsOf(c.p).length) return html;
+    const p = c.p, cur = xsExeCur(p), h = html.indexOf('<h3>S-curve — planned vs actual</h3>'); if (h < 0) return html;
+    const cs = html.lastIndexOf('<div class="card', h); if (cs < 0) return html;
+    const bar = xsExeBar(p, cur);
+    if (!cur) return html.slice(0, cs) + bar + html.slice(cs);
+    const ce = xsDivEnd(html, cs); if (ce < 0) return html.slice(0, cs) + bar + html.slice(cs);
+    let out = html.slice(0, cs) + bar + xsExeCard(p, cur) + html.slice(ce);
+    const dh = out.indexOf('<h3>Data points'); if (dh >= 0) { const ds = out.lastIndexOf('<div class="card', dh), de = ds >= 0 ? xsDivEnd(out, ds) : -1; if (de > 0) out = out.slice(0, ds) + xsExePoints(p, cur) + out.slice(de); }
+    return out;
+  };
+})();
+</script>
+<script>
+/* ================================================================
    SITE SUPERVISORY ROLES                                                build 2026-10-10d
    ----------------------------------------------------------------
    RA/WL/Task Leader · Workshop Foreman · Interim Supervisor · Intern (added 2026-10-13)
