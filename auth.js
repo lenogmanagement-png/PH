@@ -18,6 +18,7 @@
    over HTTPS, which it does on Replit.
    ================================================================ */
 const crypto = require('crypto');
+const oidc = require('./oidc');
 
 const SESSION_HOURS = 12;
 const COOKIE = 'lph_session';
@@ -283,6 +284,53 @@ function attach(app, pool, opts) {
     } catch (e) { bad(res, 500, e.message); }
   });
 
+  /* ---- LOS Portal single sign-on (OIDC) ----
+     An additive path: an authorized LOS user is handed to signInEmail,
+     which opens the very same session cookie the password login uses, so
+     everything downstream (current, guard, the directory) is unchanged.
+     Local email/password login stays as the fallback. */
+
+  /* open the normal Hub session for an already-authenticated email */
+  async function signInEmail(req, res, em) {
+    await pool.query('UPDATE hub_auth SET last_login = now() WHERE email = $1', [em]);
+    await log(pool, em, 'login', 'via LOS Portal (OIDC)');
+    setCookie(req, res, makeToken(em, await key()));
+  }
+
+  /* Find the hub_auth account for the verified LOS claims, or create one.
+     An EXISTING account is returned untouched — its role and status are the
+     Hub's to manage, never overwritten from the token. A NEW account is
+     provisioned Active (LOS Portal governs who may reach the system) with a
+     safe, non-admin default role that a CPO can later raise. */
+  async function provisionFromClaims(claims) {
+    const em = email(claims && (claims.email || claims.preferred_username));
+    if (!em) return null;
+    const { rows } = await pool.query('SELECT * FROM hub_auth WHERE email = $1', [em]);
+    if (rows.length) return rows[0];
+
+    const nm = clean(claims.name) || [claims.given_name, claims.family_name].filter(Boolean).join(' ').trim() || em;
+    const claimed = clean(claims[process.env.OIDC_ROLE_CLAIM || '']);
+    let role = process.env.OIDC_DEFAULT_ROLE || 'Intern';
+    if (claimed && ROLES.includes(claimed)) role = claimed;
+    if (!ROLES.includes(role)) role = 'Intern';
+    /* pw_hash is NOT NULL; this sentinel can never verify, so an SSO account
+       cannot be signed into with a password — it must come through LOS. */
+    await pool.query(
+      `INSERT INTO hub_auth (email, name, role, title, status, pw_hash)
+       VALUES ($1,$2,$3,$4,'Active','sso$none')`,
+      [em, nm, role, role]);
+    await log(pool, em, 'oidc-provision', role);
+    const again = await pool.query('SELECT * FROM hub_auth WHERE email = $1', [em]);
+    return again.rows[0];
+  }
+
+  oidc.attach(app, {
+    key,
+    signIn: signInEmail,
+    provision: provisionFromClaims,
+    log: (em, event, note) => log(pool, em, event, note),
+  });
+
   /* ---- the gate ---- */
   const wantsJson = req => (req.headers.accept || '').includes('application/json') || req.path.startsWith('/api/');
 
@@ -291,6 +339,9 @@ function attach(app, pool, opts) {
       const u = await current(req);
       if (u) { req.user = u; return next(); }
       if (wantsJson(req)) return bad(res, 401, 'Not signed in.');
+      /* the sign-in screen must never be cached, or a stale copy (e.g. one
+         without a newly added button) can linger in the browser / preview */
+      res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
       res.type('html').send(loginPage());
     } catch (e) { bad(res, 500, e.message); }
   }

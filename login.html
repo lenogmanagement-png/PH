@@ -89,8 +89,11 @@ function signIn() {
     field('email', 'Email Address', 'email', 'autocomplete="username" autofocus') +
     field('pw', 'Password', 'password', 'autocomplete="current-password"') +
     `<button class="btn" id="go">Sign In</button>
+     <div class="note" style="text-align:center;margin:10px 0 4px">or</div>
+     <button class="btn" id="oidc" type="button">Sign in with LOS Portal</button>
      <div class="alt">Don&rsquo;t have an account? <button id="toReg">Register here</button></div>
      <div class="note">Forgotten your password? Ask the CPO to reset it.</div>`;
+  $('#oidc').onclick = () => { location.href = '/auth/oidc/login'; };
   $('#go').onclick = async () => {
     msg('');
     const b = $('#go'); b.disabled = true;
