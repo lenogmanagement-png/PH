@@ -4187,7 +4187,7 @@ const partyRole = pt => pt.k === 'role' ? pt.v : pt.k === 'user' ? ((partyUser(p
 const leadOf = o => { const P = partiesOf(o); return P.find(x => x.lead) || P[0]; };
 const leadRole = o => partyRole(leadOf(o)) || 'Project Manager';   /* external (typed) Lead → tracked by the PM */
 const leadLabel = o => partyLabel(leadOf(o));
-const partyRoles = o => { const r = partiesOf(o).filter(x => x.k === 'role').map(x => x.v); if (leadOf(o).k === 'name') r.push('Project Manager'); return [...new Set(r)]; };   /* roles that see it in My Actions */
+const partyRoles = o => { const P = partiesOf(o), r = P.filter(x => x.k === 'role').map(x => x.v); if (leadOf(o).k === 'name' && !P.some(x => !x.lead && (x.k === 'user' || x.k === 'role'))) r.push('Project Manager'); return [...new Set(r)]; };   /* unregistered Lead → the registered Support parties follow it up; the PM only if there are none */   /* roles that see it in My Actions */
 const partyUsers = o => [...new Set(partiesOf(o).filter(x => x.k === 'user').map(x => x.v))];
 const meUid = () => { try { return typeof meId === 'function' ? meId() : ''; } catch (e) { return ''; } };
 const isParty = o => partyRoles(o).includes(role()) || (meUid() && partyUsers(o).includes(meUid()));
@@ -12658,6 +12658,317 @@ function xsDivEnd(s, i) { const re = /<div\b|<\/div>/g; re.lastIndex = i; let d 
     let out = html.slice(0, cs) + bar + xsExeCard(p, cur) + html.slice(ce);
     const dh = out.indexOf('<h3>Data points'); if (dh >= 0) { const ds = out.lastIndexOf('<div class="card', dh), de = ds >= 0 ? xsDivEnd(out, ds) : -1; if (de > 0) out = out.slice(0, ds) + xsExePoints(p, cur) + out.slice(de); }
     return out;
+  };
+})();
+</script>
+<script>
+/* ================================================================
+   EXECUTE → PROJECT CONTROL → GANTT CHART                     build 2026-10-20a
+   ----------------------------------------------------------------
+   Read-only Gantt of the master schedule (L3 milestones → L4–L6) or any
+   independent schedule (Plan → Schedule switcher, if that module is in).
+   Bars: progress fill · today line · baseline bar underneath · red = late
+   (past finish, not 100 %) · amber = finish after baseline · predecessor
+   arrows from the Predecessor column ("1.2 FS", "A1010 SS+3", comma-separated).
+   ================================================================ */
+const GN_RH = 28, GN_HEAD = 46, GN_LEFT = 360, GN_PXD = { week: 7, month: 2.4, quarter: 0.9 };
+
+/* ---------- normalise any schedule into rows ---------- */
+function gnRowsMaster(p) {
+  const M = schModel(p), rows = [];
+  M.ms.forEach(m => {
+    const fin = m.fc || m.e;
+    rows.push({ code: m.wbs, name: m.name, depth: 0, s: m.s, e: fin, bs: m.s, be: m.e, prog: +m.prog || 0, grp: true, pred: '', kind: 'L3 milestone' });
+    const walk = (a, d, inh) => {
+      const kids = M.kids[a.id] || [], b = blDates(a, p), pr = a.prog != null && a.prog !== '' ? +a.prog : inh;
+      rows.push({ code: a.code, name: a.name, depth: d, s: a.s, e: a.e, bs: b ? b[0] : '', be: b ? b[1] : '', prog: pr, grp: !!kids.length, pred: a.pred || '', kind: 'L' + a.lvl, resp: a.resp });
+      kids.forEach(k => walk(k, d + 1, pr));
+    };
+    (M.L4[m.id] || []).forEach(a => walk(a, 1, null));
+  });
+  return rows;
+}
+function gnRowsX(x) {
+  const M = xsModel(x), rows = [];
+  const walk = (a, d) => { const r = M.R[a.id], k = M.kids[a.id] || []; rows.push({ code: a.code, name: a.name, depth: d, s: r.s, e: r.e, bs: r.bs, be: r.be, prog: M.prog[a.id] || 0, grp: !!k.length, pred: a.pred || '', kind: 'L' + a.lvl, resp: a.resp }); k.forEach(c => walk(c, d + 1)); };
+  (M.kids[0] || []).forEach(a => walk(a, 0));
+  return rows;
+}
+const gnXs = p => (typeof xsOf === 'function' ? xsOf(p) : []);
+const gnMasterName = p => (typeof xsMasterName === 'function' ? xsMasterName(p) : 'Master schedule');
+function gnCur(p) { const id = (S.gnSel || {})[p.id]; return id ? gnXs(p).find(x => x.id === id) || null : null; }
+function gnPick(pid, id) { S.gnSel = S.gnSel || {}; S.gnSel[pid] = id || ''; S.gnScrolled = null; planRender(); }
+function gnSet(k, v) { S[k] = v; if (k === 'gnZoom') S.gnScrolled = null; planRender(); }
+
+/* status of a row against today / its baseline */
+function gnState(r, T) {
+  if (r.prog == null) return r.e && r.e < T ? 'unk' : '';
+  if (r.e && r.e < T && r.prog < 100) return 'late';
+  if (r.be && r.e && r.e > r.be && r.prog < 100) return 'slip';
+  if (r.prog >= 100) return 'done';
+  return '';
+}
+/* "1.2 FS, A1010 SS+3" → [{code,type,lag}] */
+function gnPreds(txt) {
+  return String(txt || '').split(/[,;]+/).map(t => t.trim()).filter(Boolean).map(t => {
+    const m = t.match(/^(\S+?)\s*(FS|SS|FF|SF)?\s*(?:([+-])\s*(\d+)\s*d?)?$/i);
+    return m ? { code: m[1], type: (m[2] || 'FS').toUpperCase(), lag: m[4] ? (m[3] === '-' ? -1 : 1) * +m[4] : 0 } : null;
+  }).filter(Boolean);
+}
+
+ROUTES.gantt = (id) => {
+  const c = execCtx('gantt', id);
+  if (!c.p) return `<div class="ph"><div><div class="crumb">Execute · Project Control Section</div><h1>Gantt Chart</h1><div class="sub">Bar chart of the master schedule or any independent schedule — progress, baseline, late / slipped and predecessor links.</div></div></div>` + c.list;
+  const p = c.p, T = CFG.TODAY, X = gnXs(p), cur = gnCur(p);
+  const zoom = S.gnZoom || 'month', pxd = GN_PXD[zoom] || 2.4, depth = S.gnDepth == null ? 'all' : S.gnDepth, onlyBad = !!S.gnBad, links = S.gnLinks !== false;
+  const all = cur ? gnRowsX(cur) : gnRowsMaster(p);
+  const maxD = Math.max(0, ...all.map(r => r.depth));
+  let rows = all.filter(r => depth === 'all' || r.depth <= +depth);
+  if (onlyBad) rows = rows.filter(r => ['late', 'slip'].includes(gnState(r, T)));
+  const cal = cur ? (cur.cal || 'Mon-Fri') : (typeof schCal === 'function' ? schCal(p) : 'Mon-Fri');
+
+  /* --- controls --- */
+  const chip = (xid, label, badge, on) => `<a role="tab" aria-selected="${on}" href="javascript:void(0)" class="${on ? 'on' : ''}" onclick="gnPick(${p.id},'${xid}')">${label}${badge}</a>`;
+  const chips = X.length ? `<div class="dept" role="tablist" aria-label="Schedule">${chip('', esc(gnMasterName(p)), '<span class="b good">master</span>', !cur)}${X.map(x => chip(x.id, esc(x.name), '<span class="b mute">independent</span>', cur && cur.id === x.id)).join('')}</div>` : '';
+  const ctl = `<div style="display:flex;gap:10px 14px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
+    <div class="vtog">${['week', 'month', 'quarter'].map(z => `<button class="${zoom === z ? 'on' : ''}" onclick="gnSet('gnZoom','${z}')">${z[0].toUpperCase() + z.slice(1)}</button>`).join('')}</div>
+    <label class="small muted" style="display:flex;gap:6px;align-items:center">Show levels <select class="ti" id="gn_depth" style="width:auto" onchange="gnSet('gnDepth',this.value)"><option value="all" ${depth === 'all' ? 'selected' : ''}>All</option>${Array.from({ length: maxD + 1 }, (_, i) => `<option value="${i}" ${String(depth) === String(i) ? 'selected' : ''}>Top ${i + 1} level${i ? 's' : ''}</option>`).join('')}</select></label>
+    <label class="small" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="gn_bad" ${onlyBad ? 'checked' : ''} onchange="gnSet('gnBad',this.checked)"> Late &amp; slipped only</label>
+    <label class="small" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="gn_links" ${links ? 'checked' : ''} onchange="gnSet('gnLinks',this.checked)"> Predecessor arrows</label>
+    <span class="sp" style="flex:1"></span><a class="btn sm" href="#/project/${p.id}/plan/schedule" ${cur && typeof xsPick === 'function' ? `onclick="xsPick(${p.id},'${cur.id}')"` : (typeof xsPick === 'function' ? `onclick="xsPick(${p.id},'')"` : '')}>Edit in Plan → Schedule</a></div>`;
+
+  /* --- KPIs --- */
+  const leaves = all.filter(r => !r.grp), st = leaves.map(r => gnState(r, T));
+  const nLate = st.filter(s => s === 'late').length, nSlip = st.filter(s => s === 'slip').length, nDone = st.filter(s => s === 'done').length;
+  const nIn = leaves.filter(r => r.s && r.s <= T && r.prog != null && r.prog > 0 && r.prog < 100).length;
+  const byCode = {}; all.forEach(r => { if (r.code != null) byCode[String(r.code).toLowerCase()] = r; });
+  const L = []; all.forEach(r => gnPreds(r.pred).forEach(q => { const f = byCode[q.code.toLowerCase()]; if (f && f !== r) L.push({ f, t: r, q }); }));
+  /* out of sequence = the successor's start (SS/FS) or finish (FF/SF) is before the predecessor's start/finish + lag (same day allowed) */
+  const viol = l => { const { f, t, q } = l; if (!f.s || !f.e || !t.s || !t.e) return false; const fx = q.type[0] === 'S' ? f.s : f.e, tx = q.type[1] === 'S' ? t.s : t.e; return tx < addDays(fx, q.lag); };
+  const nViol = L.filter(viol).length;
+  const kp = `<div class="kpis">${kpi('Activities', leaves.length, all.length - leaves.length + ' summary row(s)')}${kpi('Complete', nDone, leaves.length ? pct(nDone / leaves.length * 100, 0) + ' of activities' : '', nDone ? 'good' : '')}${kpi('In progress', nIn, 'started, not finished')}${kpi('Late', nLate, 'past finish · not 100 %', nLate ? 'bad' : 'good')}${kpi('Slipped', nSlip, 'finish after baseline', nSlip ? 'warn' : 'good')}${kpi('Links', L.length, nViol ? nViol + ' out of sequence' : 'all in sequence', nViol ? 'warn' : '')}</div>`;
+
+  const legend_ = `<div class="legend gn-leg"><span><i style="background:var(--brand-2)"></i>Progress</span><span><i style="background:var(--brand-50);outline:1px solid var(--brand-2)"></i>Remaining</span><span><i style="background:var(--bad)"></i>Late</span><span><i style="background:var(--warn)"></i>Slipped vs baseline</span><span><i style="background:var(--ink-3);opacity:.55"></i>Baseline</span><span><i style="background:var(--ink-2)"></i>Summary</span><span><i class="ln" style="background:var(--bad)"></i>Today</span>${links ? '<span><i class="ln" style="background:var(--ink-3)"></i>Link (red = out of sequence)</span>' : ''}</div>`;
+
+  if (!all.length) return exHead(p, 'Project Control Section', 'Gantt Chart', 'Read-only bar chart of the schedule.', 'gantt') + chips + `<div class="card"><div class="bd"><div class="empty">${cur ? `<b>${esc(cur.name)}</b> has no rows yet.` : 'The master schedule has no milestones yet.'} Build it in <a href="#/project/${p.id}/plan/schedule">Plan → Project Control → Schedule</a>.</div></div></div>`;
+
+  /* --- time window & scale --- */
+  const D_ = all.flatMap(r => [r.s, r.e, r.bs, r.be]).filter(Boolean).sort();
+  let w0 = D_[0] || T, w1 = D_[D_.length - 1] || T;
+  if (T >= addDays(w0, -45) && T <= addDays(w1, 45)) { if (T < w0) w0 = T; if (T > w1) w1 = T; }
+  w0 = addDays(w0.slice(0, 8) + '01', 0); w1 = monthEnd(w1.slice(0, 7));
+  const span = days(w0, w1) + 1, W = Math.max(400, Math.round(span * pxd) + 44), H = GN_HEAD + Math.max(1, rows.length) * GN_RH + 4;
+  const x = d => Math.round(days(w0, d) * pxd * 10) / 10, xe = d => x(d) + pxd;   /* finish date = end of that day */
+
+  /* --- right SVG: axis, grid, today, bars, arrows --- */
+  let g = '', ax = '';
+  const mk = months(w0, w1);
+  mk.forEach((k, i) => {
+    const mx = x(k + '-01'), nx = i < mk.length - 1 ? x(mk[i + 1] + '-01') : W;
+    g += `<line x1="${mx}" x2="${mx}" y1="${GN_HEAD}" y2="${H}" style="stroke:var(--line)"/>`;
+    if (zoom !== 'week') ax += `<text class="ax" x="${(mx + nx) / 2}" y="${GN_HEAD - 8}" text-anchor="middle">${zoom === 'quarter' ? MON[+k.slice(5) - 1][0] : MON[+k.slice(5) - 1]}</text>`;
+    if (zoom === 'week' || k.slice(5) === '01' || i === 0) ax += `<text class="ax" x="${mx + 4}" y="15" style="font-weight:650">${zoom === 'week' ? MON[+k.slice(5) - 1] + ' ' + k.slice(0, 4) : k.slice(0, 4)}</text><line x1="${mx}" x2="${mx}" y1="0" y2="${GN_HEAD}" style="stroke:var(--line)"/>`;
+  });
+  if (zoom === 'week') {
+    for (let d = w0; d <= w1; d = addDays(d, 1)) {
+      const wd = D(d).getUTCDay();
+      if (wd === 0 || wd === 6) g += `<rect x="${x(d)}" y="${GN_HEAD}" width="${pxd}" height="${H - GN_HEAD}" style="fill:var(--surface-2)"/>`;
+      if (wd === 1) ax += `<text class="ax" x="${x(d) + 2}" y="${GN_HEAD - 8}">${+d.slice(8)}</text><line x1="${x(d)}" x2="${x(d)}" y1="${GN_HEAD - 4}" y2="${GN_HEAD}" style="stroke:var(--line)"/>`;
+    }
+  }
+  const stripe = rows.map((r, i) => i % 2 ? `<rect x="0" y="${GN_HEAD + i * GN_RH}" width="100%" height="${GN_RH}" style="fill:var(--surface-2);opacity:.6"/>` : '').join('');
+  const yOf = new Map(); rows.forEach((r, i) => yOf.set(r, GN_HEAD + i * GN_RH));
+  let bars = '';
+  rows.forEach(r => {
+    const y = yOf.get(r), s_ = gnState(r, T);
+    const tip = `<b>${esc(r.code)} · ${esc(r.name)}</b>${r.s ? fmtD(r.s) : '—'} → ${r.e ? fmtD(r.e) : '—'}${r.s && r.e ? ' · ' + wdIncl(r.s, r.e, cal) + ' working d' : ''}<br>${r.prog == null ? 'progress not tracked at this level' : pct(r.prog, 0) + ' done'}${r.be ? '<br>Baseline ' + fmtD(r.bs) + ' → ' + fmtD(r.be) + (r.e && r.e !== r.be ? ` (${days(r.be, r.e) > 0 ? '+' : ''}${days(r.be, r.e)} d)` : '') : ''}${s_ === 'late' ? '<br><b>Late</b> — past finish, not complete' : s_ === 'slip' ? '<br><b>Slipped</b> — finish after baseline' : ''}${r.resp ? '<br>' + esc(r.resp) : ''}${r.pred ? '<br>Pred: ' + esc(r.pred) : ''}`;
+    if (r.bs && r.be) bars += `<rect x="${x(r.bs)}" y="${y + 21}" width="${Math.max(2, xe(r.be) - x(r.bs))}" height="4" rx="1" style="fill:var(--ink-3);opacity:.55"><title>Baseline ${fmtD(r.bs)} → ${fmtD(r.be)}</title></rect>`;
+    if (!r.s || !r.e) return;
+    const x0 = x(r.s), w = Math.max(2, xe(r.e) - x0), pg = r.prog == null ? 0 : clamp(r.prog / 100);
+    if (r.grp) {
+      const col = s_ === 'late' ? 'var(--bad)' : s_ === 'slip' ? 'var(--warn)' : 'var(--ink-2)';
+      bars += `<g data-tip="${esc(tip)}"><rect x="${x0}" y="${y + 9}" width="${w}" height="7" style="fill:${col};opacity:.35"/><rect x="${x0}" y="${y + 9}" width="${w * pg}" height="7" style="fill:${col}"/><path d="M${x0} ${y + 8}h5l-5 9z M${x0 + w} ${y + 8}h-5l5 9z" style="fill:${col}"/></g>`;
+    } else if (r.s === r.e && !(+r.prog > 0 && +r.prog < 100) && w <= pxd + 0.1) {
+      const cx = x0 + pxd / 2, col = s_ === 'late' ? 'var(--bad)' : s_ === 'slip' ? 'var(--warn)' : pg >= 1 ? 'var(--brand-2)' : 'var(--brand)';
+      bars += `<path data-tip="${esc(tip)}" d="M${cx} ${y + 6}l7 7-7 7-7-7z" style="fill:${col}"/>`;
+    } else {
+      const trk = s_ === 'late' ? 'var(--bad-bg)' : s_ === 'slip' ? 'var(--warn-bg)' : 'var(--brand-50)', str = s_ === 'late' ? 'var(--bad)' : s_ === 'slip' ? 'var(--warn)' : 'var(--brand-2)';
+      bars += `<g data-tip="${esc(tip)}"><rect x="${x0}" y="${y + 6}" width="${w}" height="14" rx="3" style="fill:${trk};stroke:${str};stroke-width:1"/>${pg > 0 ? `<rect x="${x0}" y="${y + 6}" width="${Math.max(2, w * pg)}" height="14" rx="3" style="fill:${str}"/>` : ''}${w > 34 && r.prog != null ? `<text x="${x0 + w + 4}" y="${y + 17}" class="ax">${Math.round(r.prog)}%</text>` : ''}</g>`;
+    }
+  });
+  let arr = '';
+  if (links) L.forEach(l => {
+    const { f, t, q } = l; if (!yOf.has(f) || !yOf.has(t) || !f.s || !f.e || !t.s || !t.e) return;
+    const fy = yOf.get(f) + 13, ty = yOf.get(t) + 13, fx = q.type[0] === 'S' ? x(f.s) : xe(f.e), tx = q.type[1] === 'S' ? x(t.s) : xe(t.e), bad = viol(l), col = bad ? 'var(--bad)' : 'var(--ink-3)';
+    const out = q.type[0] === 'S' ? -8 : 8, inn = q.type[1] === 'S' ? -8 : 8, mid = fx + out;
+    let d;
+    if ((q.type[1] === 'S' && tx - 4 >= mid) || (q.type[1] === 'F' && tx + 4 <= mid)) d = `M${fx} ${fy}H${mid}V${ty}H${tx}`;
+    else { const ey = ty + (ty > fy ? -GN_RH / 2 + 1 : GN_RH / 2 - 1); d = `M${fx} ${fy}H${mid}V${ey}H${tx + inn}V${ty}H${tx}`; }
+    arr += `<path d="${d}" fill="none" style="stroke:${col}" stroke-width="1.2" marker-end="url(#gnArr${bad ? 'B' : ''})" data-tip="<b>${esc(f.code)} → ${esc(t.code)}</b>${q.type}${q.lag ? (q.lag > 0 ? '+' : '') + q.lag + ' d' : ''}${bad ? '<br>Out of sequence' : ''}"/>`;
+  });
+  const tdy = T >= w0 && T <= w1 ? `<line x1="${x(T) + pxd / 2}" x2="${x(T) + pxd / 2}" y1="${GN_HEAD - 4}" y2="${H}" style="stroke:var(--bad)" stroke-dasharray="4 3" stroke-width="1.5"/><text x="${x(T) + pxd / 2 + 4}" y="${GN_HEAD + 11}" class="ax" style="fill:var(--bad-ink);font-weight:650">Today</text>` : '';
+  const defs = `<defs><marker id="gnArr" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" style="fill:var(--ink-3)"/></marker><marker id="gnArrB" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" style="fill:var(--bad)"/></marker></defs>`;
+  const right = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" style="display:block">${defs}<rect x="0" y="0" width="${W}" height="${GN_HEAD}" style="fill:var(--surface-2)"/>${stripe}${g}${ax}<line x1="0" x2="${W}" y1="${GN_HEAD}" y2="${GN_HEAD}" style="stroke:var(--line)"/>${bars}${arr}${tdy}</svg>`;
+
+  /* --- left SVG: code · name · % --- */
+  const nameW = GN_LEFT - 96 - 46;
+  let lt = `<rect x="0" y="0" width="${GN_LEFT}" height="${GN_HEAD}" style="fill:var(--surface-2)"/>${stripe}<text class="ax" x="8" y="${GN_HEAD - 10}" style="font-weight:650">Code</text><text class="ax" x="96" y="${GN_HEAD - 10}" style="font-weight:650">Activity</text><text class="ax" x="${GN_LEFT - 8}" y="${GN_HEAD - 10}" text-anchor="end" style="font-weight:650">%</text><line x1="0" x2="${GN_LEFT}" y1="${GN_HEAD}" y2="${GN_HEAD}" style="stroke:var(--line)"/>`;
+  rows.forEach(r => {
+    const y = yOf.get(r), ind = r.depth * 12, maxC = Math.max(6, Math.floor((nameW - ind) / 6.6)), nm = r.name.length > maxC ? r.name.slice(0, maxC - 1) + '…' : r.name, s_ = gnState(r, T);
+    const dot = s_ === 'late' ? 'var(--bad)' : s_ === 'slip' ? 'var(--warn)' : '';
+    lt += `<text x="8" y="${y + 18}" class="mono" style="font-size:11.5px;fill:var(--ink-2)">${esc(String(r.code).length > 13 ? String(r.code).slice(0, 12) + '…' : r.code)}</text>
+      <text x="${96 + ind}" y="${y + 18}" style="font-size:12.5px;fill:var(--ink);${r.grp ? 'font-weight:650' : ''}"><title>${esc(r.name)}</title>${esc(nm)}</text>
+      ${dot ? `<circle cx="${GN_LEFT - 40}" cy="${y + 14}" r="3.5" style="fill:${dot}"/>` : ''}<text x="${GN_LEFT - 8}" y="${y + 18}" text-anchor="end" style="font-size:12px;fill:var(--ink-2)">${r.prog == null ? '—' : Math.round(r.prog)}</text>`;
+  });
+  const left = `<svg width="${GN_LEFT}" height="${H}" viewBox="0 0 ${GN_LEFT} ${H}" style="display:block">${lt}</svg>`;
+
+  /* scroll the timeline so today is in view (once per schedule / zoom) */
+  const key = p.id + '|' + (cur ? cur.id : 'm') + '|' + zoom;
+  if (S.gnScrolled !== key && T >= w0 && T <= w1) { S.gnScrolled = key; setTimeout(() => { const el = document.getElementById('gnScroll'); if (el) el.scrollLeft = Math.max(0, x(T) - el.clientWidth / 3); }, 0); }
+
+  const chart = `<div class="card"><div class="hd"><h3>${esc(cur ? cur.name : gnMasterName(p))}</h3><span class="small muted">${cur ? 'independent schedule' : 'master schedule · L3 milestones → L4–L6'} · ${rows.length} of ${all.length} row(s) · ${fmtD(w0)} → ${fmtD(w1)} · ${cal}</span></div><div class="bd">${legend_}
+    <div style="display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;margin-top:8px;background:var(--surface)"><div style="flex:0 0 ${GN_LEFT}px;border-right:1px solid var(--line)">${left}</div><div id="gnScroll" style="flex:1 1 auto;min-width:0;overflow-x:auto">${right}</div></div>
+    ${rows.length ? '' : '<div class="empty" style="margin-top:8px">No rows match the filter.</div>'}</div>
+    <div class="src"><b>Source</b><span>${cur ? 'Plan → Schedule (independent) — progress = % done on the rows, rolled up by MH' : 'Plan → Schedule (master): milestones show baseline window with forecast finish; L4 progress from Execute → Progress (L5 / L6 inherit their L4 %)'} · baseline = the schedule's Set baseline dates · links from the Predecessor column</span></div></div>`;
+
+  return exHead(p, 'Project Control Section', 'Gantt Chart', 'Read-only bar chart of the schedule: progress fill, today line, baseline bar underneath, <b>red</b> = late (past finish, not 100 %), <b>amber</b> = finish after baseline, arrows = predecessor links. Edit dates and links in Plan → Schedule.', 'gantt') +
+    chips + ctl + kp + `<div class="mt">${chart}</div>`;
+};
+
+/* ---------- register: Execute → Project Control, straight after Progress Update ---------- */
+(function () {
+  MOD.gantt = Object.assign(MOD.gantt || {}, { g: 'Execute · Project Control', ic: '▤', t: 'Gantt Chart', m: 4, built: true });
+  const ins = (arr, after) => { if (!Array.isArray(arr) || arr.includes('gantt')) return; const i = arr.indexOf(after); if (i >= 0) arr.splice(i + 1, 0, 'gantt'); else arr.push('gantt'); };
+  if (typeof EXSEC !== 'undefined') { const pc = EXSEC.find(s => s.t === 'Project Control'); if (pc) ins(pc.mods, 'progress'); }
+  if (typeof PROTO_TABS !== 'undefined' && PROTO_TABS.Project) ins(PROTO_TABS.Project.execute, 'progress');
+  if (typeof PROTO_ALL_MODS !== 'undefined' && PROTO_ALL_MODS.Project && !PROTO_ALL_MODS.Project.includes('gantt')) PROTO_ALL_MODS.Project.push('gantt');
+  if (typeof PF_PROJECT_ONLY !== 'undefined' && Array.isArray(PF_PROJECT_ONLY) && !PF_PROJECT_ONLY.includes('gantt')) PF_PROJECT_ONLY.push('gantt');
+})();
+</script>
+<script>
+/* ================================================================
+   DUPLICATE AN ACTION                                         build 2026-10-20b
+   ----------------------------------------------------------------
+   Project Action Tracker (every project's Actions & Issues card) and the
+   Internal Action Tracker: a "⧉ Duplicate an action…" picker beside
+   "+ Raise action", and a ⧉ Duplicate button on every action row.
+   Duplicating opens the normal Raise form pre-filled with a copy (action,
+   description, priority, source / link, action parties, due date, workstream).
+   Edit anything, then press Raise action — the copy gets its own new ID and
+   goes through the usual checks. The new action's log notes where it came from.
+   ================================================================ */
+const dupCut = (s, n) => { s = String(s || ''); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
+const dupDueNote = d => d && d < CFG.TODAY ? ` <b>The copied due date (${fmtD(d)}) is in the past — set a new one.</b>` : '';
+function dupScroll(sel) { setTimeout(() => { const f = document.querySelector(sel); if (f) f.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, 80); }
+
+/* ---------- project actions ---------- */
+function atDup(id) {
+  const a = DB.actions.find(x => x.id === id); if (!a) return toast('Action not found');
+  const P = partiesOf(a).map(x => Object.assign({}, x)); ptNorm(P);
+  S.an = { t: a.t || '', desc: a.desc || '', pri: a.pri || 'Medium', type: (a.src && a.src.type) || 'General project action', ref: (a.src && a.src.ref) || '', due: a.due || '', parties: P.length ? P : [{ k: 'role', v: role(), lead: true }] };
+  S.anDupOf = a.id; S.anOpen = true; S.atTab = 'tracker'; S.pid = a.pid;
+  toast(`Copy of ${a.id} opened — edit it, then press Raise action`);
+  const h = `#/project/${a.pid}/execute/meetings`;
+  if (location.hash === h) planRender(); else go(h);
+  dupScroll('.aiRaise');
+}
+function atDupClear() { S.anDupOf = null; S.an = { type: 'General project action', pri: 'Medium' }; planRender(); }
+function atDupSel(pid) {
+  const A = actsOf(pid).slice().sort((a, b) => String(b.id).localeCompare(String(a.id), undefined, { numeric: true }));
+  if (!A.length) return '';
+  return `<select class="ti" style="width:auto;max-width:300px" aria-label="Duplicate an action" title="Open a pre-filled copy of an existing action in the Raise form" onchange="if(this.value)atDup(this.value)"><option value="">⧉ Duplicate an action…</option>${A.map(a => `<option value="${esc(a.id)}">${esc(a.id)} · ${esc(dupCut(a.t, 60))}${a.st === 'Closed' ? ' (closed)' : ''}</option>`).join('')}</select>`;
+}
+(function () {
+  /* the Raise form shows where the copy came from */
+  const __anForm = anForm;
+  anForm = function (pid) {
+    const html = __anForm.apply(this, arguments);
+    if (!S.anDupOf) return html;
+    return `<div class="note-box" style="margin:0 0 10px">Copy of <b>${esc(S.anDupOf)}</b> — every field below is pre-filled from it. Change what you need, then press <b>Raise action</b> to create a new action with its own ID.${dupDueNote(S.an.due)} <button class="btn sm" type="button" onclick="atDupClear()">Start blank instead</button></div>` + html;
+  };
+  /* after a successful raise, record the origin on the new action */
+  const __anSave = anSave;
+  anSave = function (pid, meetId) {
+    const dup = !meetId && S.anDupOf, n0 = DB.actions.length;
+    const r = __anSave.apply(this, arguments);
+    if (dup && DB.actions.length > n0) {
+      const a = DB.actions[DB.actions.length - 1]; a.dupOf = dup;
+      a.log.push({ d: CFG.TODAY, by: actor(), a: 'duplicated from ' + dup });
+      hist(a.pid, `Action ${a.id} duplicated from ${dup}`); S.anDupOf = null; persist(); planRender();
+    }
+    return r;
+  };
+  /* ⧉ Duplicate on every row (list and board) */
+  const __atRow = atRow, PRE = '<div><div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center">';
+  atRow = function (a, compact) {
+    const r = __atRow.apply(this, arguments);
+    const b = `<button class="btn sm" type="button" title="Duplicate — opens a pre-filled copy in the Raise form" onclick="atDup('${a.id}')">⧉${compact ? '' : ' Duplicate'}</button>`;
+    if (r.ctl && r.ctl.startsWith(PRE)) { const j = r.ctl.indexOf('</div>', PRE.length); r.ctl = j > 0 ? r.ctl.slice(0, j) + b + r.ctl.slice(j) : r.ctl; }
+    else if (r.ctl) r.ctl = r.ctl.replace(/<\/div>$/, b + '</div>');
+    else r.ctl = `<div>${b}</div>`;
+    return r;
+  };
+  /* picker beside "+ Raise action"; a cancelled copy does not linger */
+  const __meet = ROUTES.meetings;
+  ROUTES.meetings = function (id, tab) {
+    if (!S.anOpen && S.anDupOf) { S.anDupOf = null; S.an = { type: 'General project action', pri: 'Medium' }; }
+    const html = __meet.apply(this, arguments);
+    const pid = +(id || (S.pid !== 'all' ? S.pid : 0)); if (!pid || !pById(pid)) return html;
+    const i = html.indexOf('onclick="anToggle()">'); if (i < 0) return html;
+    const j = html.indexOf('</button>', i); if (j < 0) return html;
+    return html.slice(0, j + 9) + atDupSel(pid) + html.slice(j + 9);
+  };
+})();
+
+/* ---------- internal actions ---------- */
+function iaDup(id) {
+  if (!INT_RAISE.includes(role())) return toast('Blocked: PM, Project Control, PE, PSC, HOD or CPO raise internal actions');
+  const a = iaById(id); if (!a) return toast('Action not found');
+  const P = partiesOf(a).map(x => Object.assign({}, x)); ptNorm(P);
+  S.ian = { t: a.t || '', desc: a.desc || '', ws: a.ws || '', pri: a.pri || 'Medium', due: a.due || '', parties: P.length ? P : [{ k: 'role', v: role(), lead: true }] };
+  S.iaDupOf = a.id; S.iaOpenForm = true;
+  toast(`Copy of ${a.id} opened — edit it, then press Raise action`);
+  if ((location.hash || '').split('/')[1] === 'iact') planRender(); else go('#/iact');
+  dupScroll('#iaDupNote');
+}
+function iaDupClear() { S.iaDupOf = null; S.ian = { pri: 'Medium', ws: (S.ian && S.ian.ws) || '' }; planRender(); }
+function iaDupSel() {
+  const A = (DB.iact || []).slice().sort((a, b) => String(b.id).localeCompare(String(a.id), undefined, { numeric: true }));
+  if (!A.length) return '';
+  return `<select class="ti" style="width:auto;max-width:300px" aria-label="Duplicate an internal action" title="Open a pre-filled copy of an existing internal action in the Raise form" onchange="if(this.value)iaDup(this.value)"><option value="">⧉ Duplicate an action…</option>${A.map(a => `<option value="${esc(a.id)}">${esc(a.id)} · ${esc(dupCut(a.t, 60))}${a.st === 'Closed' ? ' (closed)' : ''}</option>`).join('')}</select>`;
+}
+(function () {
+  if (typeof iaForm !== 'function' || typeof iaRaise !== 'function' || !ROUTES.iact) return;
+  const __iaForm = iaForm;
+  iaForm = function () {
+    const html = __iaForm.apply(this, arguments);
+    if (!S.iaDupOf) return html;
+    return `<div class="note-box" id="iaDupNote" style="margin:0 0 10px">Copy of <b>${esc(S.iaDupOf)}</b> — every field below is pre-filled from it. Change what you need, then press <b>Raise action</b> to create a new internal action with its own ID.${dupDueNote(S.ian.due)} <button class="btn sm" type="button" onclick="iaDupClear()">Start blank instead</button></div>` + html;
+  };
+  const __iaRaise = iaRaise;
+  iaRaise = function () {
+    const dup = S.iaDupOf, n0 = DB.iact.length;
+    const r = __iaRaise.apply(this, arguments);
+    if (dup && DB.iact.length > n0) {
+      const a = DB.iact[DB.iact.length - 1]; a.dupOf = dup;
+      (a.log = a.log || []).push({ d: CFG.TODAY, by: intWho(), a: 'duplicated from ' + dup });
+      S.iaDupOf = null; persist(); planRender();
+    }
+    return r;
+  };
+  const __iaCtl = iaCtl;
+  iaCtl = function (a, compact) {
+    const html = __iaCtl.apply(this, arguments);
+    if (!INT_RAISE.includes(role())) return html;
+    const b = `<button class="btn sm" type="button" title="Duplicate — opens a pre-filled copy in the Raise form" onclick="iaDup('${a.id}')">⧉${compact ? '' : ' Duplicate'}</button>`;
+    return html.replace(/<\/div>$/, b + '</div>');
+  };
+  const __iact = ROUTES.iact, BTN = 'S.iaOpenForm=!S.iaOpenForm;planRender()">+ Raise action</button>';
+  ROUTES.iact = function () {
+    if (!S.iaOpenForm && S.iaDupOf) { S.iaDupOf = null; S.ian = { pri: 'Medium', ws: (S.ian && S.ian.ws) || '' }; }
+    const html = __iact.apply(this, arguments);
+    const i = html.indexOf(BTN); if (i < 0) return html;
+    return html.slice(0, i + BTN.length) + iaDupSel() + html.slice(i + BTN.length);
   };
 })();
 </script>
