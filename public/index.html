@@ -12974,6 +12974,100 @@ function iaDupSel() {
 </script>
 <script>
 /* ================================================================
+   ACTION PARTY = A PERSON, NOT A POSITION                      build 2026-10-20c
+   ----------------------------------------------------------------
+   Every action-party picker (Raise action, Weekly meeting quick-add,
+   Internal actions, action / issue party edits):
+     1. pick a Position (optional filter) → pick the registered person
+        holding it; or
+     2. if nobody registered holds that position → type the person's name
+        (the position is pre-filled as the company / note).
+   "+ Role…" tagging is gone, so an action no longer appears for everyone
+   in the same position. Raise action is blocked while a position tag is
+   still on the form. Existing actions keep their old position tags (shown
+   amber "pick the person") until someone replaces them.
+   ================================================================ */
+const PT_RAISE = ['an', 'ian', 'iss'];
+const ptUsersFor = pos => (DB.users || []).filter(u => u.st === 'Active' && (!pos || u.role === pos || (typeof isRoleOf === 'function' && isRoleOf(u.role, pos)))).sort((a, b) => a.name.localeCompare(b.name));
+const ptUserOpts = (us, pos) => `<option value="">${pos ? (us.length ? `+ Pick the ${esc(pos)}…` : `No registered ${esc(pos)}`) : '+ Registered person…'}</option>${us.map(u => `<option value="${esc(u.id)}">${esc(u.name)} · ${esc(u.title && u.title !== u.role ? u.title : u.role)}</option>`).join('')}`;
+/* positions = the standard list plus any position a registered user actually holds (e.g. Project Control + Engineer) */
+const ptPositions = () => [...new Set(ROLES.concat((DB.users || []).filter(u => u.st === 'Active').map(u => u.role)).filter(Boolean))];
+const ptRolesLeft = P => (P || []).filter(x => x.k === 'role');
+const ptBlockMsg = R => `Blocked: tag the person, not the position — replace ${R.map(x => '“' + x.v + '”').join(', ')} with the registered person (or type the name if they are not registered)`;
+
+/* a position tag on a NEW form becomes a person when that is unambiguous: you (if it is your position), else the only registered holder */
+function ptResolve(P) {
+  const meU = typeof me === 'function' ? me() : null, mid = meUid();
+  P.forEach(x => {
+    if (x.k !== 'role') return;
+    const c = ptUsersFor(x.v), mine = mid && meU && (meU.role === x.v || role() === x.v) ? c.find(u => u.id === mid) : null;
+    const pick = mine || (c.length === 1 ? c[0] : null);
+    if (pick && !P.some(y => y !== x && y.k === 'user' && y.v === pick.id)) { x.k = 'user'; x.v = pick.id; }
+  });
+  if (typeof ptNorm === 'function') ptNorm(P);
+  return P;
+}
+/* position filter: rebuild the person list in place (no re-render, so typed text is kept) */
+function ptPos(ctx, pos) {
+  const us = ptUsersFor(pos), u = document.getElementById('ptU_' + ctx), n = document.getElementById('ptN_' + ctx), c = document.getElementById('ptC_' + ctx), h = document.getElementById('ptH_' + ctx);
+  if (u) { u.innerHTML = ptUserOpts(us, pos); u.disabled = !!pos && !us.length; }
+  if (pos && !us.length) {
+    if (n) { n.placeholder = `Name of the ${pos} (not registered)`; n.focus(); }
+    if (c && !c.value) c.value = pos;
+    if (h) h.innerHTML = `No registered user holds <b>${esc(pos)}</b> — type the person’s name and press <b>+ Add</b>.`;
+  } else {
+    if (n) n.placeholder = 'Not registered — name';
+    if (h) h.innerHTML = pos ? `${us.length} registered ${esc(pos)}${us.length > 1 ? ' — pick the right person' : ''}.` : '';
+  }
+}
+(function () {
+  const __ptW = ptWidget;
+  ptWidget = function (ctx, P, edit) {
+    if (edit && PT_RAISE.includes(ctx) && Array.isArray(P)) ptResolve(P);
+    let html = __ptW.apply(this, arguments);
+    /* flag any position tag still present */
+    html = html.replace(/<i>role<\/i>/g, '<i>position</i><span class="b warn" title="A position tags everyone in it — replace it with the person">pick the person</span>');
+    if (!edit) return html;
+    const k = html.indexOf('<div class="apAdd">'); if (k < 0) return html;
+    const add = `<div class="apAdd">
+        <select id="ptP_${ctx}" aria-label="Position" onchange="ptPos('${ctx}',this.value)"><option value="">Position (filter)…</option>${ptPositions().map(x => `<option>${esc(x)}</option>`).join('')}</select>
+        <select id="ptU_${ctx}" aria-label="Registered person" onchange="if(this.value)ptAdd('${ctx}','user',this.value);this.selectedIndex=0">${ptUserOpts(ptUsersFor(''), '')}</select>
+        <input id="ptN_${ctx}" placeholder="Not registered — name" onkeydown="if(event.key==='Enter'){event.preventDefault();ptAddName('${ctx}')}"><input id="ptC_${ctx}" placeholder="Company / position (optional)"><button class="btn sm" type="button" onclick="ptAddName('${ctx}')">+ Add</button></div>
+      <div class="small" id="ptH_${ctx}" style="margin-top:3px;color:var(--warn-ink)"></div>
+      <div class="hint small muted" style="margin-top:3px">★ = Lead — accountable and closes the action; the rest are Support. Tag the <b>person</b>: choose a position to narrow the list, then the registered person. If nobody registered holds that position, type their name (someone outside the Hub can't log in, so the registered Support parties follow it up — the PM if there are none). Only the people tagged see the action in My Actions.</div>`;
+    return html.slice(0, k) + add;
+  };
+
+  /* Raise action (project): no position tags; Weekly-meeting quick add takes a person */
+  const __anSave = anSave;
+  anSave = function (pid, meetId) {
+    if (meetId) {
+      const t = (($('#mnT') || {}).value || '').trim(), due = ($('#mnD') || {}).value, uid = ($('#mnO') || {}).value, nm = (($('#mnNm') || {}).value || '').trim();
+      if (!t) return toast('Blocked: enter the action'); if (!due) return toast('Blocked: enter the due date');
+      const P = uid ? [{ k: 'user', v: uid, lead: true }] : nm ? [{ k: 'name', v: nm, lead: true }] : null;
+      if (!P) return toast('Blocked: pick the registered person (Lead) — or type the name if they are not registered');
+      const recs = srcRecords(pid, 'Weekly meeting'), rec = recs ? recs.find(x => x[0] === meetId) : null;
+      const a = newAction({ pid, t, desc: '', parties: P, due, pri: ($('#mnP') || {}).value || 'Medium', src: { type: 'Weekly meeting', ref: meetId, href: rec ? rec[2] : '' } });
+      persist(); toast(`${a.id} raised → ${leadLabel(a)}`); planRender(); return a;
+    }
+    const R = ptRolesLeft(S.an && S.an.parties); if (R.length) return toast(ptBlockMsg(R));
+    return __anSave.apply(this, arguments);
+  };
+  const __mom = momView, MNO = /<label class="s2" style="grid-column:span 1">Action party \(Lead\)<select id="mnO">[\s\S]*?<\/select><\/label>/;
+  momView = function (p) {
+    const html = __mom.apply(this, arguments);
+    return html.replace(MNO, `<label class="s2" style="grid-column:span 1">Action party (Lead)<select id="mnO"><option value="">— registered person —</option>${ptPositions().map(r => { const us = ptUsersFor('').filter(u => u.role === r); return us.length ? `<optgroup label="${esc(r)}">${us.map(u => `<option value="${esc(u.id)}">${esc(u.name)}</option>`).join('')}</optgroup>` : ''; }).join('')}</select><input id="mnNm" placeholder="or name (not registered)" style="margin-top:4px"></label>`);
+  };
+
+  /* Raise action (internal) */
+  if (typeof iaRaise === 'function') {
+    const __iaRaise = iaRaise;
+    iaRaise = function () { const R = ptRolesLeft(S.ian && S.ian.parties); if (R.length) return toast(ptBlockMsg(R)); return __iaRaise.apply(this, arguments); };
+  }
+})();
+</script>
+<script>
+/* ================================================================
    SITE SUPERVISORY ROLES                                                build 2026-10-10d
    ----------------------------------------------------------------
    RA/WL/Task Leader · Workshop Foreman · Interim Supervisor · Intern (added 2026-10-13)
