@@ -421,7 +421,7 @@ table.t tfoot td{font-weight:650;background:var(--surface-2)}
   </aside>
   <div class="main">
     <header class="top">
-      <a class="los-home" href="https://lenog-operating-system.replit.app/switch-system" target="_self"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg><span>Home</span></a>
+      <a class="los-home" href="https://lenog-operating-system.replit.app/" target="_self"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg><span>Home</span></a>
       <div class="ctx"><b id="pgTitle">Portfolio Dashboard</b></div>
       <div class="sp"></div>
       <!-- Top "Project / Contract" filter removed from view (CPO request 2026-10-05). The element stays in the
@@ -8145,7 +8145,7 @@ function toolOpen(k) {
   const setup = [...nav.querySelectorAll('.grp')].find(g => g.textContent.trim() === 'Setup');
   const frag = document.createDocumentFragment();
   const h = document.createElement('div'); h.className = 'grp toolgrp'; h.textContent = 'Other LENOG Tools'; frag.appendChild(h);
-  DB.tools.forEach(t => { const a = document.createElement('a');
+  DB.tools.filter(t => t.k !== 'lenog').forEach(t => { const a = document.createElement('a');
     a.className = 'tool' + (t.url ? '' : ' off'); a.href = t.url || 'javascript:void(0)';
     if (t.url) { a.target = '_blank'; a.rel = 'noopener'; } else a.onclick = () => toolOpen(t.k);
     a.innerHTML = `<span class="ic">${t.ic}</span>${esc(t.t)}<span class="ext">${t.url ? '↗' : 'set link'}</span>`;
@@ -11105,7 +11105,7 @@ renderNav = function () {
     `<div class="grp">Overview</div>` + ov.map(itemHtml).join('') +
     `<div class="grp">Initiate</div>` + ini.map(itemHtml).join('') +
     `<div class="grp">Workspace</div>` + grp('project') + grp('contract') + dashHtml +
-    cgHtml('tools', 'Other LENOG Tools', 'toolgrp', false, 0, false, (typeof DB !== 'undefined' && DB.tools ? DB.tools.map(t => {
+    cgHtml('tools', 'Other LENOG Tools', 'toolgrp', false, 0, false, (typeof DB !== 'undefined' && DB.tools ? DB.tools.filter(t => t.k !== 'lenog').map(t => {
       const openAttr = t.url ? ` target="_blank" rel="noopener"` : ` onclick="toolOpen('${t.k}')"`;
       return `<a class="tool${t.url ? '' : ' off'}" href="${t.url || 'javascript:void(0)'}"${openAttr}><span class="ic">${t.ic}</span>${esc(t.t)}<span class="ext">${t.url ? '↗' : 'set link'}</span></a>`;
     }).join('') : '')) +
