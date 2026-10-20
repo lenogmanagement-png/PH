@@ -15063,6 +15063,682 @@ ROUTES.qaflow = (id, page) => {
   });
 })();
 </script>
+<style>
+/* ================= INTERNAL → FTE CALCULATOR (styles, prefixed fx-) ================= */
+.fx-bar{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:flex-end;margin-bottom:12px}
+.fx-bar label{display:flex;flex-direction:column;gap:3px;font-size:11.5px;color:var(--ink-3)}
+.fx-bar select,.fx-bar input{font:inherit;font-size:12.5px;padding:5px 8px;border:1px solid var(--line);border-radius:7px;background:var(--surface);color:var(--ink)}
+.fx-leg{display:flex;flex-wrap:wrap;gap:5px;align-items:center;font-size:11.5px}
+.fx-leg b{margin:0 2px 0 8px;color:var(--ink-2);font-weight:600}
+.fx-leg span{padding:2px 8px;border-radius:4px;font-weight:600}
+.fx-card{margin-bottom:14px}
+.fx-card .hd{background:var(--brand);color:#fff;border-radius:var(--radius) var(--radius) 0 0}
+.fx-card .hd h3{color:#fff;min-width:0;max-width:58%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fx-card .hd .btn{background:transparent;color:#fff;border-color:rgba(255,255,255,.6)}
+.fx-st{font-size:10.5px;font-weight:700;color:var(--brand-ink);text-transform:uppercase;letter-spacing:.6px;margin:2px 0 6px}
+.fx-g5{display:grid;grid-template-columns:repeat(5,minmax(140px,1fr));gap:8px 12px;margin-bottom:12px}
+@media (max-width:1000px){.fx-g5{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.fx-f{display:flex;flex-direction:column;gap:3px;font-size:11.5px;color:var(--ink-2)}
+.fx-f input,.fx-f select{font:inherit;font-size:12.5px;padding:5px 7px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--ink)}
+.fx-f .auto{padding:5px 7px;border:1px dashed var(--line);border-radius:6px;background:var(--surface-2);min-height:30px;font-size:12.5px}
+.fx-f.miss input,.fx-f.miss select{border-color:var(--bad);box-shadow:0 0 0 1px var(--bad)}
+table.t.fxT{width:auto;min-width:100%}
+table.t.fxT th,table.t.fxT td{padding:4px 6px;vertical-align:middle;border-right:1px solid var(--line-2)}
+table.t.fxT select,table.t.fxT input{font:inherit;font-size:12px;width:100%;min-width:0;padding:3px 5px;border:1px solid var(--line);border-radius:5px;background:var(--surface);color:var(--ink)}
+table.t.fxT .s1{position:sticky;left:0;z-index:2;background:var(--surface)}
+table.t.fxT th.s1{z-index:3;background:var(--surface-2)}
+table.t.fxT td.s1,table.t.fxT th{white-space:nowrap}
+.fx-m{min-width:56px;width:56px;text-align:center!important;font-variant-numeric:tabular-nums}
+th.fx-m{cursor:default}
+th.fx-m.x{cursor:pointer}
+th.fx-m.rpt{box-shadow:inset 0 -3px 0 #e08a4a;color:var(--ink)!important}
+td.fx-m.rpt{box-shadow:inset 0 -2px 0 #e08a4a}
+th.fx-w{background:var(--brand-50)!important;font-size:11px}
+td.fx-w{background:color-mix(in srgb,var(--brand) 5%,var(--surface))}
+.fx-z{color:var(--ink-3)}
+.fx-l{background:color-mix(in srgb,var(--c1) 9%,var(--surface))}
+.fx-o{background:var(--bad-bg)!important;color:var(--bad-ink);font-weight:700}
+.fx-u{background:var(--warn-bg)!important}
+.fx-g{background:var(--good-bg)!important}
+.fx-ph{appearance:none;-webkit-appearance:none;text-align:center;text-align-last:center;font-weight:700!important;font-size:11px!important;padding:3px 0!important;cursor:pointer}
+.fx-tot td{background:var(--surface-2)!important;font-weight:650}
+.fx-vac td{background:var(--warn-bg)!important}
+.fx-sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+.fx-charts{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:14px 0}
+.fx-charts .wide{grid-column:1/-1}
+@media (max-width:1100px){.fx-charts{grid-template-columns:1fr}}
+.fx-lg{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:11.5px;color:var(--ink-2);margin-top:6px}
+.fx-lg i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+.fx-lg i.ln{height:3px;width:16px;border-radius:2px;vertical-align:3px}
+.fx-lg i.dash{height:0;width:16px;border-top:2px dashed #b07d00;background:none!important;vertical-align:3px}
+.fx-flag{display:inline-block;margin:1px 3px 1px 0;padding:1px 6px;border-radius:4px;font-size:11px;background:var(--bad-bg);color:var(--bad-ink);white-space:nowrap}
+.fx-flag.w{background:var(--warn-bg);color:var(--warn-ink)}
+.fx-mn{display:flex;gap:3px;align-items:center}
+.fx-mn input{flex:1}
+.fx-mn button{border:1px solid var(--line);background:var(--surface);color:var(--ink-2);border-radius:5px;padding:2px 6px;cursor:pointer;font-size:11px}
+.fx-set td input[type=number]{width:62px!important;text-align:center}
+.fx-set .fte{font-size:10.5px;color:var(--ink-3)}
+.fx-src{margin-left:10px;font-size:11px;font-weight:600;padding:2px 8px;border-radius:10px;background:rgba(255,255,255,.18);color:#fff;white-space:nowrap}
+.fx-src.w{background:#ffd966;color:#5c4a00}
+td.fx-na{background:repeating-linear-gradient(45deg,var(--surface-2) 0 4px,var(--surface) 4px 8px)!important;color:var(--ink-3)}
+td.fx-pick{cursor:pointer}
+td.fx-pick:hover{outline:2px solid var(--brand);outline-offset:-2px}
+td.fx-att{box-shadow:inset 0 -3px 0 var(--brand)}
+td.fx-att.part{box-shadow:inset 0 -3px 0 var(--brand-2,var(--brand));background-image:linear-gradient(90deg,transparent 50%,color-mix(in srgb,var(--brand) 10%,transparent) 50%)}
+</style>
+<script>
+/* ================================================================
+   INTERNAL → FTE CALCULATOR                                   build 2026-10-21c
+   ----------------------------------------------------------------
+   Project team FTE / overload check, migrated from the stand-alone HTML calculator.
+     • Internal → "FTE Calculator" (tab next to Company Store) with two views:
+         FTE Calculator — per project: Step 1 details · Step 2 phase by month (or by ISO week) · Step 3 positions & persons
+         Analysis       — FTE per person, overload / under-utilisation, cross-location, charts (was "Staff FTE & Overload")
+     • Persons are read from the registered users (DB.users, Active). A position without a registered person takes a typed
+       name. FTE is per PERSON: the same name (case-insensitive) is one person, summed across every project and position.
+     • Settings (hours per position per phase, rules, multipliers, thresholds) live in Setup → Master Data & Dropdowns.
+   Registers: DB.fte (projects) and DB.fteCfg (settings) — both added to PERSIST and to db.js STORES.
+   ================================================================ */
+(function () {
+  if (typeof DB === 'undefined' || typeof ROUTES === 'undefined') return;
+
+  /* ---------- fixed definitions ---------- */
+  const POS = ['Project Manager', 'Project Engineer', 'Project Supervisor', 'Project Control Manager', 'Project Control (PC)',
+    'Project Services Manager', 'Project Services Executive', 'Project Services Coordinator',
+    'HSE Officer', 'QAQC Engineer', 'RA/WL/Task Leader', 'Workshop Foreman', 'Intern', 'Mechanical Tech/Fitter'];
+  /* registered Hub role → FTE position(s) it fills. HOD / CPO are staff-only: they can be tied to any row (e.g. as PM). */
+  const ROLE_POS = {
+    'Project Manager': ['Project Manager'], 'Project Engineer': ['Project Engineer'], 'Project Supervisor': ['Project Supervisor'],
+    'Interim Supervisor': ['Project Supervisor'], 'Project Control': ['Project Control (PC)'],
+    'Project Control + Engineer': ['Project Control (PC)', 'Project Engineer'],
+    'Project Services Coordinator': ['Project Services Coordinator'], 'HSE Officer': ['HSE Officer'], 'QAQC Engineer': ['QAQC Engineer'],
+    'RA/WL/Task Leader': ['RA/WL/Task Leader'], 'Workshop Foreman': ['Workshop Foreman'], 'Intern': ['Intern'],
+    'Mechanical Tech/Fitter': ['Mechanical Tech/Fitter'], 'Mechanical Fitter': ['Mechanical Tech/Fitter']
+  };
+  const STAFF_ONLY = ['HOD', 'CPO'];
+  const PHASES = [   /* code, name, under execution, TA 12h, full-time site phase, set, bg, ink */
+    ['PLN', 'Planning', 0, 0, 0, 'P', '#d9d9d9', '#404040'], ['ENG', 'Engineering', 0, 0, 0, 'P', '#9dc3e6', '#1f3864'],
+    ['PRO', 'Procurement', 0, 0, 0, 'P', '#c9b3e6', '#3f2a5c'], ['FAB', 'Fabrication', 1, 0, 0, 'P', '#f4b183', '#5c2e0e'],
+    ['CON', 'Construction / Site Execution', 1, 1, 1, 'P', '#548235', '#ffffff'], ['COM', 'Commissioning', 1, 1, 1, 'P', '#ffd966', '#5c4a00'],
+    ['CLO', 'Project Closeout', 0, 0, 0, 'P', '#808080', '#ffffff'],
+    ['OFF', 'Off-Season', 0, 0, 0, 'C', '#dde6ee', '#33475b'], ['NOR', 'Normal', 1, 0, 1, 'C', '#5b9bd5', '#ffffff'], ['PK', 'Peak', 1, 0, 1, 'C', '#c55a11', '#ffffff']];
+  const PH = Object.fromEntries(PHASES.map(p => [p[0], { name: p[1], exec: !!p[2], ta: !!p[3], site: !!p[4], set: p[5], bg: p[6], ink: p[7] }]));
+  const PCODES = PHASES.filter(p => p[5] === 'P').map(p => p[0]), CCODES = PHASES.filter(p => p[5] === 'C').map(p => p[0]), ALLC = [...PCODES, ...CCODES];
+  const TYPES = ['Normal', 'Turnaround/Shutdown', 'Contract'];
+  const LOCS = ['Labuan', 'East Malaysia', 'West Malaysia', 'Overseas', 'Offshore'];
+  const NM = 12;
+  const GROUPS = [['Managers', ['Project Manager', 'Project Control Manager', 'Project Services Manager'], 'var(--c1)'],
+    ['Engineering & QAQC', ['Project Engineer', 'QAQC Engineer'], 'var(--c2)'], ['Project Control', ['Project Control (PC)'], 'var(--c3)'],
+    ['Site supervision', ['Project Supervisor', 'RA/WL/Task Leader'], 'var(--c4)'], ['Crew, workshop & intern', ['Mechanical Tech/Fitter', 'Workshop Foreman', 'Intern'], '#e87ba4'],
+    ['HSE', ['HSE Officer'], '#008300'], ['Project Services', ['Project Services Executive', 'Project Services Coordinator'], 'var(--c5)']];
+  const GROUP_OF = {}; GROUPS.forEach(g => g[1].forEach(r => GROUP_OF[r] = g));
+  /* agreed base values (8-hr FTE) — project phases PLN..CLO | contract OFF, NOR, PK */
+  const BASE8 = {
+    'Project Manager': [[.20, .15, .10, .10, .25, .20, .15], [.10, .20, .30]], 'Project Engineer': [[.35, .55, .25, .40, .80, .70, .30], [.30, .50, .80]],
+    'Project Supervisor': [[0, 0, 0, .60, 1, 1, .10], [.20, .60, 1]], 'Project Control Manager': [[.10, .08, .05, .05, .10, .08, .10], [.05, .08, .10]],
+    'Project Control (PC)': [[.35, .25, .20, .25, .40, .30, .30], [.20, .30, .40]], 'Project Services Manager': [[.05, .05, .05, .05, .05, .05, .10], [.05, .05, .08]],
+    'Project Services Executive': [[.15, .25, .15, .15, .15, .20, .30], [.15, .20, .30]], 'Project Services Coordinator': [[.25, .35, .20, .25, .25, .30, .50], [.20, .30, .40]],
+    'HSE Officer': [[.10, .05, .05, .30, .80, .60, .10], [.2 / 8, .5 / 8, 1 / 8]], 'QAQC Engineer': [[.10, .20, .20, .60, .60, .50, .30], [.2 / 8, 1 / 8, 2 / 8]],
+    'RA/WL/Task Leader': [[0, 0, 0, .30, 1, .80, .05], [0, 0, 0]], 'Workshop Foreman': [[0, .05, .10, 1, .20, .10, .05], [1 / 8, 2 / 8, 4 / 8]],
+    'Intern': [[.20, .30, .20, .50, .80, .80, .20], [1 / 8, 2 / 8, 2 / 8]], 'Mechanical Tech/Fitter': [[0, 0, 0, .50, 1, 1, .10], [2 / 8, 4 / 8, 1]]};
+  /* scaled · 12-hr factor on TA (Part-Time) · cross-location · default Site Involvement */
+  const RULES = {
+    'Project Manager': [1, 1, 1, 'Part-Time'], 'Project Engineer': [1, 1, 1, 'Part-Time'], 'Project Supervisor': [0, 1, 0, 'Full-time'],
+    'Project Control Manager': [1, 0, 1, 'Part-Time'], 'Project Control (PC)': [1, 0, 1, 'Part-Time'], 'Project Services Manager': [1, 0, 1, 'Part-Time'],
+    'Project Services Executive': [1, 0, 0, 'Part-Time'], 'Project Services Coordinator': [1, 0, 0, 'Part-Time'], 'HSE Officer': [1, 1, 1, 'Part-Time'],
+    'QAQC Engineer': [1, 1, 1, 'Part-Time'], 'RA/WL/Task Leader': [0, 1, 1, 'Full-time'], 'Workshop Foreman': [0, 0, 1, 'Part-Time'],
+    'Intern': [0, 1, 1, 'Part-Time'], 'Mechanical Tech/Fitter': [0, 1, 1, 'Full-time']};
+  const r2 = v => Math.round(v * 100) / 100;
+  function defCfg() {
+    return {
+      hours: Object.fromEntries(POS.map(r => [r, [...BASE8[r][0], ...BASE8[r][1]].map(v => r2(v * 8))])),
+      rules: Object.fromEntries(POS.map(r => { const x = RULES[r]; return [r, { scaled: !!x[0], ta: !!x[1], xr: !!x[2], inv: x[3] }]; })),
+      cplx: { Low: 0.8, Medium: 1.0, High: 1.25 }, mp: { lowMax: 10, medMax: 50, Low: 0.8, Medium: 1.0, High: 1.25 },
+      normalHrs: 8, taHrs: 12, over: 1.0, underHrs: 5.6 };
+  }
+  const FX_EDIT = ['CPO', 'HOD', 'Project Manager', 'Project Control', 'Project Control + Engineer'];   /* edit projects & teams */
+  const FX_SET = (typeof SETUP_EDIT !== 'undefined' ? SETUP_EDIT : ['CPO', 'HOD']);                     /* edit Settings */
+
+  /* ---------- registers ---------- */
+  DB.fte = DB.fte || { projects: [] };
+  DB.fteCfg = DB.fteCfg || defCfg();
+  PERSIST.push('fte', 'fteCfg');
+  const P_ = () => (DB.fte = DB.fte && Array.isArray(DB.fte.projects) ? DB.fte : { projects: [] }).projects;
+  function C() {
+    const d = defCfg(); let c = DB.fteCfg;
+    if (!c || !c.hours) c = DB.fteCfg = d;
+    POS.forEach(r => { if (!c.hours[r]) c.hours[r] = d.hours[r]; if (!c.rules[r]) c.rules[r] = d.rules[r]; });
+    ['cplx', 'mp'].forEach(k => { if (!c[k]) c[k] = d[k]; }); ['normalHrs', 'taHrs', 'over', 'underHrs'].forEach(k => { if (c[k] == null) c[k] = d[k]; });
+    return c;
+  }
+  const canEd = () => FX_EDIT.includes(role());
+  const canSet = () => FX_SET.includes(role());
+
+  /* ---------- per-viewer view settings (not shared) ---------- */
+  const UIK = 'ph2-fte-ui';
+  const UI = (function () { let u = {}; try { u = JSON.parse(localStorage.getItem(UIK) || '{}') || {}; } catch (e) { } const t = (CFG.TODAY || new Date().toISOString().slice(0, 10)).slice(0, 7);
+    return Object.assign({ rpt: t, basis: 8, view: 'calc', col: {}, x: {} }, u, { col: {}, x: {} }); })();
+  const saveUI = () => { try { localStorage.setItem(UIK, JSON.stringify({ rpt: UI.rpt, basis: UI.basis })); } catch (e) { } };
+  const year = () => UI.rpt.slice(0, 4);
+
+  /* ---------- helpers ---------- */
+  const M3 = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const mons = () => Array.from({ length: NM }, (_, i) => year() + '-' + String(i + 1).padStart(2, '0'));
+  const mLbl = m => M3[+m.slice(5) - 1] + '-' + m.slice(2, 4);
+  const f2 = v => Math.abs(v) < 0.005 ? '-' : v.toFixed(2);
+  const nk = s => String(s || '').trim().replace(/\s+/g, ' ').toLowerCase();
+  const isTA = p => p.type === 'Turnaround/Shutdown', isCt = p => p.type === 'Contract';
+  const codesFor = p => isCt(p) ? CCODES : PCODES;
+  const rule = pos => C().rules[pos];
+  const taF = () => C().taHrs / C().normalHrs;
+  const defInv = pos => (rule(pos) || {}).inv || 'Part-Time';
+  const band = mp => !(mp > 0) ? '' : mp <= C().mp.lowMax ? 'Low' : mp <= C().mp.medMax ? 'Medium' : 'High';
+  const mult = p => { const b = band(p.mp); return (C().cplx[p.cplx] ?? 1) * (b ? C().mp[b] : 1); };
+  const underT = () => C().underHrs / UI.basis;
+  const wkC = {};
+  function isoWeeks(m) {   /* ISO 8601: Monday-start weeks, a week belongs to the month holding its Thursday (4 or 5 per month) */
+    if (wkC[m]) return wkC[m];
+    const [y, mo] = m.split('-').map(Number), out = [];
+    for (let d = 1; d <= 31; d++) {
+      const t = new Date(Date.UTC(y, mo - 1, d)); if (t.getUTCMonth() !== mo - 1) break; if (t.getUTCDay() !== 4) continue;
+      const j1 = new Date(Date.UTC(t.getUTCFullYear(), 0, 1)), ft = new Date(j1); ft.setUTCDate(1 + ((4 - j1.getUTCDay() + 7) % 7));
+      const mon = new Date(t); mon.setUTCDate(t.getUTCDate() - 3); const sun = new Date(t); sun.setUTCDate(t.getUTCDate() + 3);
+      out.push({ wk: 1 + Math.round((t - ft) / 6048e5), mon, sun });
+    }
+    return (wkC[m] = out);
+  }
+  const dS = d => d.getUTCDate() + ' ' + M3[d.getUTCMonth()];
+  const mCodes = (p, m) => (p.wk && p.wk[m]) ? p.wk[m] : [p.phases[m] || ''];
+  const phLbl = (p, m) => [...new Set(mCodes(p, m).filter(Boolean))].join('/');
+  function phBg(p, m) { const c = mCodes(p, m), n = c.length; if (!(p.wk && p.wk[m])) return ''; const col = k => (PH[k] || { bg: '#ffffff' }).bg;
+    return 'background:linear-gradient(90deg,' + c.map((k, i) => `${col(k)} ${i / n * 100}%,${col(k)} ${(i + 1) / n * 100}%`).join(',') + ')!important;color:#111!important'; }
+  function hrs(p, a, code) {   /* hours per day, basis-independent; FTE = hours / basis */
+    if (!code || !a.pos || !rule(a.pos) || !PH[code]) return 0;
+    const ph = PH[code]; if ((ph.set === 'C') !== isCt(p)) return 0;
+    const r = rule(a.pos), taNow = isTA(p) && r.ta && ph.ta;
+    if (a.ovrH != null && a.ovrH !== '') return +a.ovrH * (taNow ? taF() : 1);
+    if (a.inv === 'Full-time' && ph.site) return isTA(p) ? C().taHrs : C().normalHrs;
+    const base = +(C().hours[a.pos] || [])[ALLC.indexOf(code)] || 0;
+    return Math.min(C().normalHrs, base * (r.scaled ? mult(p) : 1)) * (taNow ? taF() : 1);
+  }
+  /* attachment period per row: a.att = null → full duration; otherwise { 'YYYY-MM': true (whole month) | [1,0,1,1] (per ISO week) } */
+  const wAtt = (a, m, i) => { if (!a.att) return 1; const t = a.att[m]; return t === true ? 1 : Array.isArray(t) ? (t[i] ? 1 : 0) : 0; };
+  const wCode = (p, m, i) => (p.wk && p.wk[m] ? p.wk[m][i] : p.phases[m]) || '';
+  const hrsM = (p, a, m) => {
+    if (!a.att) { const c = mCodes(p, m); return c.reduce((t, k) => t + hrs(p, a, k), 0) / c.length; }
+    const t = a.att[m]; if (!t) return 0;
+    const n = isoWeeks(m).length; let s = 0; for (let i = 0; i < n; i++) s += hrs(p, a, wCode(p, m, i)) * wAtt(a, m, i); return s / n;
+  };
+  function attSum(a) {   /* short label of the attached period, e.g. "Mar–Jun-26 · 2 wks" */
+    if (!a.att) return 'Full duration';
+    const ks = Object.keys(a.att).filter(m => a.att[m]).sort(); if (!ks.length) return 'Nothing selected';
+    const full = ks.filter(m => a.att[m] === true), part = ks.filter(m => Array.isArray(a.att[m]));
+    const runs = []; full.forEach(m => { const l = runs[runs.length - 1], pm = l && l[1], nx = pm && (() => { let [y, mo] = pm.split('-').map(Number); mo++; if (mo > 12) { mo = 1; y++; } return y + '-' + String(mo).padStart(2, '0'); })(); if (l && nx === m) l[1] = m; else runs.push([m, m]); });
+    const r = runs.map(([x, y]) => x === y ? mLbl(x) : M3[+x.slice(5) - 1] + '–' + mLbl(y));
+    const w = part.reduce((t, m) => t + a.att[m].filter(Boolean).length, 0);
+    return [r.join(', '), w ? w + ' wk' + (w > 1 ? 's' : '') : ''].filter(Boolean).join(' · ');
+  }
+
+  /* ---------- persons: registered users + typed names; one person per (case-insensitive) name ---------- */
+  function people() {
+    const reg = (DB.users || []).filter(u => u.st === 'Active' && u.name), byK = {};
+    reg.forEach(u => { byK[nk(u.name)] = { name: u.name, role: u.role, reg: true, pos: ROLE_POS[u.role] || [] }; });
+    const byPos = {}; POS.forEach(p => byPos[p] = []);
+    reg.forEach(u => (ROLE_POS[u.role] || []).forEach(p => byPos[p].push(u.name)));
+    return { reg, byK, byPos };
+  }
+  const roleShort = r => r === 'Project Control + Engineer' ? 'PC+E' : r === 'Project Control' ? 'PC' : r;
+
+  /* ---------- calculation ---------- */
+  let R = null;
+  function calc() {
+    const M = mons(), B = UI.basis, ri = M.indexOf(UI.rpt), PP = people(), ov = C().over, un = underT();
+    const per = {}, vacant = new Array(NM).fill(0), perPos = Object.fromEntries(POS.map(r => [r, { m: new Array(NM).fill(0), vac: new Array(NM).fill(0) }]));
+    const ensure = (name) => { const k = nk(name); if (!per[k]) { const r = PP.byK[k]; per[k] = { name: r ? r.name : name.trim(), role: r ? r.role : '', reg: !!r, m: new Array(NM).fill(0), locs: new Map(), asg: new Set(), assigned: false }; } return per[k]; };
+    PP.reg.forEach(u => { if ((ROLE_POS[u.role] || []).length || STAFF_ONLY.includes(u.role)) ensure(u.name); });
+    P_().filter(p => !p.hidden).forEach(p => {
+      const seen = {};
+      (p.team || []).forEach(a => {
+        const fte = M.map(m => p.id ? hrsM(p, a, m) / B : 0), nm = String(a.staff || '').trim(), vac = !nm || nm.toUpperCase() === 'VACANT', k = a.pos + '|' + nk(nm);
+        let chk = 'OK';
+        if (!p.id) chk = 'Fill Project ID (Step 1)';
+        else if (!a.pos) chk = 'Select position';
+        else if (vac) chk = 'VACANT';
+        else if (seen[k]) chk = 'Duplicate row';
+        else { const r = PP.byK[nk(nm)]; if (!r) chk = 'Typed name (not registered)'; else if (!(ROLE_POS[r.role] || []).includes(a.pos)) chk = 'Acting (own: ' + roleShort(r.role) + ')'; }
+        seen[k] = 1; a._f = fte; a._c = chk;
+        if (a.pos && perPos[a.pos]) fte.forEach((v, i) => { perPos[a.pos].m[i] += v; if (vac) perPos[a.pos].vac[i] += v; });
+        if (vac) { if (p.id && a.pos) fte.forEach((v, i) => vacant[i] += v); return; }
+        if (!p.id) return;
+        const ps = ensure(nm); ps.assigned = true; if (a.pos) ps.asg.add(a.pos);
+        fte.forEach((v, i) => ps.m[i] += v);
+        if (ri >= 0 && fte[ri] > 0) { const loc = String(p.region || '').trim(); if (loc && mCodes(p, M[ri]).some(c => PH[c] && PH[c].exec)) ps.locs.set(nk(loc), loc); }
+      });
+    });
+    const staff = Object.values(per).map(s => {
+      const now = ri >= 0 ? s.m[ri] : 0; let first = -1; if (ri >= 0) for (let i = ri; i < NM; i++) if (s.m[i] > ov + 1e-9) { first = i; break; }
+      const win = ri >= 0 ? s.m.slice(ri, Math.min(NM, ri + 7)) : [], peak = win.length ? Math.max(...win) : 0;
+      const st = now > ov + 1e-9 ? 'Overloaded' : now < un - 1e-9 ? 'Under-utilised' : 'OK';
+      const posL = s.reg ? s.role : 'Typed name · ' + [...s.asg].join(', ');
+      const xrOn = s.reg ? (STAFF_ONLY.includes(s.role) || (ROLE_POS[s.role] || []).some(p => (rule(p) || {}).xr) || [...s.asg].some(p => (rule(p) || {}).xr)) : [...s.asg].some(p => (rule(p) || {}).xr);
+      const flags = [];
+      if (first >= 0) flags.push(['Overload from ' + mLbl(M[first]), '']);
+      if (xrOn && s.locs.size >= 2) flags.push(['Cross-location: ' + [...s.locs.values()].join(' / '), '']);
+      if (!s.assigned) flags.push(['Not assigned', 'w']);
+      return { name: s.name, pos: posL, reg: s.reg, m: s.m, now, peak, first, st, flags, w6: first >= 0 && first <= ri + 6 };
+    }).sort((a, b) => (b.reg - a.reg) || a.pos.localeCompare(b.pos) || a.name.localeCompare(b.name));
+    const hc = Object.fromEntries(POS.map(r => [r, 0]));
+    Object.values(per).forEach(s => { const pl = s.reg ? (ROLE_POS[s.role] || []) : [...s.asg].slice(0, 1); pl.forEach(p => hc[p] = (hc[p] || 0) + 1); });
+    const soHC = Object.values(per).filter(s => s.reg && STAFF_ONLY.includes(s.role)).length;
+    R = { M, ri, staff, vacant, perPos, ov, un, hc, soHC, PP,
+      overBy: M.map((_, i) => staff.filter(s => s.m[i] > ov + 1e-9).length), underBy: M.map((_, i) => staff.filter(s => s.m[i] > 0 && s.m[i] < un - 1e-9).length) };
+    return R;
+  }
+
+  /* ---------- shared bar: reporting month · calendar year · basis · sub-tabs ---------- */
+  const opt = (arr, v, blank = true) => (blank ? '<option value=""></option>' : '') + arr.map(x => `<option ${x === v ? 'selected' : ''}>${esc(x)}</option>`).join('');
+  function topBar(view) {
+    const y0 = +year(), cy = +(CFG.TODAY || '').slice(0, 4) || new Date().getFullYear(), yrs = []; for (let y = Math.min(cy - 3, y0); y <= Math.max(cy + 6, y0); y++) yrs.push(y);
+    const n = R.staff.filter(s => s.w6).length;
+    return `<div class="fx-bar">
+      <div class="vtog" role="tablist"><button class="${view === 'calc' ? 'on' : ''}" data-fx="view" data-v="calc">FTE Calculator</button><button class="${view === 'analysis' ? 'on' : ''}" data-fx="view" data-v="analysis">Analysis${n ? ` <span class="b bad" style="margin-left:4px">${n}</span>` : ''}</button></div>
+      <label>Reporting month<input type="month" data-fx="rpt" value="${UI.rpt}"></label>
+      <label>Calendar year (Jan – Dec)<select data-fx="year">${yrs.map(y => `<option ${y === y0 ? 'selected' : ''}>${y}</option>`).join('')}</select></label>
+      <label>FTE basis<span class="vtog"><button class="${UI.basis === 8 ? 'on' : ''}" data-fx="basis" data-v="8">8 hrs</button><button class="${UI.basis === 12 ? 'on' : ''}" data-fx="basis" data-v="12">12 hrs</button></span></label>
+      <span class="small muted" style="align-self:center">1.00 FTE = ${UI.basis} hrs/day · Overloaded &gt; ${C().over.toFixed(2)} · Under-utilised &lt; ${underT().toFixed(2)} (${C().underHrs} hrs) · <a href="#/master">Settings in Master Data</a></span>
+    </div>`;
+  }
+  const phLegend = () => { const lg = s => PHASES.filter(p => p[5] === s).map(p => `<span style="background:${p[6]};color:${p[7]}">${p[0]} = ${esc(p[1])}</span>`).join('');
+    return `<div class="fx-leg" style="margin-bottom:12px"><b>Normal &amp; Turnaround/Shutdown:</b>${lg('P')}<b>Contract:</b>${lg('C')}</div>`; };
+
+  /* ---------- view 1: FTE Calculator (projects, steps 1-3) ---------- */
+  function fld(l, h, miss) { return `<div class="fx-f${miss ? ' miss' : ''}"><span>${l}</span>${h}</div>`; }
+  function viewCalc() {
+    const { M, ri, PP } = R, ed = canEd(), dis = ed ? '' : 'disabled', B = UI.basis;
+    const tot = {}; R.staff.forEach(s => tot[nk(s.name)] = s.m);
+    const allNames = [...new Set([...PP.reg.map(u => u.name), ...P_().flatMap(p => (p.team || []).map(a => String(a.staff || '').trim())).filter(x => x && x.toUpperCase() !== 'VACANT')])].sort();
+    const shown = P_().map((p, pi) => ({ p, pi })).filter(o => !o.p.hidden && inYear(o.p)).sort((a, b) => ((a.p.hid == null) - (b.p.hid == null)) || String(a.p.hStart || '9').localeCompare(String(b.p.hStart || '9')) || a.pi - b.pi);
+    const hidden = P_().map((p, pi) => ({ p, pi })).filter(o => o.p.hidden), other = P_().filter(p => !p.hidden && !inYear(p)).length;
+    const list = shown.map(({ p, pi }) => {
+      const has = !!p.id, open = !UI.col[pi], ta = isTA(p), lk = p.hid != null;
+      const srcB = !lk ? '<span class="fx-src">Manual entry</span>' : p.lockPh ? '<span class="fx-src w" data-tip="Phases were changed by hand, so the sync no longer overwrites them">Phases edited by hand</span>' : p.src === 'schedule' ? `<span class="fx-src" data-tip="Mapped week by week from the activities in the Hub schedule (activity names, section headings and milestone phases)">Phases from schedule · ${p.nAct} activities</span>` : p.src === 'dates' ? '<span class="fx-src w" data-tip="No dated activities in the Hub schedule — phases are spread evenly over start → finish using a template for the project type. Check them.">Phases estimated from dates (no schedule)</span>' : '<span class="fx-src w">No dates in the Hub — set phases by hand</span>';
+      const head = `<div class="hd"><h3>${lk ? (p.hKind === 'Contract' ? 'CONTRACT' : 'PROJECT') : 'MANUAL'}${has ? ': ' + esc(p.id) + ' – ' + esc(p.name || '') : ' (empty)'}</h3>${srcB}${lk && p.hStatus && p.hStatus !== 'active' ? `<span class="fx-src">${esc(p.hStatus)}</span>` : ''}<span class="sp"></span>
+        <span class="small" style="opacity:.9">${ri >= 0 && phLbl(p, M[ri]) ? 'Rpt month phase: <b>' + phLbl(p, M[ri]) + '</b>' : ''}</span>
+        <button class="btn sm" data-fx="col" data-p="${pi}">${open ? 'Collapse' : 'Expand'}</button>${ed && lk ? `<button class="btn sm" data-fx="remap" data-p="${pi}" data-tip="Re-read the Hub schedule and replace this project's phases and details">Re-map from Hub</button>` : ''}${ed ? `<button class="btn sm" data-fx="delp" data-p="${pi}">${lk ? 'Exclude' : 'Delete'}</button>` : ''}</div>`;
+      if (!open) return `<div class="card fx-card">${head}</div>`;
+      const miss = k => has && (p[k] === '' || p[k] == null), b = band(p.mp);
+      const s1 = `<div class="fx-st">Step 1 · Project details</div><div class="fx-g5">
+        ${fld('Project ID', lk ? `<div class="auto" data-tip="Linked to the Project Hub register">${esc(p.id)} <a href="#/cockpit/${p.hid}" class="small">open</a></div>` : `<input list="fxPids" data-fx="p" data-p="${pi}" data-k="id" value="${esc(p.id)}" ${dis} placeholder="Type or pick a registered code">`)}
+        ${fld('Project Name', `<input data-fx="p" data-p="${pi}" data-k="name" value="${esc(p.name)}" ${dis}>`, miss('name'))}
+        ${fld('Project Location', `<select data-fx="p" data-p="${pi}" data-k="region" ${dis}>${opt(LOCS, p.region)}</select>`, miss('region'))}
+        ${fld('Project Type', `<select data-fx="p" data-p="${pi}" data-k="type" ${dis}>${opt(TYPES, p.type)}</select>`, miss('type'))}
+        ${fld('Working Week', `<select data-fx="p" data-p="${pi}" data-k="week" ${dis}>${opt(['Mon-Fri', 'Mon-Sun'], p.week)}</select>`, miss('week') || (ta && p.week !== 'Mon-Sun'))}
+        ${fld('Complexity', `<select data-fx="p" data-p="${pi}" data-k="cplx" ${dis}>${opt(['Low', 'Medium', 'High'], p.cplx)}</select>`, miss('cplx'))}
+        ${fld('Peak Manpower (headcount)', `<input type="number" min="1" step="1" data-fx="p" data-p="${pi}" data-k="mp" value="${p.mp ?? ''}" ${dis}>`, miss('mp'))}
+        ${fld(`FTE Multiplier (${b || '-'} manpower)`, `<div class="auto">${has ? mult(p).toFixed(2) : ''}</div>`)}</div>`;
+      const cols = []; M.forEach((m, i) => { cols.push({ k: 'm', i, m }); if (UI.x[pi + '|' + m]) isoWeeks(m).forEach((w, wi) => cols.push({ k: 'w', i, m, wi, w })); });
+      const rc = c => c.i === ri ? ' rpt' : '', weekly = m => !!(p.wk && p.wk[m]);
+      const mh = cols.map(c => c.k === 'm'
+        ? `<th class="fx-m x${rc(c)}" data-fx="xm" data-p="${pi}" data-m="${c.m}" data-tip="${esc('Click to ' + (UI.x[pi + '|' + c.m] ? 'hide' : 'show') + ' weeks (' + isoWeeks(c.m).length + ' ISO weeks)')}">${mLbl(c.m)} ${UI.x[pi + '|' + c.m] ? '▾' : '▸'}${weekly(c.m) ? '<div style="font-size:9.5px;font-weight:400">weekly</div>' : ''}</th>`
+        : `<th class="fx-m fx-w${rc(c)}" data-tip="${esc('ISO week ' + c.w.wk + ': ' + dS(c.w.mon) + ' – ' + dS(c.w.sun))}">W${c.w.wk}<div style="font-size:9.5px;font-weight:400">${dS(c.w.mon)}</div></th>`).join('');
+      const po = c => '<option value=""></option>' + codesFor(p).map(x => `<option value="${x}" ${x === c ? 'selected' : ''}>${x}</option>`).join('');
+      const phCss = c => c && PH[c] ? `background:${PH[c].bg}!important;color:${PH[c].ink}!important;` : '';
+      const phRow = `<tr><td class="s1" style="font-weight:700;color:var(--brand-ink);background:var(--surface-2)">Step 2 · Phase by month →</td><td colspan="6" style="background:var(--surface-2)"></td>` +
+        cols.map(c => {
+          if (c.k === 'm') { const w = weekly(c.m), cd = w ? '' : (p.phases[c.m] || '');
+            return `<td class="fx-m${rc(c)}" style="padding:2px"><select class="fx-ph" style="${w ? phBg(p, c.m) : phCss(cd)}" data-fx="ph" data-p="${pi}" data-m="${c.m}" ${dis}>${w ? `<option value="__wk" selected>${phLbl(p, c.m) || 'wk'}</option>` : ''}${po(cd)}</select></td>`; }
+          const wc = mCodes(p, c.m)[weekly(c.m) ? c.wi : 0] || '';
+          return `<td class="fx-m fx-w${rc(c)}" style="padding:2px"><select class="fx-ph" style="${phCss(wc)}" data-fx="wph" data-p="${pi}" data-m="${c.m}" data-w="${c.wi}" ${dis}>${po(wc)}</select></td>`; }).join('') + '</tr>';
+      const rows = (p.team || []).map((a, ai) => {
+        const nm = String(a.staff || '').trim(), named = nm && nm.toUpperCase() !== 'VACANT', own = PP.byPos[a.pos] || [];
+        const others = PP.reg.map(u => u.name).filter(n => !own.includes(n));
+        const inReg = named && PP.byK[nk(nm)];
+        let who;
+        if (!own.length || a.manual || (named && !inReg)) {
+          who = `<div class="fx-mn"><input list="fxNames" data-fx="t" data-p="${pi}" data-a="${ai}" data-k="staff" value="${esc(nm)}" placeholder="${own.length ? 'Type a name' : 'No registered person — type a name'}" ${dis}>${own.length || PP.reg.length ? `<button data-fx="t" data-p="${pi}" data-a="${ai}" data-k="pick" data-tip="Pick a registered person" ${dis}>▾</button>` : ''}</div>`;
+        } else {
+          who = `<select data-fx="t" data-p="${pi}" data-a="${ai}" data-k="staffSel" ${dis}><option value="">VACANT</option>${own.length ? `<optgroup label="${esc(a.pos)}">${own.map(n => `<option value="${esc(n)}" ${nk(n) === nk(nm) ? 'selected' : ''}>${esc(n)}</option>`).join('')}</optgroup>` : ''}${others.length ? `<optgroup label="Other registered (acting)">${others.map(n => `<option value="${esc(n)}" ${nk(n) === nk(nm) ? 'selected' : ''}>${esc(n)}</option>`).join('')}</optgroup>` : ''}<option value="__type">✎ Type a name…</option></select>`;
+        }
+        const chk = a._c, cls = chk === 'OK' ? 'good' : chk === 'VACANT' ? 'warn' : /^(Acting|Typed)/.test(chk) ? 'info' : 'bad';
+        const ovr = (a.ovrH == null || a.ovrH === '') ? '' : +(a.ovrH / B).toFixed(3);
+        return `<tr><td class="s1" style="min-width:200px"><select data-fx="t" data-p="${pi}" data-a="${ai}" data-k="pos" ${dis}>${opt(POS, a.pos)}</select></td>
+          <td style="min-width:170px">${who}</td>
+          <td style="min-width:98px"><select data-fx="t" data-p="${pi}" data-a="${ai}" data-k="inv" ${dis} data-tip="${esc('Full-time = full ' + (ta ? C().taHrs : C().normalHrs) + ' hrs/day in CON & COM (NOR & PK on contracts)')}">${opt(['Part-Time', 'Full-time'], a.inv || 'Part-Time', false)}</select></td>
+          <td style="min-width:132px"><select data-fx="t" data-p="${pi}" data-a="${ai}" data-k="per" ${dis}><option value="full" ${a.att ? '' : 'selected'}>Full duration</option><option value="sel" ${a.att ? 'selected' : ''}>Selected months / weeks</option></select>${a.att ? `<div class="small" style="margin-top:2px;color:${Object.values(a.att).some(Boolean) ? 'var(--ink-2)' : 'var(--bad-ink)'}">${esc(attSum(a))}${ed ? ' · click the cells →' : ''}</div>` : ''}</td>
+          <td style="width:74px"><input type="number" step="0.05" min="0" data-fx="t" data-p="${pi}" data-a="${ai}" data-k="ovr" value="${ovr}" placeholder="auto" ${dis}></td>
+          <td class="n"><b>${ri >= 0 ? f2(a._f[ri]) : '-'}</b></td>
+          <td style="white-space:nowrap"><span class="b ${cls}">${esc(chk)}</span>${ed ? ` <button class="xbtn" data-fx="delr" data-p="${pi}" data-a="${ai}" data-tip="Remove row">×</button><button class="xbtn" data-fx="dupr" data-p="${pi}" data-a="${ai}" data-tip="Add another person for this position (row below)">⧉</button>` : ''}</td>` +
+          cols.map(c => {
+            const sel = !!a.att, pk = sel && ed ? ` fx-pick" data-fx="att" data-p="${pi}" data-a="${ai}" data-m="${c.m}"` : '"';
+            if (c.k === 'w') { const code = wCode(p, c.m, c.wi), on = wAtt(a, c.m, c.wi), v = has ? hrs(p, a, code) * on / B : 0;
+              if (sel && !on) return `<td class="fx-m fx-w fx-na${rc(c)}${pk} data-w="${c.wi}" data-tip="${esc((nm || 'VACANT') + ' · W' + c.w.wk + ': not attached' + (ed ? ' — click to attach this week' : ''))}">·</td>`;
+              return `<td class="fx-m fx-w ${v <= 0 ? 'fx-z' : v > R.ov + 1e-9 ? 'fx-o' : 'fx-l'}${sel ? ' fx-att' : ''}${rc(c)}${pk}${sel ? ` data-w="${c.wi}"` : ''} data-tip="${esc((nm || 'VACANT') + ' · W' + c.w.wk + ': ' + (v > 0 ? f2(v) + ' FTE (' + (v * B).toFixed(1) + ' hrs/day)' : 'no load'))}">${f2(v)}</td>`; }
+            const v = a._f[c.i], t = named && tot[nk(nm)] ? tot[nk(nm)][c.i] : 0, over = (named && t > R.ov + 1e-9 && v > 0) || v > R.ov + 1e-9, am = sel ? a.att[c.m] : true;
+            if (sel && !am) return `<td class="fx-m fx-na${rc(c)}${pk} data-tip="${esc((nm || 'VACANT') + ' · ' + mLbl(c.m) + ': not attached' + (ed ? ' — click to attach the whole month' : ''))}">·</td>`;
+            return `<td class="fx-m ${v <= 0 ? 'fx-z' : over ? 'fx-o' : 'fx-l'}${sel ? (am === true ? ' fx-att' : ' fx-att part') : ''}${rc(c)}${pk} data-tip="${esc((nm || 'VACANT') + ' · ' + mLbl(c.m) + ': ' + (v > 0 ? f2(v) + ' FTE on this project (' + (v * B).toFixed(1) + ' hrs/day)' + (weekly(c.m) ? ' · average of ' + p.wk[c.m].length + ' weeks' : '') + (named && t > R.ov + 1e-9 ? ' · person total ' + f2(t) + ' FTE' : '') : 'no load') + (sel ? (am === true ? ' · attached whole month' : ' · attached ' + a.att[c.m].filter(Boolean).length + ' of ' + a.att[c.m].length + ' weeks') + (ed ? ' — click to detach' : '') : ''))}">${f2(v)}</td>`; }).join('') + '</tr>';
+      }).join('');
+      const totM = new Array(NM).fill(0); (p.team || []).forEach(a => a._f.forEach((v, i) => totM[i] += v));
+      const totRow = `<tr class="fx-tot"><td class="s1">Total project FTE</td><td></td><td></td><td></td><td></td><td class="n">${ri >= 0 ? f2(totM[ri]) : '-'}</td><td></td>` +
+        cols.map(c => c.k === 'w' ? `<td class="fx-m fx-w${rc(c)}">${f2(has ? (p.team || []).reduce((t, a) => t + hrs(p, a, wCode(p, c.m, c.wi)) * wAtt(a, c.m, c.wi), 0) / B : 0)}</td>` : `<td class="fx-m${rc(c)}">${f2(totM[c.i])}</td>`).join('') + '</tr>';
+      return `<div class="card fx-card">${head}<div class="bd">${s1}
+        <div class="fx-st">Step 2 &amp; 3 · Phase by month (click a month to set weeks) · positions &amp; persons</div>
+        <div class="tw"><table class="t fxT"><thead><tr><th class="s1">Position</th><th>Person</th><th>Site Involvement</th><th data-tip="Full duration, or only the months / weeks this person is attached to the project">Period</th><th>FTE Override</th><th class="n">FTE (Rpt)</th><th>Check</th>${mh}</tr></thead><tbody>${phRow}${rows}${totRow}</tbody></table></div>
+        ${ed ? `<div class="btnrow"><button class="btn sm" data-fx="addr" data-p="${pi}">+ Add position</button><button class="btn sm" data-fx="adda" data-p="${pi}">+ Add all positions</button><button class="btn sm" data-fx="fill" data-p="${pi}">Fill right from selected month</button><span class="small muted" style="align-self:center">Choose a phase in one month, then Fill right to copy it to December.</span></div>` : ''}
+      </div></div>`;
+    }).join('');
+    const dl = `<datalist id="fxNames">${allNames.map(n => `<option value="${esc(n)}">`).join('')}</datalist><datalist id="fxPids">${(DB.projects || []).map(q => `<option value="${esc(q.code)}">${esc(q.name || '')}</option>`).join('')}</datalist>`;
+    return phLegend() + (ed ? '' : `<div class="lockbar" style="margin-bottom:10px">🔒 ${esc(role())} has view access. CPO, HOD, Project Manager and Project Control edit the FTE Calculator.</div>`) +
+      (ed ? `<div class="btnrow" style="margin-bottom:10px;align-items:center"><button class="btn sm" data-fx="sync">↻ Sync from Project Hub</button><span class="small muted">${shown.length} shown for ${year()} · registered projects &amp; contracts are pulled in automatically and their phases mapped from each schedule — add the positions &amp; persons yourself${other ? ` · ${other} outside ${year()}` : ''}</span></div>` : '') +
+      (list || `<div class="card"><div class="empty">No projects or contracts in ${year()}.${ed ? ' Press <b>+ Add manual project</b> for one that is not registered in the Hub.' : ''}</div></div>`) +
+      (ed ? `<div class="btnrow"><button class="btn" data-fx="addp">+ Add manual project</button></div>` : '') +
+      (hidden.length ? `<div class="card" style="margin-top:12px"><div class="hd"><h3>Excluded from the FTE Calculator (${hidden.length})</h3></div><div class="bd">${hidden.map(({ p, pi }) => `<div class="btnrow" style="align-items:center;margin:0 0 6px"><span class="small"><b>${esc(p.id)}</b> ${esc(p.name || '')}</span>${ed ? `<button class="btn sm" data-fx="restore" data-p="${pi}">Restore</button>` : ''}</div>`).join('')}</div></div>` : '') + dl;
+  }
+
+  /* ---------- view 2: Analysis (was Staff FTE & Overload) ---------- */
+  function viewAnalysis() {
+    const { M, ri, staff, vacant, perPos, ov, un, hc, soHC } = R, B = UI.basis;
+    const n = (f) => staff.filter(f).length;
+    const kp = `<div class="kpis" style="margin-bottom:14px">${kpi('Reporting month', ri >= 0 ? mLbl(M[ri]) : '-', '')}${kpi('Persons', staff.length, 'registered + typed names')}${kpi('Overloaded now', n(s => s.st === 'Overloaded'), '> ' + ov.toFixed(2) + ' FTE', n(s => s.st === 'Overloaded') ? 'bad' : 'good')}${kpi('Overloaded within 6 months', n(s => s.w6), 'within ' + year(), n(s => s.w6) ? 'bad' : 'good')}${kpi('Under-utilised now', n(s => s.st === 'Under-utilised'), '< ' + un.toFixed(2) + ' FTE', n(s => s.st === 'Under-utilised') ? 'warn' : 'good')}${kpi('Vacant FTE now', ri >= 0 ? vacant[ri].toFixed(2) : '-', 'unfilled positions', ri >= 0 && vacant[ri] > 0 ? 'warn' : 'good')}${kpi('Cross-location flags', n(s => s.flags.some(f => f[0].startsWith('Cross'))), 'execution in 2+ locations', n(s => s.flags.some(f => f[0].startsWith('Cross'))) ? 'warn' : 'good')}</div>`;
+    const charts = `<div class="fx-charts">
+      ${card('FTE per person – reporting month vs peak (next 6 months)', `<div id="fxC1"></div><div class="fx-lg"><span><i style="background:var(--c1)"></i>FTE (reporting month)</span><span><i style="background:var(--c2)"></i>Peak FTE (next 6 months, within ${year()})</span><span><i class="ln" style="background:var(--bad)"></i>Overload limit ${ov.toFixed(2)}</span><span><i class="dash"></i>Under-utilised ${un.toFixed(2)}</span></div>`, { note: B + '-hr basis' }).replace('class="card ', 'class="card wide ')}
+      ${card('Persons overloaded / under-utilised by month', `<div id="fxC2"></div><div class="fx-lg"><span><i style="background:var(--bad)"></i>Overloaded</span><span><i style="background:var(--warn)"></i>Under-utilised (with some load)</span><span><i style="background:#e08a4a;opacity:.4"></i>Reporting month</span></div>`)}
+      ${card('Required FTE by position vs headcount', `<div id="fxC3"></div><div class="fx-lg">${GROUPS.map(g => `<span data-tip="${esc(g[1].join(', '))}"><i style="background:${g[2]}"></i>${g[0]}</span>`).join('')}<span><i class="ln" style="background:var(--bad)"></i>Total headcount</span></div>`)}</div>`;
+    const mh = M.map((m, i) => `<th class="fx-m${i === ri ? ' rpt' : ''}">${mLbl(m)}</th>`).join('');
+    const cell = (v, i) => `<td class="fx-m ${v <= 0 ? 'fx-z' : v > ov + 1e-9 ? 'fx-o' : v < un - 1e-9 ? 'fx-u' : 'fx-g'}${i === ri ? ' rpt' : ''}">${f2(v)}</td>`;
+    const stB = s => `<span class="b ${s === 'Overloaded' ? 'bad' : s === 'Under-utilised' ? 'warn' : 'good'}">${s}</span>`;
+    const heat = `<div class="tw"><table class="t fxT"><thead><tr><th class="s1">Person</th><th>Position (registered role)</th><th class="n">FTE (Rpt)</th><th class="n">Hrs/day</th><th>Status</th><th class="n">Peak (Rpt+6)</th><th>Flags</th>${mh}</tr></thead><tbody>` +
+      staff.map(s => `<tr><td class="s1"><b>${esc(s.name)}</b></td><td class="small">${esc(s.pos)}</td><td class="n"><b>${f2(s.now)}</b></td><td class="n">${(s.now * B).toFixed(1)}</td><td>${stB(s.st)}</td><td class="n" style="${s.peak > ov + 1e-9 ? 'color:var(--bad-ink);font-weight:700' : ''}">${f2(s.peak)}</td><td>${s.flags.map(f => `<span class="fx-flag ${f[1]}">${esc(f[0])}</span>`).join('')}</td>${s.m.map(cell).join('')}</tr>`).join('') +
+      `<tr class="fx-vac"><td class="s1"><b>VACANT</b></td><td class="small">Unfilled positions</td><td class="n"><b>${ri >= 0 ? f2(vacant[ri]) : '-'}</b></td><td colspan="4"></td>${vacant.map((v, i) => `<td class="fx-m${i === ri ? ' rpt' : ''}">${f2(v)}</td>`).join('')}</tr>` +
+      `<tr class="fx-tot"><td class="s1">No. overloaded</td><td colspan="6"></td>${R.overBy.map((v, i) => `<td class="fx-m${i === ri ? ' rpt' : ''}">${v || '-'}</td>`).join('')}</tr>` +
+      `<tr class="fx-tot"><td class="s1">No. under-utilised</td><td colspan="6"></td>${R.underBy.map((v, i) => `<td class="fx-m${i === ri ? ' rpt' : ''}">${v || '-'}</td>`).join('')}</tr></tbody></table></div>`;
+    const totHC = POS.reduce((t, r) => t + hc[r], 0) + soHC, req = M.map((_, i) => POS.reduce((t, r) => t + perPos[r].m[i], 0));
+    const posT = `<div class="tw"><table class="t fxT"><thead><tr><th class="s1">Position</th><th class="n">Headcount</th><th class="n">Required (Rpt)</th><th class="n">of which vacant</th><th class="n">Balance</th><th>Status</th>${mh}</tr></thead><tbody>` +
+      POS.map(r => { const q = ri >= 0 ? perPos[r].m[ri] : 0, v = ri >= 0 ? perPos[r].vac[ri] : 0, bal = hc[r] - q;
+        return `<tr><td class="s1"><i class="fx-sw" style="background:${GROUP_OF[r][2]}"></i>${esc(r)}</td><td class="n">${hc[r]}</td><td class="n">${f2(q)}</td><td class="n">${f2(v)}</td><td class="n">${(bal >= 0 ? '+' : '') + bal.toFixed(2)}</td><td>${v > 0.001 ? '<span class="b warn">Vacancy to fill</span>' : bal < 0 ? '<span class="b bad">Shortfall</span>' : '<span class="b good">OK</span>'}</td>` +
+          perPos[r].m.map((x, i) => `<td class="fx-m${i === ri ? ' rpt' : ''} ${x > hc[r] + 1e-9 ? 'fx-o' : ''}">${f2(x)}</td>`).join('') + '</tr>'; }).join('') +
+      `<tr><td class="s1">HOD / CPO (staff-only)</td><td class="n">${soHC}</td><td colspan="4" class="small muted">Their load shows where they are tied to a position (e.g. Project Manager)</td>${M.map((_, i) => `<td class="fx-m${i === ri ? ' rpt' : ''}"></td>`).join('')}</tr>` +
+      `<tr class="fx-tot"><td class="s1">Total required</td><td class="n">${totHC}</td><td class="n">${ri >= 0 ? f2(req[ri]) : '-'}</td><td colspan="3"></td>${req.map((v, i) => `<td class="fx-m${i === ri ? ' rpt' : ''}">${f2(v)}</td>`).join('')}</tr></tbody></table></div>`;
+    setTimeout(() => drawCharts(req, totHC), 0);
+    return kp + charts + card('FTE per person by month', heat, { note: 'total of all projects · same name = one person', right: `<button class="btn sm" data-fx="csv">Download CSV</button>` }) + '<div style="height:14px"></div>' + card('Required FTE by position vs headcount', posT, { note: 'headcount = registered persons by role + typed names' });
+  }
+
+  /* ---------- charts (inline SVG, Hub tooltips via data-tip) ---------- */
+  function niceMax(v) { if (v <= 0) return 1; const p = Math.pow(10, Math.floor(Math.log10(v))); for (const m of [1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10]) if (m * p >= v) return m * p; return 10 * p; }
+  function yAxis(W, H, pad, mx, t, fmt) { let s = ''; for (let i = 0; i <= t; i++) { const v = mx * i / t, y = H - pad.b - (H - pad.t - pad.b) * i / t; s += `<line x1="${pad.l}" x2="${W - pad.r}" y1="${y}" y2="${y}" style="stroke:var(--line-2)"/><text x="${pad.l - 6}" y="${y + 4}" text-anchor="end" font-size="11" style="fill:var(--ink-3)">${fmt(v)}</text>`; } return s; }
+  function drawCharts(req, totHC) {
+    if (!R) return; const { M, ri, staff, ov, un, overBy, underBy, perPos } = R, B = UI.basis;
+    const cw = id => { const e = document.getElementById(id); return e ? Math.max(480, Math.round(e.clientWidth || 600)) : 0; };
+    let W = cw('fxC1');
+    if (W) { const n = staff.length, H = 320, pad = { l: 42, r: 12, t: 14, b: 90 }; W = Math.max(W, 60 + n * 40);
+      const mx = niceMax(Math.max(ov * 1.15, ...staff.map(s => Math.max(s.now, s.peak)))), iw = W - pad.l - pad.r, ih = H - pad.t - pad.b, gw = n ? iw / n : iw, bw = Math.min(16, gw * .32), y = v => H - pad.b - ih * v / mx;
+      let s = yAxis(W, H, pad, mx, 5, v => v.toFixed(2));
+      staff.forEach((st, i) => { const cx = pad.l + gw * i + gw / 2;
+        [[st.now, 'var(--c1)', 'FTE (reporting month)'], [st.peak, 'var(--c2)', 'Peak FTE (next 6 months)']].forEach(([v, c, l], j) => { const x = cx + (j ? 1 : -bw - 1), tip = esc(`<b>${esc(st.name)}</b>${l}: ${v.toFixed(2)} FTE (${(v * B).toFixed(1)} hrs/day)`);
+          s += `<rect x="${x}" y="${y(v)}" width="${bw}" height="${Math.max(0, H - pad.b - y(v))}" rx="3" style="fill:${c}"/><rect x="${x - 2}" y="${pad.t}" width="${bw + 4}" height="${ih}" fill="transparent" data-tip="${tip}"/>`; });
+        const m = Math.max(st.now, st.peak); if (m > ov + 1e-9) s += `<text x="${cx}" y="${y(m) - 5}" text-anchor="middle" font-size="11" font-weight="700" style="fill:var(--bad-ink)">${m.toFixed(2)}</text>`;
+        s += `<text transform="translate(${cx},${H - pad.b + 10}) rotate(-40)" text-anchor="end" font-size="11" style="fill:var(--ink-2)">${esc(st.name)}</text>`; });
+      s += `<line x1="${pad.l}" x2="${W - pad.r}" y1="${y(ov)}" y2="${y(ov)}" style="stroke:var(--bad)" stroke-width="2" pointer-events="none"/><line x1="${pad.l}" x2="${W - pad.r}" y1="${y(un)}" y2="${y(un)}" style="stroke:#b07d00" stroke-width="2" stroke-dasharray="6 4" pointer-events="none"/><line x1="${pad.l}" x2="${W - pad.r}" y1="${H - pad.b}" y2="${H - pad.b}" style="stroke:var(--line)"/>`;
+      document.getElementById('fxC1').innerHTML = n ? `<div class="tw"><svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="FTE per person">${s}</svg></div>` : '<div class="empty">No persons yet.</div>'; }
+    W = cw('fxC2');
+    if (W) { const H = 270, pad = { l: 34, r: 10, t: 12, b: 36 }, raw = Math.max(2, ...overBy, ...underBy), stp = Math.max(1, Math.ceil(raw / 5)), mx = stp * Math.ceil(raw / stp);
+      const iw = W - pad.l - pad.r, ih = H - pad.t - pad.b, gw = iw / NM, bw = Math.min(12, gw * .34), y = v => H - pad.b - ih * v / mx;
+      let s = yAxis(W, H, pad, mx, mx / stp, v => Math.round(v));
+      M.forEach((m, i) => { const cx = pad.l + gw * i + gw / 2;
+        if (i === ri) s += `<rect x="${pad.l + gw * i}" y="${pad.t}" width="${gw}" height="${ih}" style="fill:#e08a4a;opacity:.15"/>`;
+        [[overBy[i], 'var(--bad)'], [underBy[i], 'var(--warn)']].forEach(([v, c], j) => { if (v > 0) s += `<rect x="${cx + (j ? 1 : -bw - 1)}" y="${y(v)}" width="${bw}" height="${H - pad.b - y(v)}" rx="2" style="fill:${c}"/>`; });
+        s += `<rect x="${pad.l + gw * i}" y="${pad.t}" width="${gw}" height="${ih}" fill="transparent" data-tip="${esc(`<b>${mLbl(m)}</b>Overloaded: ${overBy[i]} · Under-utilised: ${underBy[i]}`)}"/><text x="${cx}" y="${H - pad.b + 14}" text-anchor="middle" font-size="10.5" style="fill:var(--ink-3)">${M3[i]}</text>`; });
+      s += `<line x1="${pad.l}" x2="${W - pad.r}" y1="${H - pad.b}" y2="${H - pad.b}" style="stroke:var(--line)"/>`;
+      document.getElementById('fxC2').innerHTML = `<svg width="100%" viewBox="0 0 ${W} ${H}" role="img" aria-label="Persons overloaded and under-utilised by month">${s}</svg>`; }
+    W = cw('fxC3');
+    if (W) { const H = 270, pad = { l: 38, r: 10, t: 12, b: 36 }, mx = niceMax(Math.max(totHC, ...req) * 1.05), iw = W - pad.l - pad.r, ih = H - pad.t - pad.b, gw = iw / NM, bw = Math.min(18, gw * .6), y = v => H - pad.b - ih * v / mx;
+      let s = yAxis(W, H, pad, mx, 5, v => v.toFixed(0));
+      M.forEach((m, i) => { const cx = pad.l + gw * i + gw / 2; let acc = 0;
+        if (i === ri) s += `<rect x="${pad.l + gw * i}" y="${pad.t}" width="${gw}" height="${ih}" style="fill:#e08a4a;opacity:.15"/>`;
+        const gv = GROUPS.map(g => g[1].reduce((t, r) => t + perPos[r].m[i], 0));
+        GROUPS.forEach((g, k) => { const v = gv[k]; if (v <= 0) return; const y0 = y(acc), y1 = y(acc + v); s += `<rect x="${cx - bw / 2}" y="${y1}" width="${bw}" height="${Math.max(0, y0 - y1 - 1)}" style="fill:${g[2]}"/>`; acc += v; });
+        s += `<rect x="${pad.l + gw * i}" y="${pad.t}" width="${gw}" height="${ih}" fill="transparent" data-tip="${esc(`<b>${mLbl(m)} · required ${req[i].toFixed(2)} vs headcount ${totHC}</b>` + (GROUPS.map((g, k) => gv[k] > 0 ? `${g[0]}: ${gv[k].toFixed(2)}` : '').filter(Boolean).join('<br>') || 'No load'))}"/><text x="${cx}" y="${H - pad.b + 14}" text-anchor="middle" font-size="10.5" style="fill:var(--ink-3)">${M3[i]}</text>`; });
+      s += `<line x1="${pad.l}" x2="${W - pad.r}" y1="${y(totHC)}" y2="${y(totHC)}" style="stroke:var(--bad)" stroke-width="2"/><text x="${pad.l + 4}" y="${y(totHC) - 5}" font-size="11" font-weight="700" style="fill:var(--bad-ink)">Headcount ${totHC}</text><line x1="${pad.l}" x2="${W - pad.r}" y1="${H - pad.b}" y2="${H - pad.b}" style="stroke:var(--line)"/>`;
+      document.getElementById('fxC3').innerHTML = `<svg width="100%" viewBox="0 0 ${W} ${H}" role="img" aria-label="Required FTE by position vs headcount">${s}</svg>`; }
+  }
+
+  /* ---------- auto-pull: registered projects & contracts → FTE projects, phases mapped from each schedule ---------- */
+  /* Each Hub project / contract gets one linked FTE project (hid = Hub id). Header fields and phases are refreshed from the
+     Hub on every visit by an editor until the user changes them by hand (p.ed[field] / p.lockPh). Positions & persons are
+     never touched by the sync. */
+  const SKIP_REG = ['Returned', 'Rejected', 'Cancelled'];
+  const hubList = () => (DB.projects || []).filter(q => q && q.code && !SKIP_REG.includes(q.register) && q.status !== 'cancelled');
+  function mapLoc(q) {
+    const t = ((q.region || '') + ' ' + (q.site || '')).toLowerCase();
+    if (/offshore|platform|fpso|\bkpg\b/.test(t)) return 'Offshore';
+    if (/labuan/.test(t)) return 'Labuan';
+    if (/sabah|sarawak|east malaysia|kota kinabalu|sipitang|bintulu|miri|kuching|sandakan|tawau|kimanis/.test(t)) return 'East Malaysia';
+    if (/overseas|brunei|singapore|indonesia|thailand|vietnam|philippines|china|india|australia|middle east|qatar|uae/.test(t)) return 'Overseas';
+    if (/west malaysia|peninsular|johor|kedah|kelantan|melaka|malacca|negeri|pahang|penang|pulau pinang|perak|perlis|selangor|terengganu|kuala lumpur|putrajaya|kerteh|gebeng|pengerang|kemaman|port dickson/.test(t)) return 'West Malaysia';
+    return '';
+  }
+  const mapType = q => q.kind === 'Contract' ? 'Contract' : /turnaround|shutdown|\bta\b|outage/i.test((q.type || '') + ' ' + (q.name || '')) ? 'Turnaround/Shutdown' : 'Normal';
+  function peakMP(q) {   /* peak monthly headcount from Plan · Loading (manpower) */
+    const L = (DB.load || []).filter(l => l.pid === q.id && l.kind === 'mp'), by = {};
+    L.forEach(l => Object.entries(l.plan || {}).forEach(([k, v]) => by[k] = (by[k] || 0) + (+v || 0)));
+    const m = Math.max(0, ...Object.values(by)); return m > 0 ? Math.round(m) : null;
+  }
+  /* activity name → phase. Order matters: documents & plans first, so "Lifting Plan" is PLN and "Fabrication Drawing" is ENG. */
+  const KW = [
+    ['PLN', /kick.?off|\bkom\b|contract award|award of|\bloa\b|bank guarantee|insurance|\bpep\b|project (management |execution )?plan|\bpmp\b|schedule|hse plan|quality plan|\bitp\b|inspection (and |& )?test plan|method statement|\bjms\b|\bjha\b|\bhira\b|lifting plan|plan submission|site survey|site visit|survey|briefing|sourcing of candidates|screening|interview|namelist|manpower list|planning|preparation of manpower|worklist|register compilation/],
+    ['ENG', /engineering|design|drawing|calculation|isometric|\bifr\b|\bifc\b|\bafc\b|\bded\b|datasheet|data sheet|specification|3d model|shop dwg/],
+    ['CLO', /close.?out|closeout|final doc|\bmdr\b|as.?built|demob|hand.?over|final acknowledg|\bwocs\b|completion cert|final report|final invoice|final account|lessons learn/],
+    ['COM', /commission|\bsat\b|site acceptance|start.?up|pre.?comm|loop check|performance test|energi[sz]/],
+    ['PRO', /procure|purchas|\bpo\b|po issuance|\brfq\b|quotation|vendor|supplier|material|consumable|components|order/],
+    ['FAB', /fabricat|weld|assembl|machin|mould|molding|moulding|coating|painting|blast|\bndt\b|\bfat\b|factory acceptance|leak test|load test|pressure test|hydro|trimming|cutting|fit.?up|packing|preservation|delivery|shipping|shipment|workshop|lining/],
+    ['CON', /install|erect|scaffold|lifting|dismantl|removal|mobili[sz]|permit|construction|execution|on.?site|site work|tie.?in|shutdown|turnaround|hot ?work|cold ?work|replacement|overhaul|maintenance|excavat|civil|piling|concret/]];
+  const clsName = n => { const s = String(n || '').toLowerCase(); for (const [c, re] of KW) if (re.test(s)) return c; return ''; };
+  const MS_PH = s => { s = String(s || '').toLowerCase(); return /commis/.test(s) && /fabric/.test(s) ? 'FAB' : /commis/.test(s) ? 'COM' : /construct|execut|install/.test(s) ? 'CON' : /fabric|deliver/.test(s) ? 'FAB' : /procure/.test(s) ? 'PRO' : /engineer/.test(s) ? 'ENG' : /final doc|close/.test(s) ? 'CLO' : /plan|award/.test(s) ? 'PLN' : ''; };
+  const WT = { PLN: 1, ENG: 1, PRO: 1, FAB: 2, CON: 3, COM: 3, CLO: 1 };
+  const dUTC = s => { const [y, m, d] = String(s).slice(0, 10).split('-').map(Number); return Date.UTC(y, m - 1, d); };
+  const DAY = 864e5;
+  function tplCodes(q) {   /* no schedule: split the start → finish window evenly over a template for the project type */
+    const t = ((q.type || '') + ' ' + (q.name || '')).toLowerCase();
+    if (q.kind === 'Contract') return ['NOR'];
+    if (/turnaround|shutdown|outage/.test(t)) return ['PLN', 'CON', 'CON', 'CLO'];
+    if (/epc|engineering, procurement/.test(t)) return ['ENG', 'PRO', 'FAB', 'CON', 'COM'];
+    if (/supply/.test(t) && /install/.test(t)) return ['ENG', 'PRO', 'FAB', 'CON', 'CLO'];
+    if (/supply|delivery/.test(t)) return ['PLN', 'PRO', 'PRO', 'FAB', 'CLO'];
+    if (/fabricat|machin/.test(t)) return ['ENG', 'PRO', 'FAB', 'FAB', 'CLO'];
+    if (/construct|civil/.test(t)) return ['PLN', 'CON', 'CON', 'CON', 'COM'];
+    if (/maintenance|repair|replacement/.test(t)) return ['PLN', 'CON', 'COM'];
+    return ['PLN', 'CON', 'CLO'];
+  }
+  /* returns { phases, wk, src, n } for one Hub project / contract */
+  function derive(q) {
+    const ct = q.kind === 'Contract', idn = a => isNaN(+a.id) ? 0 : +a.id;
+    const all = (DB.act || []).filter(a => a.pid === q.id).slice().sort((a, b) => idn(a) - idn(b));
+    const msById = Object.fromEntries((DB.ms || []).filter(m => m.pid === q.id).map(m => [m.id, m]));
+    let head = '';
+    const acts = [];
+    all.forEach(a => {
+      if (!a.s && !a.e) { head = clsName(a.name) || head; return; }   /* undated row = section heading */
+      let c = clsName(a.name);
+      if (c === 'CON' && head === 'FAB') c = 'FAB';
+      if (!c && !ct && /inspection|testing|\btest\b|dimensional|verification|\bqc\b/i.test(a.name || '')) c = head === 'CON' || head === 'COM' ? head : 'FAB';   /* QC steps belong to the work they check */                     /* "Installation of fittings" under a Fabrication heading */
+      if (!c) c = head || MS_PH((msById[a.ms] || {}).phase);
+      const s = dUTC(a.s || a.e), e = dUTC(a.e || a.s);
+      if (c && !isNaN(s) && !isNaN(e)) acts.push({ c, s: Math.min(s, e), e: Math.max(s, e) });
+    });
+    let s0 = q.start ? dUTC(q.start) : NaN, e0 = q.end ? dUTC(q.end) : NaN;
+    if (acts.length) { const as = Math.min(...acts.map(a => a.s)), ae = Math.max(...acts.map(a => a.e)); s0 = isNaN(s0) ? as : Math.min(s0, as); e0 = isNaN(e0) ? ae : Math.max(e0, ae); }
+    if (isNaN(s0) || isNaN(e0) || e0 < s0) return { phases: {}, wk: {}, src: 'none', n: 0 };
+    const tpl = acts.length ? null : tplCodes(q), span = e0 - s0 + DAY;
+    const codeAt = (mon) => {   /* mon = Monday 00:00 UTC of the ISO week */
+      const sun = mon + 6 * DAY;
+      if (sun < s0 || mon > e0) return null;   /* outside the project window */
+      if (tpl) { const mid = Math.min(Math.max(mon + 3 * DAY, s0), e0); return tpl[Math.min(tpl.length - 1, Math.floor((mid - s0) / span * tpl.length))]; }
+      const sc = {};
+      acts.forEach(a => { const o = Math.min(a.e, sun) - Math.max(a.s, mon); if (o >= 0) sc[a.c] = (sc[a.c] || 0) + (o / DAY + 1) * WT[a.c]; });
+      const ks = Object.keys(sc); if (!ks.length) return '';
+      if (ct) return ks.some(k => ['FAB', 'CON', 'COM'].includes(k)) ? 'PK' : 'NOR';
+      return ks.sort((a, b) => sc[b] - sc[a] || WT[b] - WT[a])[0];
+    };
+    /* walk ISO weeks across the window; gaps inside the window keep the previous phase (PLN before the first activity) */
+    const y0 = new Date(s0).getUTCFullYear(), y1 = new Date(e0).getUTCFullYear(), phases = {}, wk = {};
+    let prev = ct ? 'NOR' : 'PLN';
+    for (let y = y0; y <= y1; y++) for (let mo = 1; mo <= 12; mo++) {
+      const m = y + '-' + String(mo).padStart(2, '0'), W = isoWeeks(m);
+      const arr = W.map(w => { const mon = Date.UTC(w.mon.getUTCFullYear(), w.mon.getUTCMonth(), w.mon.getUTCDate()); let c = codeAt(mon); if (c === null) return ''; if (c === '') c = ct ? 'NOR' : prev; prev = c; return c; });
+      if (arr.every(c => !c)) continue;
+      if (arr.every(c => c === arr[0])) phases[m] = arr[0];
+      else { wk[m] = arr; const cnt = {}; arr.forEach(c => { if (c) cnt[c] = (cnt[c] || 0) + 1; }); phases[m] = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a] || (WT[b] || 0) - (WT[a] || 0))[0]; }
+    }
+    return { phases, wk, src: acts.length ? 'schedule' : 'dates', n: acts.length };
+  }
+  const SYNC_F = ['id', 'name', 'region', 'type', 'week', 'mp'];
+  function syncHub(force) {
+    const list = P_(), byH = {}; list.forEach(p => { if (p.hid != null) byH[p.hid] = p; });
+    const before = JSON.stringify(list); let added = 0;
+    hubList().forEach(q => {
+      let p = byH[q.id];
+      if (!p) { p = Object.assign(newProj(), { hid: q.id, ed: {}, team: [] }); list.push(p); added++; }
+      p.ed = p.ed || {};
+      const typ = mapType(q), val = { id: q.code, name: q.name || '', region: mapLoc(q), type: typ, week: typ === 'Turnaround/Shutdown' ? 'Mon-Sun' : 'Mon-Fri', mp: peakMP(q) };
+      SYNC_F.forEach(k => { if (force || !p.ed[k]) { if (k === 'mp' && val.mp == null && p.mp != null) return; p[k] = val[k]; } });
+      if (force || !p.lockPh) { const d = derive(q); p.phases = d.phases; p.wk = d.wk; p.src = d.src; p.nAct = d.n; p.lockPh = false; }
+      p.hStart = q.start || ''; p.hEnd = q.end || ''; p.hKind = q.kind; p.hStatus = q.status || ''; p.hReg = q.register || '';
+    });
+    const changed = JSON.stringify(list) !== before;
+    if (changed && canEd()) persist();
+    return { added, changed };
+  }
+  /* which months a project touches (for the calendar-year filter) */
+  const inYear = p => { const y = year(); if (Object.keys(p.phases || {}).some(m => m.startsWith(y))) return true; if (p.hid == null) return true;
+    const s = (p.hStart || '').slice(0, 4), e = (p.hEnd || p.hStart || '').slice(0, 4); return !!s && s <= y && (e || y) >= y; };
+
+  /* ---------- route: Internal → FTE Calculator ---------- */
+  MOD.fte = { g: 'Internal', ic: '⚖', t: 'FTE Calculator', built: true };
+  if (typeof INT_NAV !== 'undefined' && !INT_NAV.includes('fte')) { const i = INT_NAV.indexOf('store'); INT_NAV.splice(i < 0 ? INT_NAV.length : i + 1, 0, 'fte'); }
+  if (typeof INT_LBL !== 'undefined') INT_LBL.fte = 'FTE Calculator';
+  if (typeof PROC_MODS !== 'undefined') PROC_MODS.push('fte');
+  if (typeof intChip === 'function') { const __ic = intChip; intChip = function (k) { if (k !== 'fte') return __ic.apply(this, arguments); try { calc(); const n = R.staff.filter(s => s.w6).length; return `<span class="b ${n ? 'bad' : 'good'}">${n ? n + ' overload' : 'OK'}</span>`; } catch (e) { return ''; } }; }
+  const fteRoute = (sub) => {
+    if (sub === 'analysis' || sub === 'calc') UI.view = sub;
+    if (canEd()) { try { syncHub(false); } catch (e) { console.error('FTE sync', e); } }
+    calc();
+    const view = UI.view === 'analysis' ? 'analysis' : 'calc';
+    const html = `<div class="ph"><div><div class="crumb">Internal</div><h1>FTE Calculator</h1><div class="sub">Workload per person across all projects and contracts: Step 1 project details → Step 2 phase by month (or week) → Step 3 positions &amp; persons. Analysis shows who is overloaded. Persons come from the registered users; hours per position and phase are set in Setup → Master Data &amp; Dropdowns.</div></div></div>` +
+      topBar(view) + (R.ri < 0 ? `<div class="errsum" style="margin-bottom:10px">Reporting month is outside the selected calendar year.</div>` : '') + (view === 'analysis' ? viewAnalysis() : viewCalc());
+    return typeof intShell === 'function' ? intShell('fte', html) : html;
+  };
+  ROUTES.fte = fteRoute;
+
+  /* ---------- Settings card in Setup → Master Data & Dropdowns ---------- */
+  function settingsCard() {
+    const c = C(), ed = canSet(), dis = ed ? '' : 'disabled', B = UI.basis;
+    const num = (a, v, st = '0.1') => `<input type="number" min="0" step="${st}" ${a} value="${v}" ${dis}>`;
+    const head = ALLC.map(k => `<th class="n"><span style="background:${PH[k].bg};color:${PH[k].ink};padding:1px 6px;border-radius:4px;font-weight:700">${k}</span><div class="small muted" style="font-weight:400">${esc(PH[k].name)}</div></th>`).join('');
+    const hrsT = `<div class="tw"><table class="t fxT fx-set"><thead><tr><th class="s1">Position</th>${head}</tr><tr><th class="s1 small muted" style="font-weight:400">Phase set</th><th colspan="${PCODES.length}" class="small muted" style="text-align:center;font-weight:400">Normal &amp; Turnaround/Shutdown</th><th colspan="${CCODES.length}" class="small muted" style="text-align:center;font-weight:400">Contract</th></tr></thead><tbody>` +
+      POS.map(r => `<tr><td class="s1"><b>${esc(r)}</b></td>` + ALLC.map((k, i) => { const v = c.hours[r][i]; return `<td class="n" data-tip="${esc(r + ' · ' + k + ': ' + v + ' hrs/day = ' + (v / B).toFixed(2) + ' FTE (' + B + '-hr basis)')}">${num(`data-fx="cfg" data-c="hours" data-r="${esc(r)}" data-i="${i}"`, v)}<div class="fte">${(v / B).toFixed(2)} FTE</div></td>`; }).join('') + '</tr>').join('') + '</tbody></table></div>';
+    const yn = (r, k) => `<input type="checkbox" data-fx="cfg" data-c="rule" data-r="${esc(r)}" data-k="${k}" ${c.rules[r][k] ? 'checked' : ''} ${dis}>`;
+    const rulesT = `<div class="tw"><table class="t fxT"><thead><tr><th class="s1">Position</th><th>Scaled by complexity &amp; manpower</th><th>Default Site Involvement</th><th>12-hr factor on Turnaround/Shutdown (Part-Time)</th><th>Cross-location flag</th></tr></thead><tbody>` +
+      POS.map(r => `<tr><td class="s1"><b>${esc(r)}</b></td><td style="text-align:center">${yn(r, 'scaled')}</td><td><select data-fx="cfg" data-c="rule" data-r="${esc(r)}" data-k="inv" ${dis}>${opt(['Part-Time', 'Full-time'], c.rules[r].inv, false)}</select></td><td style="text-align:center">${yn(r, 'ta')}</td><td style="text-align:center">${yn(r, 'xr')}</td></tr>`).join('') + '</tbody></table></div>';
+    const mulT = `<div class="tw"><table class="t fxT fx-set" style="width:auto"><thead><tr><th>Complexity</th><th class="n">Multiplier</th></tr></thead><tbody>${['Low', 'Medium', 'High'].map(k => `<tr><td>${k}</td><td class="n">${num(`data-fx="cfg" data-c="cplx" data-k="${k}"`, c.cplx[k], '0.05')}</td></tr>`).join('')}</tbody></table>
+      <table class="t fxT fx-set" style="width:auto;margin-top:10px"><thead><tr><th>Manpower band</th><th class="n">Headcount</th><th class="n">Multiplier</th></tr></thead><tbody>
+      <tr><td>Low</td><td class="n">1 to ${num('data-fx="cfg" data-c="mp" data-k="lowMax"', c.mp.lowMax, '1')}</td><td class="n">${num('data-fx="cfg" data-c="mp" data-k="Low"', c.mp.Low, '0.05')}</td></tr>
+      <tr><td>Medium</td><td class="n">${c.mp.lowMax + 1} to ${num('data-fx="cfg" data-c="mp" data-k="medMax"', c.mp.medMax, '1')}</td><td class="n">${num('data-fx="cfg" data-c="mp" data-k="Medium"', c.mp.Medium, '0.05')}</td></tr>
+      <tr><td>High</td><td class="n">above ${c.mp.medMax}</td><td class="n">${num('data-fx="cfg" data-c="mp" data-k="High"', c.mp.High, '0.05')}</td></tr></tbody></table></div>`;
+    const genT = `<div class="tw"><table class="t fxT fx-set"><thead><tr><th>Setting</th><th class="n">Value</th><th>Note</th></tr></thead><tbody>
+      <tr><td>Normal working hours / day</td><td class="n">${num('data-fx="cfg" data-c="gen" data-k="normalHrs"', c.normalHrs, '0.5')}</td><td class="small muted">Full-time day on Normal &amp; Contract; cap per project</td></tr>
+      <tr><td>Turnaround/Shutdown hours / day</td><td class="n">${num('data-fx="cfg" data-c="gen" data-k="taHrs"', c.taHrs, '0.5')}</td><td class="small muted">Full-time day on TA · TA factor ${taF().toFixed(2)}</td></tr>
+      <tr><td>Overloaded if FTE &gt;</td><td class="n">${num('data-fx="cfg" data-c="gen" data-k="over"', c.over, '0.05')}</td><td class="small muted">= ${(c.over * B).toFixed(1)} hrs/day on ${B}-hr basis</td></tr>
+      <tr><td>Under-utilised if hours/day &lt;</td><td class="n">${num('data-fx="cfg" data-c="gen" data-k="underHrs"', c.underHrs, '0.1')}</td><td class="small muted">= ${(c.underHrs / B).toFixed(2)} FTE on ${B}-hr basis</td></tr></tbody></table></div>`;
+    return `<div class="grid" id="fxSet" style="margin-top:14px">${card('FTE Calculator — hours per position per phase', (ed ? '' : `<div class="lockbar">🔒 Only ${FX_SET.join(' / ')} edit the FTE settings. ${esc(role())} has view access.</div>`) + `<div class="small muted" style="margin-bottom:8px">Hours per day for Medium complexity &amp; Medium manpower. FTE = hours ÷ FTE basis. Part-Time load = hours × complexity × manpower multiplier (if the position is scaled), capped at one normal working day per project; Full-time Site Involvement gives a full day in CON / COM / NOR / PK. Used by <a href="#/fte">Internal → FTE Calculator</a>.</div>` + hrsT, { note: POS.length + ' positions × ' + ALLC.length + ' phases', right: ed ? '<button class="btn sm danger" data-fx="cfgReset">Reset to agreed values</button>' : '' })}
+      ${card('FTE Calculator — position rules', rulesT)}
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">${card('FTE Calculator — multipliers', mulT)}${card('FTE Calculator — general', genT)}</div></div>`;
+  }
+  if (ROUTES.master) { const __m = ROUTES.master; ROUTES.master = function () { const h = __m.apply(this, arguments);
+    return h.replace('<div class="ml">', `<div class="small muted" style="margin-bottom:10px">FTE Calculator settings (hours per position per phase, rules, multipliers, thresholds) are at the <a href="javascript:void(0)" onclick="document.getElementById('fxSet').scrollIntoView({behavior:'smooth'})">bottom of this page</a>.</div><div class="ml">`) + settingsCard(); }; }
+
+  /* ---------- events (delegated; only elements carrying data-fx) ---------- */
+  const proj = i => P_()[+i];
+  const save = () => { persist(); planRender(); };
+  const newProj = () => ({ id: '', name: '', region: '', type: 'Normal', week: 'Mon-Fri', cplx: 'Medium', mp: null, phases: {}, wk: {}, team: [] });
+  function onChange(e) {
+    const el = e.target.closest('[data-fx]'); if (!el) return; const d = el.dataset, f = d.fx;
+    if (f === 'rpt') { if (el.value) UI.rpt = el.value; saveUI(); return planRender(); }
+    if (f === 'year') { UI.rpt = el.value + '-' + UI.rpt.slice(5, 7); saveUI(); return planRender(); }
+    if (f === 'cfg') {
+      if (!canSet()) { toast('Blocked: only ' + FX_SET.join(' / ') + ' edit the FTE settings'); return planRender(); }
+      const c = C(), n = Math.max(0, +el.value || 0);
+      if (d.c === 'hours') c.hours[d.r][+d.i] = Math.min(24, r2(n));
+      else if (d.c === 'rule') c.rules[d.r][d.k] = d.k === 'inv' ? el.value : el.checked;
+      else if (d.c === 'cplx') c.cplx[d.k] = n;
+      else if (d.c === 'mp') c.mp[d.k] = /Max$/.test(d.k) ? Math.round(n) : n;
+      else if (d.c === 'gen') c[d.k] = /Hrs$/.test(d.k) ? Math.min(24, Math.max(1, n)) : n;
+      if (c.mp.medMax <= c.mp.lowMax) c.mp.medMax = c.mp.lowMax + 1;
+      DB.hist && DB.hist.push({ pid: 0, d: CFG.TODAY, by: actor(), a: 'FTE Calculator settings changed' });
+      persist(); clearTimeout(onChange._t); onChange._t = setTimeout(planRender, 0); return;
+    }
+    if (!canEd()) { toast('Blocked: view access only'); return planRender(); }
+    if (f === 'p') { const p = proj(d.p); let v = el.value; if (p.hid != null) { p.ed = p.ed || {}; p.ed[d.k] = true; if (d.k === 'type') p.lockPh = true; }
+      if (d.k === 'mp') v = v === '' ? null : Math.max(0, Math.round(+v));
+      if (d.k === 'id') { v = v.trim(); const q = (DB.projects || []).find(x => x.code === v); if (q) { if (!p.name) p.name = q.name || ''; if (q.kind === 'Contract' && !Object.keys(p.phases).length) p.type = 'Contract'; } }
+      if (d.k === 'type') { const ok = new Set(v === 'Contract' ? CCODES : PCODES), bad = Object.keys(p.phases).filter(m => !ok.has(p.phases[m]));
+        if (bad.length && !confirm(`Changing to ${v} clears ${bad.length} month(s) of phases that do not apply to this project type. Continue?`)) return planRender();
+        bad.forEach(m => delete p.phases[m]); if (p.wk) Object.keys(p.wk).forEach(m => { if (p.wk[m].some(x => x && !ok.has(x))) delete p.wk[m]; }); if (v === 'Turnaround/Shutdown') p.week = 'Mon-Sun'; }
+      p[d.k] = v; return save(); }
+    if (f === 'ph') { const p = proj(d.p); if (el.value === '__wk') return; p.lockPh = true; if (p.wk) delete p.wk[d.m]; if (el.value) p.phases[d.m] = el.value; else delete p.phases[d.m]; UI.last = { pi: +d.p, m: d.m }; return save(); }
+    if (f === 'wph') { const p = proj(d.p), n = isoWeeks(d.m).length; p.lockPh = true; p.wk = p.wk || {};
+      const arr = p.wk[d.m] ? p.wk[d.m].slice() : new Array(n).fill(p.phases[d.m] || ''); arr[+d.w] = el.value;
+      if (arr.every(x => x === arr[0])) { delete p.wk[d.m]; if (arr[0]) p.phases[d.m] = arr[0]; else delete p.phases[d.m]; }
+      else { p.wk[d.m] = arr; const cnt = {}; arr.forEach(x => { if (x) cnt[x] = (cnt[x] || 0) + 1; }); const top = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a])[0]; if (top) p.phases[d.m] = top; else delete p.phases[d.m]; }
+      UI.last = { pi: +d.p, m: d.m }; return save(); }
+    if (f === 't') { const a = proj(d.p).team[+d.a];
+      if (d.k === 'pos') { a.pos = el.value; a.inv = defInv(a.pos); }
+      else if (d.k === 'staffSel') { if (el.value === '__type') { a.manual = true; a.staff = ''; UI.focus = `[data-fx="t"][data-p="${d.p}"][data-a="${d.a}"][data-k="staff"]`; } else { a.manual = false; a.staff = el.value; } }
+      else if (d.k === 'staff') { a.staff = el.value.trim().replace(/\s+/g, ' '); const r = people().byK[nk(a.staff)]; if (r) { a.staff = r.name; } }
+      else if (d.k === 'inv') a.inv = el.value;
+      else if (d.k === 'per') { if (el.value === 'sel') { a.att = {}; toast('Click the month cells (or the week cells of an opened month) where this person is attached'); } else a.att = null; }
+      else if (d.k === 'ovr') a.ovrH = el.value === '' ? null : Math.max(0, +el.value) * UI.basis;
+      return save(); }
+  }
+  function onClick(e) {
+    const el = e.target.closest('[data-fx]'); if (!el || el.tagName === 'SELECT' || el.tagName === 'INPUT') return; const d = el.dataset, f = d.fx;
+    if (f === 'view') { UI.view = d.v; location.hash = '#/fte' + (d.v === 'analysis' ? '/analysis' : ''); return; }
+    if (f === 'basis') { UI.basis = +d.v; saveUI(); return planRender(); }
+    if (f === 'xm') { const k = d.p + '|' + d.m; UI.x[k] = !UI.x[k]; return planRender(); }
+    if (f === 'col') { UI.col[d.p] = !UI.col[d.p]; return planRender(); }
+    if (f === 'csv') return csv();
+    if (f === 'cfgReset') { if (!canSet()) return toast('Blocked'); if (confirm('Reset all FTE settings (hours table, rules, multipliers and thresholds) to the agreed values?')) { DB.fteCfg = defCfg(); persist(); planRender(); toast('FTE settings reset to the agreed values'); } return; }
+    if (!canEd()) return toast('Blocked: view access only');
+    if (f === 'addp') { P_().push(newProj()); return save(); }
+    if (f === 'sync') { const r = syncHub(false); toast(r.added ? r.added + ' project(s) / contract(s) pulled from Project Hub' : r.changed ? 'FTE projects refreshed from Project Hub' : 'Already up to date with Project Hub'); return planRender(); }
+    if (f === 'remap') { const p = proj(d.p); if (!confirm(`Re-map ${p.id} from Project Hub? Its details and phases are replaced from the register and schedule (positions & persons are kept).`)) return; p.ed = {}; p.lockPh = false; syncHub(false); toast(p.id + ' re-mapped from Project Hub'); return save(); }
+    if (f === 'restore') { proj(d.p).hidden = false; return save(); }
+    if (f === 'delp' && proj(d.p).hid != null) { const p = proj(d.p); if (!confirm(`Exclude ${p.id} from the FTE Calculator? Its positions are kept and you can restore it at the bottom of the page.`)) return; p.hidden = true; return save(); }
+    if (f === 'delp') { const p = proj(d.p); if (!confirm(`Delete ${p.id || 'project ' + (+d.p + 1)} from the FTE Calculator?`)) return; P_().splice(+d.p, 1); UI.col = {}; UI.x = {}; return save(); }
+    if (f === 'addr') { proj(d.p).team.push({ pos: '', staff: '', inv: 'Part-Time', ovrH: null }); return save(); }
+    if (f === 'adda') { const p = proj(d.p); POS.forEach(r => { if (!p.team.some(a => a.pos === r)) p.team.push({ pos: r, staff: '', inv: defInv(r), ovrH: null }); }); p.team.sort((a, b) => POS.indexOf(a.pos) - POS.indexOf(b.pos)); return save(); }
+    if (f === 'delr') { proj(d.p).team.splice(+d.a, 1); return save(); }
+    if (f === 'dupr') { const t = proj(d.p).team, a = t[+d.a]; t.splice(+d.a + 1, 0, { pos: a.pos, staff: '', inv: a.inv || defInv(a.pos), ovrH: null, att: null }); toast('Row added for ' + a.pos + ' — pick the person; set Period to Selected months / weeks if they are only attached part of the time'); return save(); }
+    if (f === 'att') { const a = proj(d.p).team[+d.a]; if (!a.att) return; const m = d.m, n = isoWeeks(m).length, cur = a.att[m];
+      if (d.w == null) { if (cur) delete a.att[m]; else a.att[m] = true; }
+      else { const arr = cur === true ? new Array(n).fill(1) : Array.isArray(cur) ? cur.slice() : new Array(n).fill(0); arr[+d.w] = arr[+d.w] ? 0 : 1;
+        if (arr.every(Boolean)) a.att[m] = true; else if (!arr.some(Boolean)) delete a.att[m]; else a.att[m] = arr; }
+      return save(); }
+    if (f === 't' && d.k === 'pick') { const a = proj(d.p).team[+d.a]; a.manual = false; if (!people().byK[nk(a.staff)]) a.staff = ''; return save(); }
+    if (f === 'fill') { const L = UI.last; if (!L || L.pi !== +d.p) return toast('Choose a phase in a month of this project first, then press Fill right');
+      const p = proj(d.p), M = mons(), i0 = M.indexOf(L.m), c = p.phases[L.m]; p.lockPh = true; for (let i = i0 + 1; i < NM; i++) { if (p.wk) delete p.wk[M[i]]; if (c) p.phases[M[i]] = c; else delete p.phases[M[i]]; } return save(); }
+  }
+  function csv() { calc(); const { M, staff } = R, rows = [['Person', 'Position', 'FTE (Rpt)', 'Status', 'Peak (Rpt+6)', 'Flags', ...M.map(mLbl)]];
+    staff.forEach(s => rows.push([s.name, s.pos, s.now.toFixed(2), s.st, s.peak.toFixed(2), s.flags.map(f => f[0]).join('; '), ...s.m.map(v => v.toFixed(2))]));
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([rows.map(r => r.map(x => `"${String(x).replace(/"/g, '""')}"`).join(',')).join('\r\n')], { type: 'text/csv' }));
+    a.download = `FTE_${UI.rpt}_${UI.basis}hr.csv`; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500); }
+  document.addEventListener('change', onChange);
+  document.addEventListener('click', onClick);
+  window.addEventListener('resize', () => { if ((location.hash || '').startsWith('#/fte') && UI.view === 'analysis' && R) { clearTimeout(window.__fxR); window.__fxR = setTimeout(() => drawCharts(R.M.map((_, i) => POS.reduce((t, r) => t + R.perPos[r].m[i], 0)), POS.reduce((t, r) => t + R.hc[r], 0) + R.soHC), 150); } });
+  /* focus the name box after "Type a name…" */
+  const __pr = planRender; planRender = function () { __pr.apply(this, arguments); if (UI.focus) { const el = document.querySelector(UI.focus); UI.focus = null; if (el) el.focus(); } };
+  window.__FTE = { calc: () => calc(), ui: UI, isoWeeks, hrs, cfg: C, derive, syncHub, clsName };   /* for checks in the browser console */
+})();
+</script>
+
 <script>
 /* ---------- 14. BOOT ---------- */
 function tipOn(e) { const t = e.target.closest('[data-tip]'); const tip = $('#tip'); if (!t) { tip.hidden = true; return; } tip.innerHTML = t.getAttribute('data-tip'); tip.hidden = false; const x = Math.min(e.clientX + 14, innerWidth - tip.offsetWidth - 8); tip.style.left = x + 'px'; tip.style.top = (e.clientY + 14) + 'px'; }

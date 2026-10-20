@@ -26,6 +26,8 @@ const STORES = [
   'drepo', 'tools', 'nxlog', 'cfgSet', 'cfgLog', 'seq', 'lists', 'punch', 'lessons', 'iact', 'imeet', 'ilog', 'remset', 'ptodo',
   /* QAQC sub-system (bc_qa.js, 2026-10-19a): inspection registers — new rows in hub_store, no schema change */
   'qamat', 'qajoint', 'qadim', 'qapkg', 'qarpt', 'qarfi', 'qandt', 'qawel', 'qacons', 'qacfg',
+  /* Internal > FTE Calculator (insert_fte.py) */
+  'fte', 'fteCfg',
 ];
 /* 'users' is deliberately not here. The user directory is derived from hub_auth
    by the server on every page load, so it is never written through /api/state —
