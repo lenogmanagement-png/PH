@@ -13073,6 +13073,107 @@ function ptPos(ctx, pos) {
 </script>
 <script>
 /* ================================================================
+   BASELINE BREADCRUMB "← BACK"                                 build 2026-10-20e
+   ----------------------------------------------------------------
+   Every breadcrumb that links to the Project & Contract Baseline list
+   (project baseline, every contract page: Basis, Terms, Order Tracking,
+   Progress, Cost, HSE …) shows "←" and always returns to the full list.
+   #/budget with no id used to fall back to the selected project, so it
+   re-opened the same page (and did nothing when already on #/budget).
+   The selected project elsewhere in the Hub is left unchanged.
+   ================================================================ */
+function blBack() {
+  S.blList = true;
+  if (location.hash === '#/budget') planRender(); else go('#/budget');
+}
+(function () {
+  const css = document.createElement('style');
+  css.textContent = '.crumb a[href="#/budget"]::before{content:"\\2190\\00a0"}';
+  document.head.appendChild(css);
+  /* one click handler for every page, whichever function drew the crumb */
+  document.addEventListener('click', e => {
+    const a = e.target && e.target.closest ? e.target.closest('.crumb a[href="#/budget"]') : null;
+    if (!a) return;
+    e.preventDefault(); e.stopPropagation(); blBack();
+  }, true);
+  const __bud = ROUTES.budget;
+  ROUTES.budget = function (id) {
+    if (id) S.blList = false;                         /* opening a specific baseline ends "list" mode */
+    if (!id && S.blList) {                            /* list requested: ignore the selected project for this page only */
+      const keep = S.pid; S.pid = 'all';
+      try { return __bud.apply(this, arguments); } finally { S.pid = keep; }
+    }
+    return __bud.apply(this, arguments);
+  };
+})();
+</script>
+<script>
+/* ================================================================
+   PERSON NAMES IN BLOCK LETTERS                                build 2026-10-21a
+   ----------------------------------------------------------------
+   Every person's name is shown and entered in CAPITALS:
+     - registered users (directory, pickers, action parties, account);
+     - names typed as an action party (not registered);
+     - name boxes: register user, account, toolbox check-in, Prepared by,
+       Chair / Responsible / Reviewed by … — typing is capitalised as you type.
+   Display only for registered users: the login record on the server is not
+   rewritten (it changes when the person saves their own account page).
+   ================================================================ */
+const nmUp = s => String(s == null ? '' : s).toLocaleUpperCase('en');
+function nmFix() {
+  try {
+    (DB.users || []).forEach(u => { if (u && typeof u.name === 'string' && u.name !== nmUp(u.name)) u.name = nmUp(u.name); });
+    Object.keys(DB).forEach(k => {
+      if (!Array.isArray(DB[k])) return;
+      DB[k].forEach(o => { if (o && Array.isArray(o.parties)) o.parties.forEach(p => { if (p && p.k === 'name' && typeof p.v === 'string' && p.v !== nmUp(p.v)) p.v = nmUp(p.v); }); });
+    });
+  } catch (e) { }
+}
+(function () {
+  const css = document.createElement('style');
+  css.textContent = 'input.nmUp,#acName,#mnNm,#taN,[id^="ptN_"]{text-transform:uppercase}input.nmUp::placeholder,#mnNm::placeholder,[id^="ptN_"]::placeholder{text-transform:none}';
+  document.head.appendChild(css);
+
+  /* which inputs hold a person's name */
+  const PH = /^(name\b|full name|or name|not registered\s*[—-]\s*name|name of the|as per employment record)|\(not registered\)/i;
+  const LB = /^\s*(full name|prepared by|chair(man|person)?|responsible|reviewed by|checked by|approved by|requested by|submitted by|contact person|inspector|attendee|presenter|auditor)\s*[*:]?\s*$/i;
+  const IDS = /^(acName|mnNm|taN)$|^ptN_/;
+  function isName(el) {
+    if (!el || el.tagName !== 'INPUT') return false;
+    const t = (el.type || 'text').toLowerCase(); if (t !== 'text' && t !== 'search') return false;
+    if (IDS.test(el.id || '')) return true;
+    if (PH.test(el.getAttribute('placeholder') || '')) return true;
+    const lb = el.closest ? el.closest('label') : null;
+    if (lb) { const sp = lb.querySelector('span'); const txt = (sp ? sp.textContent : lb.firstChild && lb.firstChild.textContent) || ''; if (LB.test(txt)) return true; }
+    return false;
+  }
+  /* capitalise while typing (capture phase: the field's own oninput then already sees capitals) */
+  document.addEventListener('input', e => {
+    const el = e.target; if (!isName(el)) return;
+    const up = nmUp(el.value); if (up === el.value) return;
+    const a = el.selectionStart, b = el.selectionEnd; el.value = up;
+    try { el.setSelectionRange(a, b); } catch (x) { }
+  }, true);
+  document.addEventListener('focusin', e => { if (isName(e.target)) e.target.classList.add('nmUp'); }, true);
+  /* mark name boxes after every render so they look capitalised before the first keystroke */
+  const mark = () => document.querySelectorAll('input').forEach(el => { if (!el.classList.contains('nmUp') && isName(el)) el.classList.add('nmUp'); });
+
+  /* typed (unregistered) action-party names */
+  if (typeof ptAdd === 'function') { const __a = ptAdd; ptAdd = function (ctx, k, v, co) { if (k === 'name') v = nmUp(v); return __a.call(this, ctx, k, v, co); }; }
+
+  /* clean the data before anything is drawn */
+  if (typeof restore === 'function') { const __r = restore; restore = function () { const r = __r.apply(this, arguments); nmFix(); return r; }; }
+  Object.keys(ROUTES).forEach(k => {
+    const f = ROUTES[k]; if (typeof f !== 'function' || f.__nm) return;
+    const w = function () { nmFix(); const h = f.apply(this, arguments); setTimeout(mark, 0); return h; }; w.__nm = 1; ROUTES[k] = w;
+  });
+  nmFix(); setTimeout(mark, 300);
+  setInterval(() => { nmFix(); mark(); }, 3000);
+})();
+</script>
+
+<script>
+/* ================================================================
    SITE SUPERVISORY ROLES                                                build 2026-10-10d
    ----------------------------------------------------------------
    RA/WL/Task Leader · Workshop Foreman · Interim Supervisor · Intern (added 2026-10-13)
