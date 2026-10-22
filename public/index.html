@@ -11953,7 +11953,7 @@ function abkApply() {
    ================================================================ */
 DB.iact = DB.iact || []; DB.imeet = DB.imeet || []; DB.ilog = DB.ilog || []; PERSIST.push('iact', 'imeet', 'ilog');
 const INT_RAISE = ['Project Manager', 'Project Control', 'Project Engineer', 'Project Services Coordinator', 'HOD', 'CPO'];   /* raise actions, open the weekly meeting, re-date, reopen */
-const INT_ISSUE = ['Project Manager', 'HOD', 'CPO'];                                                                         /* issue the MOM */
+const INT_ISSUE = ['Project Manager', 'HOD', 'CPO', 'Project Control', 'Project Engineer', 'Project Services Coordinator'];                                                                         /* issue the MOM */
 const INT_WS = ['Department', 'Workshop', 'Company Store', 'Development'];
 const INT_ST = ['Open', 'In Progress', 'Closed'];
 LISTS.push({ k: 'intWs', g: 'Internal', t: 'Internal workstreams', arr: INT_WS, lock: [], where: 'Internal · Action Tracker, Weekly Meeting and Update Log "Workstream"',
@@ -12226,7 +12226,7 @@ function imData(m) {
   return { live: true, open, raised, byWs, issues, kpi };
 }
 function imIssue(id) {
-  const m = DB.imeet.find(x => x.id === id); if (!m) return; if (!INT_ISSUE.includes(role())) return toast('Blocked: the PM, HOD or CPO issues the MOM'); if (!imAttCount(m)) return toast('Blocked: record the attendees');
+  const m = DB.imeet.find(x => x.id === id); if (!m) return; if (!INT_ISSUE.includes(role())) return toast('Blocked: the PM, HOD, CPO, Project Control, Project Engineer or Project Services Coordinator issues the MOM'); if (!imAttCount(m)) return toast('Blocked: record the attendees');
   const A = DB.iact, wkL = DB.ilog.filter(l => l.d >= addDays(m.date, -6) && l.d <= m.date), D = imData(m);
   m.snap = { reviewed: A.filter(a => a.raised < m.date && (a.st !== 'Closed' || a.closed === m.date)).length, closed: A.filter(a => a.closed === m.date).length, raised: A.filter(a => a.src && a.src.ref === m.id).length, late: A.filter(iaLate).length, upd: wkL.length, mh: Math.round(sum(wkL, ilMH) * 10) / 10 };
   m.frz = { kpi: D.kpi, open: D.open.map(imRow), raised: D.raised.map(imRow), byWs: D.byWs, issues: D.issues };
@@ -12243,7 +12243,7 @@ const IM_GUIDE = `<details class="guide"><summary>How to run the weekly departme
   <div class="gsteps">${IM_AGENDA.map(a => `<div><b>${a[0]} · ${a[1]} <span class="muted">(~${a[2]} min)</span></b>${a[3]}</div>`).join('')}</div>
   <b>Before the meeting</b><ol><li>The PM / PC / PE / PSC / HOD / CPO opens this week's meeting (one per week) and tags the <b>attendees</b> from the registered users — <i>Copy last meeting's attendees</i> saves time.</li><li>Everyone posts the week's work in the <b>Update Log</b> — the KPIs, issues and workload tables below are built from it, so an empty log means an empty meeting.</li><li>Close what is done in the Action Tracker before the meeting, not during it.</li></ol>
   <b>During</b><ol><li>Work top-down, 1.1 → 1.8. Type each agenda item's update <b>as it is discussed</b> — one box per item, short and factual.</li><li>Every decision gets an <b>owner and a date</b>: raise it in 1.8 as an action (one Lead, due date, workstream). Nothing is "agreed" without an owner.</li><li>Read the new actions back before closing — that is the owner confirmation.</li></ol>
-  <b>After</b><ol><li>The PM, HOD or CPO <b>issues</b> the MOM — it freezes the KPI, issue and action tables as they stood in the meeting.</li><li>Press <b>Print / PDF</b> to produce the minutes (A4) and circulate. Raised actions run in the Action Tracker; progress is logged in the Update Log.</li></ol>
+  <b>After</b><ol><li>The PM, HOD, CPO, Project Control, Project Engineer or Project Services Coordinator <b>issues</b> the MOM — it freezes the KPI, issue and action tables as they stood in the meeting.</li><li>Press <b>Print / PDF</b> to produce the minutes (A4) and circulate. Raised actions run in the Action Tracker; progress is logged in the Update Log.</li></ol>
   <b>Ground rules</b><ol><li>Facts and decisions, not blame.</li><li>Keep to the time boxes — park long topics as an action.</li><li>An item that has no update is written "Nil", not left blank.</li></ol></div></details>`;
 const imAttBlock = (m, ed) => {
   const L = imAttList(m), have = new Set(L.map(x => x.id)), us = imUsers().filter(u => !have.has(u.id)), legacy = !m.attU && (m.att || '').trim() && m.attX == null;
@@ -12260,7 +12260,7 @@ const imAgBlock = (m, a, ed, auto) => {
 ROUTES.imeet = () => {
   const M = DB.imeet.slice().sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id)), cur = M.find(m => m.id === S.imOpen) || M[0], canR = INT_RAISE.includes(role()), ed = imCan(cur);
   const list = card('Department weekly meetings', `${canR ? `<div class="btnrow" style="margin:0 0 8px"><button class="btn pri" onclick="imNew()">+ Open this week's meeting</button></div>` : ''}<div class="tw"><table class="t"><thead><tr><th>MOM</th><th>Date</th><th>Status</th><th class="n">New</th><th class="n">Closed</th><th class="n">Overdue c/f</th></tr></thead><tbody>${M.map(m => `<tr class="cl ${cur && cur.id === m.id ? 'sel' : ''}" onclick="S.imOpen='${m.id}';planRender()"><td class="mono">${m.id}</td><td>${fmtD(m.date)}</td><td><span class="b ${m.st === 'Issued' ? 'good' : 'warn'}">${m.st}</span></td><td class="n">${DB.iact.filter(a => a.src && a.src.ref === m.id).length}</td><td class="n">${m.snap ? m.snap.closed : '—'}</td><td class="n">${m.snap ? m.snap.late : '—'}</td></tr>`).join('') || '<tr><td colspan="6" class="empty">No meeting yet — open this week\'s meeting.</td></tr>'}</tbody></table></div>`, { note: `${M.length} meeting${M.length === 1 ? '' : 's'}` });
-  const head = intHead('Internal', 'Weekly Meeting', 'The department\'s weekly meeting — agenda 1.1 to 1.8, each item with its own update; new actions are raised in 1.8; the PM / HOD / CPO issues the MOM and it is printed as a PDF.');
+  const head = intHead('Internal', 'Weekly Meeting', 'The department\'s weekly meeting — agenda 1.1 to 1.8, each item with its own update; new actions are raised in 1.8; the PM / HOD / CPO / Project Control / Project Engineer / Project Services Coordinator issues the MOM and it is printed as a PDF.');
   if (!cur) return head + IM_GUIDE + `<div class="mt">${list}</div>`;
   const D = imData(cur), frozen = !D.live;
   const auto = {
@@ -12274,7 +12274,7 @@ ROUTES.imeet = () => {
     <div class="imAg"><div class="imAgH"><span class="imNo">⚑</span><b>Attendees</b><span class="muted small">${imAttList(cur).length + (imAttX(cur).trim() ? ' + others' : '')}</span></div>${imAttBlock(cur, ed)}</div>
     ${frozen ? '<div class="small muted" style="margin:6px 0">KPI, issue, workload and action tables are as they stood when the MOM was issued.</div>' : ''}
     ${IM_AGENDA.map(a => imAgBlock(cur, a, ed, auto[a[0]])).join('')}${legacyNotes}
-    <div class="btnrow">${cur.st === 'Draft' ? (INT_ISSUE.includes(role()) ? `<button class="btn pri" onclick="imIssue('${cur.id}')">Issue MOM</button>` : '<span class="small muted">Draft · the <b>PM, HOD or CPO</b> issues the MOM.</span>') : `<span class="small muted">Issued ${fmtD(cur.issued)}${cur.issuedBy ? ' by ' + esc(cur.issuedBy) : ''} · ${cur.snap.raised} new · ${cur.snap.closed} closed · ${cur.snap.late} overdue carried forward · ${cur.snap.upd} update-log entries / ${cur.snap.mh} man-hours that week.</span>`}<button class="btn" onclick="imPrint('${cur.id}')" title="Opens the print dialog — choose “Save as PDF”">⎙ Print / PDF</button>${delBtn('imeet', cur)}</div>`, { note: cur.st });
+    <div class="btnrow">${cur.st === 'Draft' ? (INT_ISSUE.includes(role()) ? `<button class="btn pri" onclick="imIssue('${cur.id}')">Issue MOM</button>` : '<span class="small muted">Draft · the <b>PM, HOD, CPO, Project Control, Project Engineer or Project Services Coordinator</b> issues the MOM.</span>') : `<span class="small muted">Issued ${fmtD(cur.issued)}${cur.issuedBy ? ' by ' + esc(cur.issuedBy) : ''} · ${cur.snap.raised} new · ${cur.snap.closed} closed · ${cur.snap.late} overdue carried forward · ${cur.snap.upd} update-log entries / ${cur.snap.mh} man-hours that week.</span>`}<button class="btn" onclick="imPrint('${cur.id}')" title="Opens the print dialog — choose “Save as PDF”">⎙ Print / PDF</button>${delBtn('imeet', cur)}</div>`, { note: cur.st });
   return `${head}${IM_GUIDE}${list}<div class="mt">${detail}</div>`;
 };
 /* ---------- print / PDF: a clean A4 minutes document built from the same data ---------- */
@@ -13169,6 +13169,465 @@ function nmFix() {
   });
   nmFix(); setTimeout(mark, 300);
   setInterval(() => { nmFix(); mark(); }, 3000);
+})();
+</script>
+
+<script>
+/* ================================================================
+   HSE MANHOURS — CHART YEAR                                    build 2026-10-21d · MHYEAR
+   ----------------------------------------------------------------
+   Execute → HSE → Manhours Register (project) and the Contract
+   Manhours Register: a "Chart year" selector above the figures.
+     Last 8 months (default)  — the charts as before
+     2026 / 2025 …            — both charts run January → December of that year
+                                (Manhours & UCUA by month, and the Manhours S-Curve
+                                in either Monthly or Weekly view). The S-curve's
+                                cumulative line starts at 0 in January of that year.
+   Only the two charts change; the KPI tiles and the register stay project-to-date.
+   ================================================================ */
+S.mhYear = S.mhYear || '';
+function mhYearSet(v) { S.mhYear = v || ''; planRender(); }
+(function () {
+  /* run a register renderer with months()/weeks() widened to the whole selected year */
+  function inYear(fn, self, args) {
+    const Y = S.mhYear; if (!Y) return fn.apply(self, args);
+    const _m = months, _w = weeks, full = a => { Object.defineProperty(a, 'slice', { value: function () { return this; }, enumerable: false }); return a; };
+    months = function (a, b) { return String(b).slice(0, 7) === String(CFG.TODAY).slice(0, 7) ? full(Array.from({ length: 12 }, (_, i) => Y + '-' + String(i + 1).padStart(2, '0'))) : _m.apply(this, arguments); };
+    weeks = function (a, b) { if (b !== CFG.TODAY) return _w.apply(this, arguments); const out = [], end = weekStart(Y + '-12-31'); let d = weekStart(Y + '-01-01'); while (d <= end) { out.push(d); d = addDays(d, 7); } return full(out); };
+    try { return fn.apply(self, args); } finally { months = _m; weeks = _w; }
+  }
+  function bar(pid) {
+    const cy = String(CFG.TODAY).slice(0, 4), set = new Set([cy]);
+    DB.mhr.filter(r => r.pid === pid).forEach(r => { if (r.date) set.add(String(r.date).slice(0, 4)); });
+    const ys = [...set].sort().reverse(), cur = S.mhYear || '';
+    return `<div class="note-box" style="margin:0 0 10px;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><b>Chart year</b><select class="ti" style="width:auto" aria-label="Chart year" onchange="mhYearSet(this.value)"><option value="">Last 8 months</option>${ys.map(y => `<option value="${y}" ${cur === y ? 'selected' : ''}>${y} · Jan – Dec</option>`).join('')}</select><span class="small muted">${cur ? 'Both charts show January to December ' + cur + '.' : 'Pick a year to see its charts from January to December.'}</span></div>`;
+  }
+  const put = (html, pid) => { const i = html.indexOf('<div class="kpis">'); return i < 0 ? html : html.slice(0, i) + bar(pid) + html.slice(i); };
+  const __mhr = ROUTES.mhr;
+  ROUTES.mhr = function (id) {
+    const html = inYear(__mhr, this, arguments), pid = +(id || (S.pid !== 'all' ? S.pid : 0));
+    return pid && pById(pid) ? put(html, pid) : html;
+  };
+  if (typeof ctMhr === 'function') {
+    const __ct = ctMhr;
+    ctMhr = function (p) { return put(inYear(__ct, this, arguments), p.id); };
+  }
+})();
+</script>
+
+<script>
+/* ================================================================
+   SCHEDULE — EXPORT / IMPORT EXCEL                             build 2026-10-21b
+   ----------------------------------------------------------------
+   Plan → Project Control → Schedule (the project's master schedule):
+     ⬇ Export Excel   — the current L4–L6 schedule as a workbook.
+                        With no schedule yet it downloads a TEMPLATE instead
+                        (one example activity under every baseline milestone,
+                        the locked milestones, and the allowed lists).
+     ⬆ Import Excel   — Project Control only. Reads the "Schedule" sheet,
+                        checks it, shows a preview (errors block, warnings do not)
+                        and then refreshes each milestone found in the file
+                        exactly like the P6 import: activities are matched by
+                        Activity code and updated in place (progress, METC links
+                        and loading survive), new ones are added, ones the file no
+                        longer has are removed unless they carry progress or a
+                        METC link. Milestones not in the file are untouched.
+                        The baseline milestones (L3) stay locked.
+   ================================================================ */
+const SX_HEAD = ['Milestone WBS', 'Activity code', 'Level', 'Parent code', 'Activity', 'Start', 'Finish', 'Responsible', 'Trade role', 'Manhours', 'Weight %', 'Curve', 'Predecessor'];
+let SX = null;
+const sxIso = d => d ? String(d).slice(0, 10) : '';
+
+/* ---------- export / template ---------- */
+function sxExport(pid) {
+  const p = pById(pid); if (!p) return;
+  if (typeof XLSX === 'undefined') return toast('Excel library did not load — check the connection and reload');
+  const M = schModel(p), A = M.A, ms = M.ms, rows = [];
+  const kidsOf = a => (M.kids[a.id] || []).slice().sort((x, y) => x.code.localeCompare(y.code, undefined, { numeric: true }));
+  const walk = (a, wbs, par) => {
+    const kids = kidsOf(a), leaf = !kids.length;
+    rows.push([wbs, a.code, a.lvl, par ? par.code : '', a.name || '', sxIso(a.s), sxIso(a.e), a.resp || '', a.role || '', leaf ? (+a.mh || 0) : '', a.wMan != null ? Math.round(a.wMan * 1e4) / 1e4 : '', leaf ? (a.curve || '') : '', a.pred || '']);
+    kids.forEach(k => walk(k, wbs, a));
+  };
+  const tpl = !A.length;
+  if (tpl) ms.forEach((m, i) => rows.push([m.wbs, 'A' + String(m.wbs).split('.')[0] + '010', 4, '', 'Example activity — overtype or delete', sxIso(m.s), sxIso(m.e), '', '', '', '', '', '']));
+  else ms.forEach(m => (M.L4[m.id] || []).slice().sort((x, y) => x.code.localeCompare(y.code, undefined, { numeric: true })).forEach(a => walk(a, m.wbs, null)));
+  const ws = XLSX.utils.aoa_to_sheet([SX_HEAD].concat(rows));
+  ws['!cols'] = [14, 14, 7, 14, 42, 12, 12, 24, 20, 11, 10, 18, 18].map(w => ({ wch: w }));
+  ws['!freeze'] = { xSplit: 0, ySplit: 1 }; ws['!autofilter'] = { ref: 'A1:M' + (rows.length + 1) };
+  const ins = [
+    ['SCHEDULE WORKBOOK — ' + p.code + ' · ' + p.name], [tpl ? 'This is a TEMPLATE (the project has no schedule yet).' : 'Exported ' + fmtD(CFG.TODAY) + ' — ' + A.length + ' activities.'], [''],
+    ['How the Schedule sheet works'],
+    ['1. One row per activity. The baseline milestones (L3) are locked — see the Milestones sheet; they are not edited here.'],
+    ['2. Level 4 activity: leave "Parent code" empty and fill "Milestone WBS" (e.g. 1.1) with a baseline milestone.'],
+    ['3. Level 5 / 6 activity: fill "Parent code" with the Activity code of its parent (level 4 / 5). Level and milestone follow the parent.'],
+    ['4. "Activity code" must be unique and is how the Hub recognises an activity again — keep a code unchanged to update that activity in place.'],
+    ['5. Dates as YYYY-MM-DD (or DD/MM/YYYY, or real Excel dates). Finish may not be before Start.'],
+    ['6. "Manhours" is for the lowest-level activity only; a parent rolls up from the activities beneath it.'],
+    ['7. "Weight %" — leave empty for the automatic split (by MH, else by duration). Type a value only to override.'],
+    ['8. Responsible, Trade role and Curve must come from the lists on the Lists sheet; anything else is ignored with a warning.'],
+    ['9. Predecessor is free text, e.g. A1010 FS, A1020 SS+3.'],
+    ['10. Import: Plan → Project Control → Schedule → Import Excel. Errors must be fixed first; warnings do not block.'],
+  ];
+  const wi = XLSX.utils.aoa_to_sheet(ins); wi['!cols'] = [{ wch: 120 }];
+  const wm = XLSX.utils.aoa_to_sheet([['Milestone WBS', 'Milestone (locked)', 'Start', 'Finish']].concat(ms.map(m => [m.wbs, m.name, sxIso(m.s), sxIso(m.e)]))); wm['!cols'] = [14, 44, 12, 12].map(w => ({ wch: w }));
+  const cv = curveLib().filter(c => c.pts).map(c => c.name), n = Math.max(ROLES.length, PRJ_ROLES.length, cv.length);
+  const wl = XLSX.utils.aoa_to_sheet([['Responsible', 'Trade role', 'Curve']].concat(Array.from({ length: n }, (_, i) => [ROLES[i] || '', PRJ_ROLES[i] || '', cv[i] || '']))); wl['!cols'] = [30, 22, 26].map(w => ({ wch: w }));
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Schedule'); XLSX.utils.book_append_sheet(wb, wi, 'Instructions'); XLSX.utils.book_append_sheet(wb, wm, 'Milestones'); XLSX.utils.book_append_sheet(wb, wl, 'Lists');
+  const fn = String(p.code || 'Project').replace(/[^\w.-]+/g, '_') + (tpl ? '_Schedule_Template.xlsx' : '_Schedule_' + CFG.TODAY + '.xlsx');
+  XLSX.writeFile(wb, fn);
+  hist(pid, tpl ? 'Schedule: Excel template downloaded' : `Schedule: exported to Excel (${A.length} activities)`); persist();
+  toast(tpl ? 'Template downloaded — fill it in, then Import Excel' : 'Schedule exported');
+}
+
+/* ---------- reading ---------- */
+const SX_KEY = { ms: ['milestonewbs', 'milestone', 'wbs'], code: ['activitycode', 'code', 'activityid', 'id'], lvl: ['level', 'lvl'], parent: ['parentcode', 'parent'], name: ['activity', 'activityname', 'name', 'description'], s: ['start', 'startdate'], e: ['finish', 'finishdate', 'end', 'enddate'], resp: ['responsible'], role: ['traderole', 'role'], mh: ['manhours', 'mh', 'plannedmh'], w: ['weight', 'wt', 'weightpercent'], curve: ['curve', 'loadingcurve'], pred: ['predecessor', 'predecessors'] };
+const sxNorm = s => String(s == null ? '' : s).toLowerCase().replace(/%/g, 'percent').replace(/[^a-z0-9]/g, '');
+const sxTxt = v => v == null ? '' : (v instanceof Date ? v.toISOString().slice(0, 10) : String(v).trim());
+const SX_MON = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+function sxDate(v) {
+  if (v == null || v === '') return '';
+  const ok = (y, m, d) => { const t = new Date(Date.UTC(y, m - 1, d)); return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d ? `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}` : null; };
+  if (v instanceof Date) return isNaN(v) ? null : new Date(v.getTime() - v.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+  if (typeof v === 'number') return v > 20000 && v < 80000 ? new Date(Math.round((v - 25569) * 864e5)).toISOString().slice(0, 10) : null;
+  const t = String(v).trim(); let m;
+  if ((m = t.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/))) return ok(+m[1], +m[2], +m[3]);
+  if ((m = t.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/))) return ok(+m[3], +m[2], +m[1]);      /* day first (Malaysia) */
+  if ((m = t.match(/^(\d{1,2})[ -]([A-Za-z]{3})[a-z]*[ -,]*(\d{4})$/)) && SX_MON[m[2].toLowerCase()]) return ok(+m[3], SX_MON[m[2].toLowerCase()], +m[1]);
+  return null;
+}
+function sxRead(file) {
+  SX.file = file ? file.name : ''; SX.err = ''; SX.built = null;
+  if (!file) return sxRender();
+  if (typeof XLSX === 'undefined') { SX.err = 'The Excel library did not load — check the connection and reload the page.'; return sxRender(); }
+  const fr = new FileReader();
+  fr.onload = () => {
+    try {
+      const wb = XLSX.read(new Uint8Array(fr.result), { type: 'array' });
+      const nm = wb.SheetNames.find(n => n.toLowerCase() === 'schedule') || wb.SheetNames[0], ws = wb.Sheets[nm];
+      const aoa = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '', blankrows: false });
+      SX.built = sxBuild(aoa, nm);
+    } catch (e) { SX.err = 'Could not read that file: ' + e.message; }
+    sxRender();
+  };
+  fr.onerror = () => { SX.err = 'Could not read that file.'; sxRender(); };
+  fr.readAsArrayBuffer(file);
+}
+
+/* ---------- checking ---------- */
+function sxBuild(aoa, sheet) {
+  const pid = SX.pid, p = pById(pid), ms = blMs(pid), errs = [], warns = [], rows = [];
+  if (!aoa.length) return { rows, errs: ['The sheet is empty.'], warns, summary: [], sync: null, sheet };
+  const hd = aoa[0].map(sxNorm), col = {}; Object.keys(SX_KEY).forEach(k => { const i = hd.findIndex(h => SX_KEY[k].includes(h)); if (i >= 0) col[k] = i; });
+  const need = ['code', 'name', 's', 'e']; const miss = need.filter(k => col[k] == null);
+  if (miss.length) return { rows, errs: ['Column(s) not found in row 1: ' + miss.map(k => SX_HEAD[{ code: 1, name: 4, s: 5, e: 6 }[k]]).join(', ') + '. Start from the template or an export.'], warns, summary: [], sync: null, sheet };
+  const g = (r, k) => col[k] == null ? '' : r[col[k]];
+  const lib = curveLib().filter(c => c.pts).map(c => c.name), seen = {};
+  aoa.slice(1).forEach((r, i) => {
+    const xr = i + 2, code = sxTxt(g(r, 'code')), name = sxTxt(g(r, 'name'));
+    if (!code && !name && !sxTxt(g(r, 's'))) return;
+    const R = { key: code, xr, code, name, folder: false, parentKey: sxTxt(g(r, 'parent')) || null, msId: null, wbs: sxTxt(g(r, 'ms')), lvlIn: sxTxt(g(r, 'lvl')), pred: sxTxt(g(r, 'pred')), predCodes: [], resp: '', role: '', mh: 0, wMan: null, curve: '' };
+    const E = m => errs.push(`Row ${xr}${code ? ' (' + code + ')' : ''}: ${m}`), W = m => warns.push(`Row ${xr}${code ? ' (' + code + ')' : ''}: ${m}`);
+    if (!code) E('Activity code is empty'); else if (seen[code]) E(`Activity code ${code} is already used on row ${seen[code]}`); else seen[code] = xr;
+    if (!name) E('Activity name is empty');
+    const s = sxDate(g(r, 's')), e = sxDate(g(r, 'e'));
+    if (!s) E(g(r, 's') === '' ? 'Start is empty' : 'Start is not a valid date (' + sxTxt(g(r, 's')) + ')'); if (!e) E(g(r, 'e') === '' ? 'Finish is empty' : 'Finish is not a valid date (' + sxTxt(g(r, 'e')) + ')');
+    R.s = s || ''; R.e = e || ''; if (s && e && e < s) E('Finish is before Start');
+    const rs = sxTxt(g(r, 'resp')); if (rs) { const m = ROLES.find(x => x.toLowerCase() === rs.toLowerCase()); if (m) R.resp = m; else W(`Responsible “${rs}” is not a Hub role — left blank`); }
+    const tr = sxTxt(g(r, 'role')); if (tr) { const m = PRJ_ROLES.find(x => x.toLowerCase() === tr.toLowerCase()); if (m) R.role = m; else W(`Trade role “${tr}” is not in the list — left blank`); }
+    const mh = g(r, 'mh'); if (mh !== '' && mh != null) { const v = +String(mh).replace(/,/g, ''); if (isNaN(v) || v < 0) E('Manhours must be a number ≥ 0'); else R.mh = v; }
+    const w = g(r, 'w'); if (w !== '' && w != null) { const v = +String(w).replace(/[%,]/g, ''); if (isNaN(v) || v < 0 || v > 100) E('Weight % must be between 0 and 100 (or empty)'); else R.wMan = v; }
+    const cv = sxTxt(g(r, 'curve')); if (cv) { const m = lib.find(x => x.toLowerCase() === cv.toLowerCase()); if (m) R.curve = m; else W(`Curve “${cv}” is not a Hub curve with P6 values — existing curve kept`); }
+    R.predCodes = R.pred ? R.pred.split(/[,;]/).map(x => x.trim().split(/\s+/)[0]).filter(Boolean) : [];
+    rows.push(R);
+  });
+  if (!rows.length) return { rows, errs: errs.concat(['No activity rows found under the header row.']), warns, summary: [], sync: null, sheet };
+  /* structure: parents, levels, milestones */
+  const byCode = {}; rows.forEach(r => { if (r.code && !byCode[r.code]) byCode[r.code] = r; });
+  const wbsKey = v => String(v).trim().replace(/\.0+$/, '');
+  rows.forEach(r => {
+    const E = m => errs.push(`Row ${r.xr} (${r.code}): ${m}`);
+    if (!r.parentKey) {
+      r.lvl = 4;
+      if (r.lvlIn && +r.lvlIn !== 4) E(`Level ${r.lvlIn} needs a Parent code (only level 4 has none)`);
+      const m = ms.find(x => wbsKey(x.wbs) === wbsKey(r.wbs));
+      if (!r.wbs) E('Milestone WBS is empty (needed for a level 4 activity)'); else if (!m) E(`Milestone WBS “${r.wbs}” is not a baseline milestone of this project (${ms.map(x => x.wbs).join(', ') || 'none registered'})`);
+      else r.msId = m.id;
+    } else if (!byCode[r.parentKey]) E(`Parent code ${r.parentKey} is not an Activity code in this file`);
+    else if (r.parentKey === r.code) E('An activity cannot be its own parent');
+  });
+  const lvlOf = (r, d = 0) => { if (r.lvl) return r.lvl; if (d > 8) return 0; const par = byCode[r.parentKey]; if (!par) return 0; const pl = lvlOf(par, d + 1); return pl ? pl + 1 : 0; };
+  const msOf = (r, d = 0) => r.msId != null ? r.msId : d > 8 || !byCode[r.parentKey] ? null : msOf(byCode[r.parentKey], d + 1);
+  rows.forEach(r => {
+    if (!r.parentKey || !byCode[r.parentKey] || r.parentKey === r.code) return;
+    const l = lvlOf(r), E = m => errs.push(`Row ${r.xr} (${r.code}): ${m}`);
+    if (!l) return E('Parent chain loops back on itself');
+    if (l > 6) return E('Too deep — the schedule goes to level 6');
+    r.lvl = l; if (r.lvlIn && +r.lvlIn !== l) errs.push(`Row ${r.xr} (${r.code}): Level ${r.lvlIn} does not match its parent (it would be level ${l})`);
+    const mm = msOf(r); const wb = r.wbs && ms.find(x => wbsKey(x.wbs) === wbsKey(r.wbs)); if (wb && mm != null && wb.id !== mm) errs.push(`Row ${r.xr} (${r.code}): Milestone WBS ${r.wbs} differs from its parent's milestone`);
+  });
+  rows.forEach(r => { r._ms = msOf(r); });
+  const hasKid = {}; rows.forEach(r => { if (r.parentKey) hasKid[r.parentKey] = 1; });
+  rows.forEach(r => { if (hasKid[r.code] && r.mh) { warns.push(`Row ${r.xr} (${r.code}): Manhours ignored — it has activities beneath, so it rolls up`); r.mh = 0; } });
+  /* a code already used by another milestone's activity in this project */
+  const P = DB.act.filter(a => a.pid === pid);
+  rows.forEach(r => { const o = P.find(a => a.code === r.code && p6MsOf(a) !== r._ms); if (o && r._ms != null) errs.push(`Row ${r.xr} (${r.code}): this code already belongs to an activity in another milestone — use a different code`); });
+  /* order parents first, then match against what is in the Hub */
+  const ordered = [], put = new Set(), add = r => { if (put.has(r.code)) return; if (r.parentKey && byCode[r.parentKey] && r.parentKey !== r.code && !put.has(r.parentKey)) { if (!(r._busy)) { r._busy = 1; add(byCode[r.parentKey]); } } put.add(r.code); ordered.push(r); };
+  rows.forEach(add); rows.forEach(r => delete r._busy);
+  const good = !errs.length ? ordered : [];
+  let sync = null, summary = [];
+  if (good.length) {
+    rows.forEach(r => { r.msId = r.lvl === 4 ? r._ms : null; });
+    sync = p6Sync(good);
+    summary = [...new Set(good.map(r => r._ms))].map(id => { const m = ms.find(x => x.id === id), L = good.filter(r => r._ms === id), s = L.reduce((a, r) => !a || r.s < a ? r.s : a, ''), e = L.reduce((a, r) => !a || r.e > a ? r.e : a, ''); return { m, n: L.length, s, e, inside: !!(s && e && s >= m.s && e <= m.e), sync: sync.per[id] || { add: 0, upd: 0, drop: 0, kept: 0 } }; }).sort((a, b) => a.m.wbs.localeCompare(b.m.wbs, undefined, { numeric: true }));
+    summary.filter(x => !x.inside).forEach(x => warns.push(`${x.m.wbs} ${x.m.name}: the file runs ${fmtD(x.s)} – ${fmtD(x.e)}, the baseline window is ${fmtD(x.m.s)} – ${fmtD(x.m.e)}. The baseline stays locked — the Checks panel will flag it.`));
+    summary.filter(x => x.sync.kept).forEach(x => warns.push(`${x.m.wbs} ${x.m.name}: ${x.sync.kept} existing activit${x.sync.kept > 1 ? 'ies are' : 'y is'} not in the file but ${x.sync.kept > 1 ? 'carry' : 'carries'} progress or a METC link, so ${x.sync.kept > 1 ? 'they stay' : 'it stays'}.`));
+    const leaves = good.filter(r => !hasKid[r.code]); const noMh = leaves.filter(r => !r.mh).length; if (noMh) warns.push(`${noMh}/${leaves.length} lowest-level activities have no manhours — no loading will be generated for them.`);
+    const ps = new Set(good.map(r => r.code)), badP = good.filter(r => r.predCodes.some(c => !ps.has(c) && !P.some(a => a.code === c))); if (badP.length) warns.push(`${badP.length} activit${badP.length > 1 ? 'ies name' : 'y names'} a predecessor code that is not in the schedule (${badP.slice(0, 5).map(r => r.code).join(', ')}${badP.length > 5 ? '…' : ''}).`);
+  }
+  return { rows: good, all: rows, errs, warns, summary, sync, sheet, n: rows.length };
+}
+
+/* ---------- screen ---------- */
+function sxOpen(pid) {
+  if (!canEdit(['Project Control'])) return toast('Blocked: Project Control maintains the schedule');
+  if (!blMs(pid).length) return toast('Blocked: no baseline milestones registered yet — set the baseline first');
+  SX = { pid, file: '', err: '', built: null }; sxRender();
+}
+function sxRender() {
+  if (!SX) return; const b = SX.built, sc = ($('#sxBody') || {}).scrollTop || 0, ok = b && !b.errs.length && b.rows.length;
+  const tot = ok ? Object.values(b.sync.per).reduce((a, x) => ({ add: a.add + x.add, upd: a.upd + x.upd, drop: a.drop + x.drop, kept: a.kept + x.kept }), { add: 0, upd: 0, drop: 0, kept: 0 }) : null;
+  const list = (a, cls, n) => a.slice(0, n).map(x => `<div class="${cls}">${esc(x)}</div>`).join('') + (a.length > n ? `<div class="small muted">… and ${a.length - n} more</div>` : '');
+  const render = r => { const kids = b.rows.filter(x => x.parentKey === r.code); return `<tr class="lvl${r.lvl}"><td class="mono">${esc(r.code)}</td><td>${esc(r.name)}</td><td class="n">L${r.lvl}</td><td>${fmtD(r.s)}</td><td>${fmtD(r.e)}</td><td class="n">${r.mh || ''}</td><td class="small">${esc(r.resp)}</td><td class="small">${esc(r.role)}</td><td class="n">${r.wMan != null ? r.wMan : ''}</td></tr>` + kids.map(render).join(''); };
+  $('#modalRoot').innerHTML = `<div class="mask" onclick="if(event.target===this)closeModal()"><div class="modal" role="dialog" aria-modal="true" style="max-width:900px"><div class="mh"><h3>Import schedule from Excel</h3><button class="x" onclick="closeModal()" aria-label="Close">×</button></div>
+    <div class="mb" id="sxBody">
+      <div class="small muted" style="margin-bottom:6px">Use a file exported from this page (or the template). The <b>Schedule</b> sheet is read: one row per activity, matched by <b>Activity code</b>. Each milestone found in the file is refreshed — matched activities are updated in place (progress, METC links and loading survive), new ones added, ones the file dropped removed unless they carry progress or a METC link. Milestones not in the file are not touched. The baseline stays locked.</div>
+      <div style="margin-top:8px"><label class="small" style="font-weight:650">Excel file (.xlsx)</label><input type="file" accept=".xlsx,.xlsm,.xls" onchange="sxRead(this.files[0])"></div>
+      ${SX.err ? `<div class="errsum" style="margin-top:12px">${esc(SX.err)}</div>` : ''}
+      ${b ? `<div class="small muted" style="margin-top:10px">Sheet read: <b>${esc(b.sheet)}</b>${b.n ? ' · ' + b.n + ' activity row(s)' : ''}</div>` : ''}
+      ${b && b.errs.length ? `<div class="errsum" style="margin-top:10px"><b>${b.errs.length} problem${b.errs.length > 1 ? 's' : ''} to fix in the Excel file — nothing is imported until they are fixed:</b>${list(b.errs, 'small', 25)}</div>` : ''}
+      ${b && b.warns.length ? `<div style="margin-top:10px">${list(b.warns, 'warnline', 12)}</div>` : ''}
+      ${ok ? `<div class="tw" style="margin-top:12px"><table class="t"><thead><tr><th>Baseline milestone</th><th class="n">Activities</th><th>File start → finish</th><th>Baseline window</th><th></th><th>Against what is there now</th></tr></thead><tbody>${b.summary.map(g => `<tr><td>${esc(g.m.wbs)} ${esc(g.m.name)}</td><td class="n">${g.n}</td><td>${fmtD(g.s)} → ${fmtD(g.e)}</td><td>${fmtD(g.m.s)} → ${fmtD(g.m.e)}</td><td>${g.inside ? '<span class="b good">inside</span>' : '<span class="b warn">outside</span>'}</td><td class="small">${g.sync.upd + g.sync.drop + g.sync.kept ? `${g.sync.add} new · ${g.sync.upd} updated · ${g.sync.drop} removed${g.sync.kept ? ` · ${g.sync.kept} kept` : ''}` : '<span class="muted">empty — all new</span>'}</td></tr>`).join('')}</tbody></table></div>
+        <div class="tw" style="max-height:300px;overflow:auto;margin-top:10px"><table class="t"><thead><tr><th>Code</th><th>Activity</th><th class="n">Lvl</th><th>Start</th><th>Finish</th><th class="n">MH</th><th>Responsible</th><th>Trade role</th><th class="n">Wt%</th></tr></thead><tbody>${b.summary.map(g => `<tr class="msrow"><td class="mono">${esc(g.m.wbs)}</td><td colspan="8">🔒 ${esc(g.m.name)}</td></tr>` + b.rows.filter(r => !r.parentKey && r._ms === g.m.id).map(render).join('')).join('')}</tbody></table></div>` : ''}
+    </div>
+    <div class="mf"><span class="sp"></span><button class="btn" onclick="closeModal()">Cancel</button><button class="btn pri" ${ok ? '' : 'disabled'} onclick="sxApply()">${ok ? `Apply — ${tot.add} new, ${tot.upd} updated, ${tot.drop} removed` : 'Apply'}</button></div></div></div>`;
+  const bd = $('#sxBody'); if (bd && sc) bd.scrollTop = sc;
+}
+
+/* ---------- apply (same refresh as the P6 import) ---------- */
+function sxApply() {
+  if (!canEdit(['Project Control'])) return toast('Blocked: Project Control maintains the schedule');
+  const b = SX && SX.built; if (!b || b.errs.length || !b.rows.length) return;
+  const pid = SX.pid, p = pById(pid), rows = b.rows; rows.forEach(r => { r.msId = r.lvl === 4 ? r._ms : null; });
+  const S6 = p6Sync(rows); let id = Math.max(0, ...DB.act.map(a => a.id)); const idOf = {}, hasKid = {}; rows.forEach(r => { if (r.parentKey) hasKid[r.parentKey] = 1; });
+  rows.forEach(r => { const m = S6.matchOf[r.key]; idOf[r.key] = m ? m.id : ++id; });
+  const cvPts = n => { const c = curveLib().find(x => x.name === n); return c && c.pts ? c.pts.slice() : null; };
+  rows.forEach(r => {
+    const m = S6.matchOf[r.key], parent = r.parentKey ? idOf[r.parentKey] : null, leaf = !hasKid[r.code], f = { code: r.code, name: r.name, s: r.s, e: r.e, parent, lvl: r.lvl, ms: r.lvl === 4 ? r._ms : null, resp: r.resp, role: r.role, mh: leaf ? r.mh : 0, pred: r.pred };
+    const apply = a => { if (r.wMan != null) { a.wMan = r.wMan; a.wAuto = false; } else { delete a.wMan; a.wAuto = true; } if (r.curve) { a.curve = r.curve; const pts = cvPts(r.curve); if (pts) a.curvePts = pts; } a.src = 'xlsx'; };
+    if (m) { Object.assign(m, f); apply(m); } else { const a = Object.assign({ id: idOf[r.key], pid, w: 0, wAuto: true }, f); apply(a); DB.act.push(a); }
+  });
+  const dropIds = new Set(S6.drop.map(a => a.id)), dropped = S6.drop.filter(a => a.lvl >= 4).map(a => a.code);
+  DB.act = DB.act.filter(a => !dropIds.has(a.id));
+  wSync(p);
+  const tot = Object.values(S6.per).reduce((a, x) => ({ add: a.add + x.add, upd: a.upd + x.upd, drop: a.drop + x.drop, kept: a.kept + x.kept }), { add: 0, upd: 0, drop: 0, kept: 0 });
+  hist(pid, `Schedule: Excel import (${esc(SX.file)}) — ${rows.length} activities into ${b.summary.length} milestone(s): ${tot.add} new, ${tot.upd} updated in place, ${tot.drop} removed, ${tot.kept} kept (progress / METC link)${dropped.length ? ' — removed: ' + dropped.slice(0, 15).join(', ') + (dropped.length > 15 ? ` +${dropped.length - 15} more` : '') : ''}`);
+  persist(); closeModal(); SX = null; toast(`Excel import: ${tot.add} new, ${tot.upd} updated, ${tot.drop} removed in ${b.summary.length} milestone(s)`); planRender();
+}
+
+/* ---------- buttons on the Schedule page ---------- */
+(function () {
+  const __sch = ROUTES.schedule, MARKH = 'L3 → L6 schedule</h3>', SP = '<span class="sp"></span>';
+  ROUTES.schedule = function (id) {
+    const html = __sch.apply(this, arguments);
+    const i = html.indexOf(MARKH); if (i < 0) return html;
+    const j = html.indexOf(SP, i); if (j < 0) return html;
+    let c = null; try { c = planCtx('schedule', id); } catch (e) { }
+    const p = c && c.p; if (!p) return html;
+    const has = actOf(p.id).length > 0, ed = canEdit(['Project Control']);
+    const btns = `<button class="btn sm" type="button" title="${has ? 'Download the schedule as an Excel workbook' : 'No schedule yet — downloads an Excel template to fill in'}" onclick="sxExport(${p.id})">⬇ ${has ? 'Export Excel' : 'Excel template'}</button>${ed ? `<button class="btn sm" type="button" title="Read the schedule from an Excel workbook" onclick="sxOpen(${p.id})">⬆ Import Excel</button>` : ''}`;
+    return html.slice(0, j + SP.length) + btns + html.slice(j + SP.length);
+  };
+})();
+</script>
+
+<script>
+/* ================================================================
+   CLEAR LIST BESIDE EVERY BULK UPLOAD                    build 2026-10-22a · CLEARLIST
+   ----------------------------------------------------------------
+   A red "Clear list" button sits next to each bulk-upload button:
+     Project cost      — ERP extract / HR manpower list (each tab on its own)
+     Contract cost     — ERP extract / HR manpower list (each tab on its own)
+     METC list · MDRL register · Contract SOR (rate schedule)
+     Order tracking (CFS) · Action Tracker import · Schedule (P6 / Excel)
+   Pressing it opens a WARNING first: what will be deleted, what is kept
+   and why, a "Download backup (.xlsx)" button, and an "I understand this
+   cannot be undone" tick that must be ticked before the red Clear button
+   works. Same people who may upload may clear. Every clear is written
+   to the project / contract history with the count.
+   Rows that carry work done elsewhere are never silently destroyed:
+     METC     — items already sourced (PR / PO / delivered) are ARCHIVED
+                (restorable from the Archived tab), not deleted
+     Orders   — PO lines with priced SOR lines, progress, manhours or cost
+                booked to the PO are ARCHIVED, not deleted
+     Schedule — activities with progress or a METC link stay (same rule
+                as the P6 import)
+   S-curve history already has its own Clear (CPO), so it is not repeated.
+   ================================================================ */
+let CLR = null;
+const clrCode = id => { const p = pById(+id); return p ? p.code : String(id); };
+function clrHasWork(o) {
+  const cid = o.cid, po = o.po;
+  return (o.lines || []).length > 0 || (o.prog || []).length > 0 ||
+    DB.mhr.some(r => r.pid === cid && po && r.po === po) || DB.ccost.some(c => c.cid === cid && po && c.po === po);
+}
+function clrMetcStarted(x) { return (x.st && x.st !== 'Not started') || !!x.pr || !!x.po || !!x.recv; }
+
+/* what each list is, who may clear it, and what clearing does */
+function clrPlan(kind, id, arg) {
+  id = +id;
+  if (kind === 'cu') {
+    if (!canEdit(CU_ENTRY)) return { err: 'Blocked: Project Control or the Project Engineer clears project cost' };
+    const rows = DB.cost.filter(c => c.pid === id && c.src === arg);
+    return { title: `${arg === 'ERP' ? 'ERP cost' : 'HR manpower'} list · ${clrCode(id)}`, what: `${arg === 'ERP' ? 'ERP cost lines' : 'manpower cost lines'} of this project`, del: rows, keep: [], hid: id,
+      note: 'Spent, utilisation, CPI and EAC recalculate without these lines. MISC entries and the other upload tab are not touched.',
+      go: () => { DB.cost = DB.cost.filter(c => !(c.pid === id && c.src === arg)); } };
+  }
+  if (kind === 'cc') {
+    if (!canEdit(CC_ENTRY)) return { err: 'Blocked: Project Control or the Project Engineer clears contract cost' };
+    const rows = DB.ccost.filter(c => c.cid === id && c.src === arg);
+    return { title: `${arg === 'ERP' ? 'ERP cost' : 'HR manpower'} list · ${clrCode(id)}`, what: `${arg === 'ERP' ? 'ERP cost lines' : 'manpower cost lines'} of this contract`, del: rows, keep: [], hid: id,
+      note: 'Contract cost totals recalculate without these lines. MISC entries and the other upload tab are not touched.',
+      go: () => { for (let i = DB.ccost.length - 1; i >= 0; i--) { const c = DB.ccost[i]; if (c.cid === id && c.src === arg) DB.ccost.splice(i, 1); } } };
+  }
+  if (kind === 'mt') {
+    if (!canEdit(['Project Engineer'])) return { err: 'Blocked: only the Project Engineer clears the METC list' };
+    const rows = metcOf(id), keep = rows.filter(clrMetcStarted), del = rows.filter(x => !clrMetcStarted(x));
+    return { title: `METC list · ${clrCode(id)}`, what: 'METC items not yet sourced', del, keep, keepAct: 'archive', keepWhy: 'already sourced (PR / PO / delivered)', keepTxt: k => `${k} item${k > 1 ? 's are' : ' is'} already sourced (PR / PO / delivered), so ${k > 1 ? 'they are' : 'it is'} <b>archived</b> instead — restorable from the Archived tab.`, hid: id,
+      note: 'Store allocations for these items are released back to the Company Store.',
+      go: () => { const d = new Set(del); DB.metc = DB.metc.filter(x => !d.has(x)); keep.forEach(x => { x.arc = true; x.alloc = 0; }); } };
+  }
+  if (kind === 'md') {
+    const p = pById(id), o = p ? wfObj('mdrl', p) : {};
+    if (!(p && editOpen('mdrl', p) && o.status !== 'CPO Approved' && canEdit(['Project Engineer']))) return { err: 'Blocked: only the Project Engineer clears the MDRL, while it is still being prepared' };
+    const rows = mdrlOf(id);
+    return { title: `MDRL register · ${clrCode(id)}`, what: 'documents in this MDRL', del: rows, keep: [], hid: id,
+      note: 'Milestone links, finish dates and issue history on these documents are deleted with them. Re-import the template to start again.',
+      go: () => { DB.mdrl = DB.mdrl.filter(d => d.pid !== id); } };
+  }
+  if (kind === 'su') {
+    if (!canEdit(SOR_EDIT)) return { err: 'Blocked: Project Control or the Project Services Coordinator clears the rate schedule' };
+    if (sorLocked(id)) return { err: 'Blocked: this rate schedule is CPO approved — open a revision first' };
+    const rows = sorOf(id);
+    return { title: `Schedule of rates · ${clrCode(id)}`, what: 'rate lines in this contract’s SOR', del: rows, keep: [], hid: id, cb: true,
+      note: 'PO lines already priced keep the rates saved on them. New pricing needs a re-imported SOR.',
+      go: () => { DB.sor = DB.sor.filter(l => l.cid !== id); } };
+  }
+  if (kind === 'cfs') {
+    if (!ORD_REG.includes(role())) return { err: 'Blocked: PSC, PC, PE, PM, HOD or CPO clears order tracking' };
+    const rows = ordOf(id), keep = rows.filter(clrHasWork), del = rows.filter(o => !clrHasWork(o));
+    return { title: `Order tracking (CFS) · ${clrCode(id)}`, what: 'PO lines with no work recorded', del, keep, keepAct: 'archive', keepWhy: 'work recorded on the PO', keepTxt: k => `${k} PO line${k > 1 ? 's have' : ' has'} priced SOR lines, progress, manhours or cost booked to the PO, so ${k > 1 ? 'they are' : 'it is'} <b>archived</b> instead — re-importing the CFS restores ${k > 1 ? 'them' : 'it'}.`, hid: id,
+      note: 'Re-import the CFS to load the orders again.',
+      go: () => { const d = new Set(del); DB.ord = DB.ord.filter(o => !d.has(o)); keep.forEach(o => { o.arc = true; oLog(o, 'Order list cleared — archived (work recorded on it)'); }); } };
+  }
+  if (kind === 'abk') {
+    if (!canEdit(ABK_ROLES)) return { err: 'Blocked: the PM, Project Control, Project Engineer, PSC, HOD or CPO clears the Action Tracker' };
+    const all = actsOf(id), imp = all.filter(a => a.imp), mode = arg === 'all' ? 'all' : 'imp', rows = mode === 'all' ? all : imp;
+    return { title: `Action Tracker · ${clrCode(id)}`, what: mode === 'all' ? 'actions in this project — imported AND raised by hand' : 'actions that came from an Excel import', del: rows, keep: [], hid: id, modes: { imp: imp.length, all: all.length }, mode,
+      note: mode === 'all' ? 'Actions raised from meetings, issues and by hand go too, and disappear from everyone’s My Actions.' : 'Actions raised by hand, from meetings or issues are not touched.',
+      go: () => { const d = new Set(rows); DB.actions = DB.actions.filter(a => !d.has(a)); } };
+  }
+  if (kind === 'sch') {
+    if (!canEdit(['Project Control'])) return { err: 'Blocked: only Project Control clears the schedule' };
+    const A = DB.act.filter(a => a.pid === id), carries = a => (+a.prog || 0) > 0 || DB.metc.some(x => x.act === a.id);
+    const keep = new Set(A.filter(carries).map(a => a.id)); let grew = true;
+    while (grew) { grew = false; A.forEach(a => { if (!keep.has(a.id) && A.some(c => keep.has(c.id) && c.parent === a.id)) { keep.add(a.id); grew = true; } }); }
+    const del = A.filter(a => !keep.has(a.id)), kept = A.filter(a => keep.has(a.id));
+    return { title: `Schedule (L4 – L6) · ${clrCode(id)}`, what: 'L4 – L6 activities of the master schedule', del, keep: kept, keepAct: 'keep', keepWhy: 'progress or a METC link', keepTxt: k => `${k} activit${k > 1 ? 'ies carry' : 'y carries'} progress or a METC link (or sit${k > 1 ? '' : 's'} above one), so ${k > 1 ? 'they stay' : 'it stays'} — the same rule as the P6 import.`, hid: id,
+      note: 'The L3 baseline milestones, the baseline dates already set and the independent schedules are not touched. Weights are recalculated.',
+      go: () => { const d = new Set(del.map(a => a.id)); DB.act = DB.act.filter(a => !d.has(a.id)); const p = pById(id); if (p && typeof wSync === 'function') wSync(p); } };
+  }
+  return { err: 'Nothing to clear here' };
+}
+
+function clrOpen(kind, id, arg) {
+  const P = clrPlan(kind, id, arg); if (P.err) return toast(P.err);
+  if (!(P.modes ? P.modes.all : P.del.length + P.keep.length)) return toast('The list is already empty');
+  CLR = { kind, id: +id, arg, ok: false }; clrRender();
+}
+function clrRender() {
+  const P = clrPlan(CLR.kind, CLR.id, CLR.arg); if (P.err) { closeModal(); return toast(P.err); }
+  const n = P.del.length, k = P.keep.length, arc = P.keepAct === 'archive' ? k : 0, can = !!(n || arc);
+  const modeBox = P.modes ? `<div style="margin-top:12px;display:flex;flex-direction:column;gap:6px">
+      <label class="small" style="display:flex;gap:8px;align-items:center"><input type="radio" name="clrMode" ${P.mode === 'imp' ? 'checked' : ''} onchange="CLR.arg='imp';CLR.ok=false;clrRender()"> Imported actions only (${P.modes.imp})</label>
+      <label class="small" style="display:flex;gap:8px;align-items:center"><input type="radio" name="clrMode" ${P.mode === 'all' ? 'checked' : ''} onchange="CLR.arg='all';CLR.ok=false;clrRender()"> <b>Every</b> action in this project (${P.modes.all})</label></div>` : '';
+  $('#modalRoot').innerHTML = `<div class="mask" onclick="if(event.target===this)closeModal()"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="clrT" style="max-width:620px"><div class="mh"><h3 id="clrT">Clear list — ${esc(P.title)}</h3><button class="x" onclick="closeModal()" aria-label="Close">×</button></div>
+    <div class="mb">
+      <div class="errsum" style="font-size:14px"><b>Warning — this cannot be undone.</b><br>${n ? `<b>${n}</b> ${esc(P.what)} will be <b>permanently deleted</b>.` : `Nothing will be deleted.`}${k ? `<br>${P.keepTxt(k)}` : ''}</div>
+      ${modeBox}
+      <div class="small" style="margin-top:12px;line-height:1.55">${esc(P.note)}</div>
+      <div class="small muted" style="margin-top:8px">Download a backup first if you may need these rows again — it saves exactly what is about to be cleared.</div>
+      <label class="small" style="display:flex;gap:8px;align-items:center;margin-top:14px;font-weight:600"><input type="checkbox" id="clrOk" ${CLR.ok ? 'checked' : ''} onchange="CLR.ok=this.checked;document.getElementById('clrGo').disabled=!this.checked||${!can}"> I understand this cannot be undone</label>
+    </div>
+    <div class="mf"><button class="btn" onclick="clrBackup()">⇩ Download backup (.xlsx)</button><span class="sp"></span><button class="btn" onclick="closeModal()">Cancel</button><button class="btn danger" id="clrGo" style="background:var(--bad);color:#fff;border-color:var(--bad)" ${CLR.ok && can ? '' : 'disabled'} onclick="clrDo()">${n ? `Clear ${n} row${n > 1 ? 's' : ''}` : arc ? `Archive ${arc}` : 'Nothing to clear'}${arc && n ? ` · archive ${arc}` : ''}</button></div></div></div>`;
+}
+function clrBackup() {
+  const P = clrPlan(CLR.kind, CLR.id, CLR.arg); if (P.err) return toast(P.err);
+  if (typeof XLSX === 'undefined') return toast('Excel library did not load — check the connection and reload');
+  const flat = r => { const o = {}; Object.keys(r).forEach(k => { const v = r[k]; o[k] = v == null ? '' : typeof v === 'object' ? JSON.stringify(v) : v; }); return o; };
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(P.del.map(flat)), 'To be deleted');
+  if (P.keep.length) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(P.keep.map(flat)), 'Kept or archived');
+  XLSX.writeFile(wb, `Backup_${String(P.title).replace(/[^\w-]+/g, '_')}_${CFG.TODAY}.xlsx`);
+  toast('Backup downloaded');
+}
+function clrDo() {
+  if (!CLR || !CLR.ok) return toast('Tick “I understand this cannot be undone” first');
+  const P = clrPlan(CLR.kind, CLR.id, CLR.arg); if (P.err) { closeModal(); return toast(P.err); }
+  const n = P.del.length, k = P.keep.length; if (!n && !(P.keepAct === 'archive' && k)) return toast('Nothing to clear');
+  P.go();
+  const msg = `${P.title.split(' · ')[0]} cleared — ${n} deleted${k ? `, ${k} ${P.keepAct === 'archive' ? 'archived' : 'kept'} (${P.keepWhy})` : ''}`;
+  if (P.cb && typeof cbLog === 'function') cbLog(P.hid, msg); else hist(P.hid, msg);
+  persist(); closeModal(); CLR = null; toast(msg); planRender();
+}
+
+/* ---------- the button beside each upload ---------- */
+(function () {
+  const MAP = [
+    [/^cuOpen\((\d+),'(ERP|Manpower)'\)/, m => ['cu', m[1], m[2]]],
+    [/^ccOpen\((\d+),'(ERP|Manpower)'\)/, m => ['cc', m[1], m[2]]],
+    [/^mtOpen\((\d+)\)/, m => ['mt', m[1], '']],
+    [/^mdImportOpen\((\d+),'plan'\)/, m => ['md', m[1], '']],
+    [/^suOpen\((\d+)\)/, m => ['su', m[1], '']],
+    [/^cfsOpen\((\d+)\)/, m => ['cfs', m[1], '']],
+    [/^abkOpen\((\d+)\)/, m => ['abk', m[1], 'imp']],
+    [/^p6Open\((\d+)\)/, m => ['sch', m[1], '']],
+  ];
+  const css = document.createElement('style');
+  css.textContent = '.clrBtn{color:var(--bad-ink,#B02222)!important;border-color:var(--bad,#C62828)!important;background:var(--surface,#fff)!important;margin-left:6px}.clrBtn:hover{background:var(--bad-bg,#FDECEC)!important}';
+  document.head.appendChild(css);
+  function scan(root) {
+    (root || document).querySelectorAll('button[onclick]').forEach(b => {
+      if (b.dataset.clr) return; const oc = (b.getAttribute('onclick') || '').trim();
+      for (const [re, f] of MAP) {
+        const m = oc.match(re); if (!m) continue;
+        b.dataset.clr = '1';
+        const [kind, id, arg] = f(m), nb = document.createElement('button');
+        nb.type = 'button'; nb.className = 'btn clrBtn' + (b.classList.contains('sm') ? ' sm' : '');
+        nb.title = 'Delete every row this upload created — you will be warned first';
+        nb.textContent = '✕ Clear list';
+        nb.setAttribute('onclick', `clrOpen('${kind}',${+id},'${arg}')`);
+        b.insertAdjacentElement('afterend', nb);
+        break;
+      }
+    });
+  }
+  let t = null;
+  const mo = new MutationObserver(() => { clearTimeout(t); t = setTimeout(() => scan(document), 30); });
+  const start = () => { scan(document); mo.observe(document.body, { childList: true, subtree: true }); };
+  if (document.body) start(); else document.addEventListener('DOMContentLoaded', start);
 })();
 </script>
 

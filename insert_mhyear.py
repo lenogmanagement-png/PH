@@ -2,7 +2,7 @@ import sys, base64
 
 PATH = "public/index.html"
 BLOCK = base64.b64decode(open("mhyear_block_b64.txt").read().strip()).decode("utf-8")
-MARK = "build 2026-10-21c"
+MARK = "build 2026-10-21d · MHYEAR"
 ANCHOR = """<script>
 /* ================================================================
    SITE SUPERVISORY ROLES"""
