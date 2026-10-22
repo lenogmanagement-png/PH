@@ -30,6 +30,8 @@ const STORES = [
   'fte', 'fteCfg',
   /* Roles, RASCI & Access overrides — was missing, so access changes were lost on reload (AUTOSAVE2) */
   'acc',
+  /* Workspace > Manpower Pool (install_mpool_store.py, 2026-10-22d) */
+  'mpool', 'mpoolCfg',
 ];
 /* 'users' is deliberately not here. The user directory is derived from hub_auth
    by the server on every page load, so it is never written through /api/state —
