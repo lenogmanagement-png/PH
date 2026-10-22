@@ -452,7 +452,7 @@ const CFG = {
      overdue alerts, update cadence, the S-curve as-of point, document ageing,
      the LAP week and every watch list — so it must be the real date, in Labuan
      time, not the machine's UTC date and not a frozen prototype constant. */
-  BUILD: '2026-10-22b',      /* shown in Setup and on the as-of badge — check this after a republish */
+  BUILD: '2026-10-22c',      /* shown in Setup and on the as-of badge — check this after a republish */
   TODAY: (() => {
     try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur' }).format(new Date()); }
     catch (e) { return new Date(Date.now() + 288e5).toISOString().slice(0, 10); }   /* UTC+8, no DST in Malaysia */
@@ -985,13 +985,13 @@ function dashProjects() {
       ${kpi('Spent', RM(spentO), `ERP + Manpower + MISC · ${appr ? pct(sum(base, x => x.m.spent) / appr * 100, 0) : '—'} of approved budget`, 'fin')}
       ${kpi('Profit', RM(profit), `contract value − spent to date · margin ${value ? pct(profit / value * 100, 1) : '—'} · planned ${RM(planProfit)} at approved budget`, (profit < 0 ? 'bad ' : '') + 'fin')}
     </div>
-    <div class="mt">
-      ${card(typeof canSee === 'function' && !canSee('commercial') ? 'Progress' : 'Progress &amp; Cost', pcTable(M), { note: 'worst first', src: 'milestones (weight × progress) · cost ledger (HOD Approved) · <code>computeMetrics()</code>' })}
-    </div>
     <div class="grid g3 mt">
       ${card('Health Status', donut([{ n: 'On track', v: hc.on_track, c: 'var(--good)' }, { n: 'At risk', v: hc.at_risk, c: 'var(--warn)' }, { n: 'Delayed', v: hc.delayed, c: 'var(--bad)' }, { n: 'Not set up (no baseline / WBS)', v: hc.nowbs, c: 'var(--c4)' }, { n: 'In register review', v: hc.planning, c: 'var(--c1)' }, { n: 'Completed', v: hc.completed, c: 'var(--c6)' }], M.length, 'projects'), { src: `derived from SPI · ≥${CFG.spi.onTrack} on track · ≥${CFG.spi.atRisk} at risk` })}
       ${card('Project Location', `<table class="t"><thead><tr><th>Site</th><th class="n">Projects</th><th class="n">Value</th><th>Share</th></tr></thead><tbody>${regions.map(r => { const xs = M.filter(x => x.p.site === r), v = sum(xs, x => x.m.contractValue); return `<tr><td><b>${r}</b></td><td class="n">${xs.length}</td><td class="n">${RMc(v)}</td><td style="width:35%"><div class="progress"><i style="width:${v / value * 100}%"></i></div></td></tr>`; }).join('')}</tbody></table>`, { np: true, src: 'project register · site' })}
       ${card('Project Value Awarded — By Month', legend([{ n: 'Base contract value', c: 'var(--brand-2)' }]) + combo({ labels: awardK.map(ymLabel), bars: [{ n: 'Awarded', c: 'var(--brand-2)', v: awarded }], h: 200, fmtL: fmtM, W: 380 }), { fin: 1, src: 'project register · award date · base value' })}
+    </div>
+    <div class="mt">
+      ${card(typeof canSee === 'function' && !canSee('commercial') ? 'Progress' : 'Progress &amp; Cost', pcTable(M), { note: 'worst first', src: 'milestones (weight × progress) · cost ledger (HOD Approved) · <code>computeMetrics()</code>' })}
     </div>
     <div class="mt">${phaseCal(M)}</div>
     <div class="grid g2 mt">
@@ -7137,6 +7137,13 @@ const __seedOrd = seedExec; seedExec = function () { __seedOrd(); seedOrd(); };
   .spStats .k{font-size:11px;color:var(--ink-3);text-transform:uppercase;letter-spacing:.5px}
   .spStats .v{font-size:18px;font-weight:700;font-variant-numeric:tabular-nums}
   .spStats .d{font-size:11.5px;color:var(--ink-3)}
+.pfOgt{display:flex;gap:8px;align-items:center;padding:10px 14px;border-bottom:1px solid var(--line)}
+.pfOgT .pfOgh{cursor:pointer;background:var(--surface-2);border-top:1px solid var(--line)}
+.pfOgT .pfOgh:hover,.pfOgT .pfOgh:focus-visible{background:var(--line-2);outline:none}
+.pfOgT .pfOgd{display:none}
+.pfOgT .pfOg.open .pfOgd{display:table-row}
+.pfOgT .pfCar{display:inline-block;width:1.1em;transition:transform .15s}
+.pfOgT .pfOg.open .pfCar{transform:rotate(90deg)}
 </style>
 <script>
 /* ================================================================
@@ -7254,14 +7261,41 @@ function spRangeCtl(rows, R) {
 }
 /* 22b — Overdue claims (CEO view): every claim past its baseline date, or stuck awaiting certification / payment, with its remark.
    Same clOverdue() the Milestone Tracker uses. Values sit in .fin cells, so roles without commercial access still see WHAT is late, not the money. */
-function pfOverdueClaims() {
+S.pfOd = S.pfOd || {};   /* project id -> true when its group is expanded (default: collapsed) */
+function pfOdTog(pid) {
+  S.pfOd[pid] = !S.pfOd[pid];
+  const g = document.getElementById('pfOg' + pid); if (g) g.classList.toggle('open', !!S.pfOd[pid]);
+  const h = g && g.querySelector('.pfOgh'); if (h) h.setAttribute('aria-expanded', S.pfOd[pid] ? 'true' : 'false');
+}
+function pfOdAll(open) {
+  document.querySelectorAll('#pfOdClaims .pfOg').forEach(g => { const id = g.id.slice(4); S.pfOd[id] = !!open; g.classList.toggle('open', !!open); const h = g.querySelector('.pfOgh'); if (h) h.setAttribute('aria-expanded', open ? 'true' : 'false'); });
+}
+function pfOverdueClaims(printing) {
   const T = CFG.TODAY, rows = [];
   DB.claims.forEach(c => { const p = pById(c.pid); if (!p || p.status === 'completed' || !INPORT(p) || (S.pid !== 'all' && p.id != S.pid)) return; const od = clOverdue(c, T); if (od) rows.push({ c, p, od }); });
-  rows.sort((x, y) => y.od.days - x.od.days || String(x.p.code).localeCompare(String(y.p.code)));
-  const ex = canSee('commercial') ? ` · <span class="fin">${RMc(sum(rows, r => r.c.value))} outstanding</span>` : '';
-  const body = rows.length ? `<div class="tw"><table class="t"><thead><tr><th>Project</th><th>Claim</th><th>Milestone</th><th>Baseline date</th><th class="n">Days late</th><th>Overdue</th><th>Held at</th><th class="n fin">Value</th><th>Remark</th></tr></thead><tbody>${rows.map(({ c, p, od }) => `<tr class="cl" onclick="go('#/mstrack/${p.id}')"><td><span class="mono">${esc(p.code)}</span><div class="small muted">${esc(p.name)}</div></td><td class="mono">${esc(c.no)}</td><td>${esc(c.desc || '—')}</td><td>${fmtD(od.due)}</td><td class="n"><b style="color:var(--bad-ink)">${od.days} d</b></td><td><span class="b bad">${od.k}</span></td><td class="small">${esc(clHeldAt(c))}</td><td class="n fin">${RM(c.value)}</td><td class="small">${c.remark ? `${esc(c.remark)}<div class="muted">${fmtD(c.remarkOn)} · ${esc(c.remarkBy || '')}</div>` : '<span class="muted">no remark yet</span>'}</td></tr>`).join('')}</tbody></table></div>`
+  const G = {}; rows.forEach(r => { (G[r.p.id] = G[r.p.id] || { p: r.p, r: [] }).r.push(r); });
+  const groups = Object.values(G); groups.forEach(g => g.r.sort((x, y) => y.od.days - x.od.days || String(x.c.no).localeCompare(String(y.c.no))));
+  groups.sort((x, y) => y.r[0].od.days - x.r[0].od.days || String(x.p.code).localeCompare(String(y.p.code)));
+  const money = canSee('commercial');
+  const ex = money ? ` · <span class="fin">${RMc(sum(rows, r => r.c.value))} outstanding</span>` : '';
+  const one = groups.length === 1;
+  const kinds = g => { const k = {}; g.r.forEach(({ od }) => { const n = od.k.replace(' overdue', '').toLowerCase(); k[n] = (k[n] || 0) + 1; }); return Object.entries(k).map(([n, v]) => `${v} ${n}`).join(' · '); };
+  const grp = g => {
+    const open = printing || one || S.pfOd[g.p.id], withR = g.r.filter(x => x.c.remark).length;
+    return `<tbody class="pfOg ${open ? 'open' : ''}" id="pfOg${g.p.id}">
+      <tr class="pfOgh" ${printing ? '' : `onclick="pfOdTog('${g.p.id}')" tabindex="0" role="button" aria-expanded="${open ? 'true' : 'false'}" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();pfOdTog('${g.p.id}')}"`}>
+        <td colspan="3"><span class="pfCar" aria-hidden="true">▸</span><span class="mono"><b>${esc(g.p.code)}</b></span> <span class="small muted">${esc(g.p.name)}</span></td>
+        <td class="n"><b style="color:var(--bad-ink)">${g.r[0].od.days} d</b><div class="small muted">oldest</div></td>
+        <td><span class="b bad">${g.r.length} overdue</span><div class="small muted">${kinds(g)}</div></td>
+        <td></td>
+        <td class="n fin">${RM(sum(g.r, x => x.c.value))}</td>
+        <td class="small muted">${withR} of ${g.r.length} with remark</td></tr>
+      ${g.r.map(({ c, p, od }) => `<tr class="pfOgd cl" onclick="go('#/mstrack/${p.id}')"><td class="mono">${esc(c.no)}</td><td>${esc(c.desc || '—')}</td><td>${fmtD(od.due)}</td><td class="n"><b style="color:var(--bad-ink)">${od.days} d</b></td><td><span class="b bad">${od.k}</span></td><td class="small">${esc(clHeldAt(c))}</td><td class="n fin">${RM(c.value)}</td><td class="small">${c.remark ? `${esc(c.remark)}<div class="muted">Updated ${fmtD(c.remarkOn)}</div>` : '<span class="muted">no remark yet</span>'}</td></tr>`).join('')}</tbody>`;
+  };
+  const tools = printing || groups.length < 2 ? '' : `<div class="pfOgt"><button class="btn sm" onclick="pfOdAll(true)">Expand all</button><button class="btn sm" onclick="pfOdAll(false)">Collapse all</button><span class="small muted">${groups.length} projects · click a project to open its claims</span></div>`;
+  const body = rows.length ? `${tools}<div class="tw"><table class="t pfOgT"><thead><tr><th>Claim</th><th>Milestone</th><th>Baseline date</th><th class="n">Days late</th><th>Overdue</th><th>Held at</th><th class="n fin">Value</th><th>Remark</th></tr></thead>${groups.map(grp).join('')}</table></div>`
     : '<div class="empty" style="color:var(--good-ink)">No overdue claims — every claim is on or ahead of the baseline claim schedule.</div>';
-  return `<div class="mt" id="pfOdClaims">${card('Overdue claims', body, { np: true, note: `${rows.length} claim(s)${ex}`, src: 'baseline claim schedule · Execute → Project Services → Milestone Tracker · submission = past baseline date · certification = no certificate ' + CFG.claimCertDays + ' d after submission · payment = unpaid past payment terms' })}</div>`;
+  return `<div class="mt" id="pfOdClaims">${card('Overdue claims', body, { np: true, note: `${rows.length} claim(s) · ${groups.length} project(s)${ex}`, src: 'baseline claim schedule · Execute → Project Services → Milestone Tracker · submission = past baseline date · certification = no certificate ' + CFG.claimCertDays + ' d after submission · payment = unpaid past payment terms' })}</div>`;
 }
 function pfSpendCard() {
   const t = pfTotals(), rows = [].concat(...t.P.map(spendRows), ...t.C.map(spendRows));
@@ -7435,7 +7469,7 @@ const __dash = ROUTES.dashboard;
 ROUTES.dashboard = () => {
   const h = __dash();
   const bar = !canSee('commercial') ? '' : `<div class="pfBar"><button class="btn sm" onclick="pfPrintOpen()">⎙ Print portfolio report</button><span class="small muted">prints both the project and the contract portfolio — for the CEO pack</span></div>`;
-  return h.replace(/(<div class="tabbox">)/, pfTopCards() + pfOverdueClaims() + pfSpendCard() + bar + '$1');
+  return h.replace(/(<div class="tabbox">)/, pfTopCards() + pfSpendCard() + bar + '$1') + pfOverdueClaims();   /* overdue claims sit at the very bottom (22c) */
 };
 /* ---------------- printed report ---------------- */
 S.pfRep = { period: 'Monthly', by: '', note: '' };
@@ -7465,7 +7499,6 @@ function pfPrint() {
   const html = `${head(1)}
     ${f.note ? `<div class="cmt"><b>CPO commentary</b><br>${esc(f.note).replace(/\n/g, '<br>')}</div>` : ''}
     ${pfTopCards()}
-    ${pfOverdueClaims()}
     ${pfSpendCard()}
     <div class="prSec">Section 1 · Project portfolio — ${t.P.length} active / in review, ${PRJ().filter(p => p.status === 'completed').length} completed</div>
     <div id="prPrj">${prj}</div>
@@ -7473,6 +7506,7 @@ function pfPrint() {
     ${head(2, 'Contract Portfolio')}
     <div class="prSec">Section 2 · Contract portfolio — ${t.C.length} live term contracts</div>
     <div id="prCon">${con}</div>
+    ${pfOverdueClaims(true)}
     <div class="sign"><div>Prepared by — ${esc(f.by || role())}<br>Chief Project Officer<br><br>Date: ____________</div><div>Reviewed by<br>Chief Executive Officer<br><br>Date: ____________</div><div>Distribution<br>CEO · HOD Project · Finance</div></div>
     <div class="foot">Generated from LENOG Project Hub v2 on ${fmtD(CFG.TODAY)} · every figure is derived from the register, baselines, cost ledgers and order tracking — no manually typed progress or spend.</div>`;
   let root = $('#printRoot'); if (!root) { root = document.createElement('div'); root.id = 'printRoot'; document.body.appendChild(root); }
