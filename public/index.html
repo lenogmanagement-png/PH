@@ -836,7 +836,7 @@ const MOD = {
   dashboard: { g: 'Overview', ic: '▦', t: 'Portfolio Dashboard', m: 1 },
   actions: { g: 'Overview', ic: '☑', t: 'My Actions', m: 1 },
   cockpit: { g: 'Overview', ic: '◎', t: 'Project Cockpit', m: 1 },
-  register: { g: 'Initiate', ic: '⊕', t: 'Project Register', m: 2, flow: ['Draft', 'Submitted', 'HOD Reviewed', 'CPO Approved'], gates: ['Project code auto-issued on submit (LENOG-{Code}) and immutable', 'HOD review mandatory before CPO sees it', 'Rejection requires a reason; returns to Draft with history kept'] },
+  register: { g: 'Initiate', ic: '⊕', t: 'Project Register', m: 2, flow: ['Draft', 'Submitted', 'HOD Reviewed', 'CPO Approved'], gates: ['Project code auto-issued on submit (LENOG-{Code}); changes only through an approved revision', 'HOD review mandatory before CPO sees it', 'Rejection requires a reason; returns to Draft with history kept'] },
   budget: { g: 'Initiate', ic: '▭', t: 'Budget & Baseline', m: 2, flow: ['Draft', 'Submitted', 'CPO Approved', 'Baseline Locked'], gates: ['Cannot submit until Project Register is CPO Approved', 'Monthly plan must sum to lumpsum (±0)', 'Locked baseline changes only through a change request (re-baseline), never by editing', 'CPI / EAC withheld until baseline is locked'] },
   wbs: { g: 'Plan', ic: '⋮', t: 'WBS & Milestones', m: 2, flow: ['Planned', 'In Progress', 'Completed', 'Claimed'], gates: ['Milestone weights must total 100 %', 'Every milestone sits under a WBS code', 'Completion requires evidence document (MDRL link)', 'Project progress = Σ weight × milestone progress — never typed'] },
   schedule: { g: 'Plan', ic: '▤', t: 'Schedule & LAP', m: 4, flow: ['Draft', 'Submitted to PSC', 'PSC Reviewed', 'HOD Approved'], gates: [`Submission cut-off ${CFG.lapCutoff}`, 'Max 2 revision rounds, then escalates to HOD', 'Reviewer identity taken from login — never from the form'] },
@@ -1366,7 +1366,7 @@ function renderReg(keepScroll) {
         <button type="button" class="${isC ? 'on' : ''}" onclick="rfKind('Contract')" ${RF.locked ? 'disabled' : ''}><b>Contract</b><span>Term agreement · POs / call-outs against a ceiling · no budget gate</span></button>
       </div>
       <div class="fsec"><h4>Identification</h4><div class="form">
-        ${L('code', 'Code', inp('code', 'text', '', RF.locked ? 'readonly' : ''), 's2', RF.locked ? 'Locked — issued at first submission' : 'Auto-issued · editable only in draft')}
+        ${L('code', 'Code', inp('code', 'text', '', RF.locked && !RF.revising ? 'readonly' : ''), 's2', RF.revising ? 'Editable in a revision — HOD and CPO approve the change. Numbers already issued (progress updates, post mortem…) keep the old code.' : RF.locked ? 'Locked — issued at first submission' : 'Auto-issued · editable only in draft')}
         ${L('type', isC ? 'Contract type' : 'Project type', sel('type', PROJECT_TYPES), 's2')}
         ${L('poLoa', 'Client PO / LOA no.', inp('poLoa', 'text', 'PO or LOA number'), 's2', 'Checked for duplicates', false)}
         ${L('title', (isC ? 'Contract' : 'Project') + ' title', inp('title', 'text', 'Full title as per client document'), 's6')}
@@ -1983,7 +1983,7 @@ function planScore(p) {
   const mp = loadOf(p.id, 'mp'), m = metcSum(p), c = crewSum(p);
   return {
     sched: (() => { const r = schReady(p); return { pct: Math.round((r.n - r.open) / r.n * 100), label: r.ok ? 'Ready' : r.open + ' check(s) open' }; })(), load: { pct: mp.length ? 100 : 0, label: mp.length ? `${mp.length} roles` : 'not planned' },
-    metc: { pct: m.n ? Math.round(m.ready) : 0, label: m.n ? `${pct(m.ready, 0)} ready` : 'no items' }, mdrl: { pct: flowPct('mdrl'), label: st('mdrl') },
+    metc: { pct: m.n ? Math.round(m.ready) : 0, label: m.n ? `${pct(m.ready, 0)} ready` : 'no items' }, mdrl: mdrlSkipped(p) ? { pct: 100, label: 'Not required' } : { pct: flowPct('mdrl'), label: st('mdrl') },
     crew: { pct: c.need ? Math.round(c.readyPct) : 0, label: c.need ? `${c.ready}/${c.need} ready` : 'no crew' }, risk: { pct: flowPct('risk'), label: st('risk') }
   };
 }
@@ -2845,7 +2845,7 @@ function g3Checks(p) { const m = metcSum(p), c = crewSum(p), xs = metcOf(p.id), 
     { ok: m.n > 0 && m.nolink === 0, t: 'Every METC item linked to an activity (need date from schedule)', d: `${m.nolink} unlinked` },
     { ok: soonNeed.every(x => metcReady(x) >= 100 || (x.eta && x.eta <= metcNeed(x))), t: `METC needed in first ${CFG.needSoonDays} days is ready or arrives in time`, d: `${soonNeed.filter(x => !(metcReady(x) >= 100 || (x.eta && x.eta <= metcNeed(x)))).length} at risk` },
     { ok: !earlyShort.length, t: `Crew for first ${CFG.needSoonDays} days named, confirmed, documents valid`, d: earlyShort.length ? earlyShort.map(l => l.name).join(', ') + ' short' : 'ok' },
-    { ok: wfObj('mdrl', p).status === 'Client Approved', t: 'MDRL approved by client (document baseline)', d: wfObj('mdrl', p).status },
+    { ok: mdrlSkipped(p) || wfObj('mdrl', p).status === 'Client Approved', t: 'MDRL approved by client (document baseline) — or not required', d: mdrlSkipped(p) ? 'not required' : wfObj('mdrl', p).status },
     { ok: wfObj('risk', p).status === 'CPO Approved' && !risksOf(p.id).some(r => r.st === 'Proposed'), t: 'Risk register approved by CPO, nothing pending review', d: wfObj('risk', p).status }
   ]; }
 function handoffs(p) { const H = [], add = (from, to, t, href, sev = 'warn') => H.push({ from, to, t, href, sev });
@@ -2853,9 +2853,9 @@ function handoffs(p) { const H = [], add = (from, to, t, href, sev = 'warn') => 
   const cs = crewSum(p); if (mp.length && cs.ready < cs.need) add('Project Control', 'Project Services', `Loading needs ${cs.need} people at peak — ${cs.ready} fully ready`, `#/manpower/${p.id}`);
   const nl = metcOf(p.id).filter(x => !x.act); if (nl.length) add('Project Control', 'Project Delivery', `${nl.length} METC item(s) not linked to a schedule activity — no need date`, `#/metc/${p.id}`);
   const late = metcOf(p.id).filter(metcLate); if (late.length) add('Project Delivery', 'Project Control', `${late.length} METC item(s) arrive after the activity needs them — re-sequence or expedite`, `#/metc/${p.id}`, 'bad');
-  const ms = wfObj('mdrl', p).status; if (ms === 'PSC Review') add('Project Delivery', 'Project Services', 'MDRL waiting for Project Services review', `#/mdrl/${p.id}`);
+  const ms = mdrlSkipped(p) ? '' : wfObj('mdrl', p).status; if (ms === 'PSC Review') add('Project Delivery', 'Project Services', 'MDRL waiting for Project Services review', `#/mdrl/${p.id}`);
   if (ms === 'PSC Reviewed') add('Project Services', 'Client', 'MDRL reviewed — submit to client', `#/mdrl/${p.id}`);
-  const ev = blCl(p.id).filter(c => /JCT|ITP|MRR/.test(c.ev) && c.ms && !mdrlOf(p.id).some(d => d.ms === c.ms)); if (ev.length) add('Project Delivery', 'Project Control', `${ev.length} claim(s) need document evidence with no MDRL deliverable`, `#/mdrl/${p.id}`);
+  const ev = mdrlSkipped(p) ? [] : blCl(p.id).filter(c => /JCT|ITP|MRR/.test(c.ev) && c.ms && !mdrlOf(p.id).some(d => d.ms === c.ms)); if (ev.length) add('Project Delivery', 'Project Control', `${ev.length} claim(s) need document evidence with no MDRL deliverable`, `#/mdrl/${p.id}`);
   const pr = risksOf(p.id).filter(r => r.st === 'Proposed'); if (pr.length) add('All sections', 'PM', `${pr.length} proposed risk(s) waiting for a review session`, `#/risks/${p.id}`, 'info');
   return H; }
 function watch(p) { const T = CFG.TODAY, W = CFG.watchDays * 2, in_ = d => d && d >= T && days(T, d) <= W, out = [];
@@ -2881,7 +2881,7 @@ alerts = function () {
   DB.projects.filter(planable).forEach(p => {
     const inPlan = p.phase === 'Planning';
     if (inPlan) {
-      wfNext('sched', p).concat(wfNext('mdrl', p), wfNext('risk', p), wfNext('ready', p)).forEach(t => { const k = Object.keys(WF).find(k => WF[k].tr.includes(t)); const o = wfObj(k, p); if (['Draft', 'Open for input', 'Planning', 'Client Approved', 'Approved', 'CPO Approved'].includes(o.status) && t.k !== 'session') return; if (t.k === 'session' && !risksOf(p.id).some(r => r.st === 'Proposed')) return; if (/return|revise/.test(t.k)) return; add({ sev: k === 'ready' ? 'bad' : 'warn', mod: WF[k].mod, href: `#/${WF[k].mod}/${p.id}`, pid: p.id, roles: t.roles, t: `${WF[k].name}: ${t.l.toLowerCase()}`, d: `${p.code} · ${o.status}`, act: t.l }); });
+      wfNext('sched', p).concat(mdrlSkipped(p) ? [] : wfNext('mdrl', p), wfNext('risk', p), wfNext('ready', p)).forEach(t => { const k = Object.keys(WF).find(k => WF[k].tr.includes(t)); const o = wfObj(k, p); if (['Draft', 'Open for input', 'Planning', 'Client Approved', 'Approved', 'CPO Approved'].includes(o.status) && t.k !== 'session') return; if (t.k === 'session' && !risksOf(p.id).some(r => r.st === 'Proposed')) return; if (/return|revise/.test(t.k)) return; add({ sev: k === 'ready' ? 'bad' : 'warn', mod: WF[k].mod, href: `#/${WF[k].mod}/${p.id}`, pid: p.id, roles: t.roles, t: `${WF[k].name}: ${t.l.toLowerCase()}`, d: `${p.code} · ${o.status}`, act: t.l }); });
       const m = metcSum(p); if (m.late) add({ sev: 'bad', mod: 'metc', href: `#/metc/${p.id}`, pid: p.id, roles: ['Project Engineer'], t: `${m.late} METC item(s) late vs need date`, d: `${p.code} · expedite or re-sequence with Project Control`, act: 'Expedite' });
       const ns = metcOf(p.id).filter(x => toBuy(x) > 0 && x.st === 'Not started'); if (ns.length) add({ sev: 'info', mod: 'metc', href: `#/metc/${p.id}`, pid: p.id, roles: ['Project Engineer'], t: `${ns.length} METC item(s) to source — not started`, d: p.code, act: 'Raise PR' });
       if (!loadOf(p.id, 'mp').length) add({ sev: 'warn', mod: 'loading', href: `#/project/${p.id}/plan/loading`, pid: p.id, roles: ['Project Control'], t: 'Manpower loading not prepared', d: `${p.code} · Project Services is waiting for it`, act: 'Prepare loading' });
@@ -3131,7 +3131,7 @@ function docNow(d) {
 function mdKpi(pid) { const D = mdrlOf(pid).filter(d => d.ack !== 'Not Required'), S = D.map(docNow); return { n: D.length, issued: D.filter(d => d.iss.some(c => c.act)).length, done: S.filter(s => s.done).length, client: S.filter(s => /With client/.test(s.t)).length, late: S.filter(s => s.k === 'late').length, resub: S.filter(s => /Resubmit/.test(s.t)).length }; }
 
 /* ---------- Plan-stage checks (override) ---------- */
-mdrlChecks = function (p) { const D = mdrlOf(p.id), ms = blMs(p.id), C = [];
+mdrlChecks = function (p) { if (mdrlSkipped(p)) return [{ ok: true, t: 'MDRL not required for this project', d: p.plan.mdrl.skip.why }]; const D = mdrlOf(p.id), ms = blMs(p.id), C = [];
   C.push({ ok: D.length > 0, t: 'MDRL has deliverables', d: D.length + ' documents' });
   const nos = D.map(d => (d.no || '').trim().toUpperCase()), dup = nos.filter((x, i) => x && nos.indexOf(x) !== i); C.push({ ok: D.every(d => d.no) && !dup.length, t: 'Every document has a unique P-EDMS doc no.', d: dup.length ? 'duplicate ' + [...new Set(dup)].join(', ') : D.filter(d => !d.no).length ? D.filter(d => !d.no).length + ' without no.' : 'ok' });
   const bad = D.filter(d => !d.ftype || !d.ms || !d.iss[0].sch || !d.finish || d.finish < d.iss[0].sch); C.push({ ok: !bad.length, t: 'Every document has file type, milestone, 1st-issue SCH and finish date', d: bad.length ? bad.map(d => d.sn).slice(0, 6).join(', ') + (bad.length > 6 ? '…' : '') + ' incomplete' : 'ok' });
@@ -3144,11 +3144,11 @@ WF.mdrl.tr.find(t => t.k === 'approve').after = (p, o, n) => { o.clientRef = n; 
 /* ---------- PLAN page: establish the register (import or key in) ---------- */
 ROUTES.mdrl = (id) => {
   const c = planCtx('mdrl', id); if (!c.p) return `<div class="ph"><div><div class="crumb">Plan · Project Delivery → Project Services → Client</div><h1>MDRL</h1><div class="sub">Master Document Register List in the LENOG template. Establish every document number, description, file type and planned dates here (key in or import the template), get it reviewed by Project Services and approved by the client. Execution tracking happens in Document Control.</div></div></div>` + c.list;
-  const p = c.p, D = mdrlOf(p.id), ms = blMs(p.id), o = wfObj('mdrl', p), ed = editOpen('mdrl', p) && o.status !== 'CPO Approved' && canEdit(['Project Engineer']);
+  const p = c.p, D = mdrlOf(p.id), ms = blMs(p.id), o = wfObj('mdrl', p), ed = editOpen('mdrl', p) && o.status !== 'CPO Approved' && !o.skip && canEdit(['Project Engineer']);
   const cats = mdCats(p.id), sel = (id, arr, v, fn, blank) => `<select class="ti" id="${id}" onchange="${fn}">${blank ? `<option value="">${blank}</option>` : ''}${arr.map(x => Array.isArray(x) ? `<option value="${x[0]}" ${String(x[0]) === String(v) ? 'selected' : ''}>${esc(x[1])}</option>` : `<option ${x === v ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>`;
   const inp = (id, v, type, fn, cls = '') => `<input class="ti ${cls}" id="${id}" type="${type}" value="${esc(v || '')}" onchange="${fn}">`;
   return planHead(p, 'Project Delivery → Project Services → Client', 'MDRL', `Establish the register in the <b>LENOG MDRL template</b> — key it in here or build it in Excel and <b>import</b>. Each document is tied to a baseline milestone. After client approval the 1st-issue SCH and finish dates become the <b>document baseline</b>, and the register moves to <a href="#/docs/${p.id}">Document Control</a> for execution tracking.`, 'mdrl') +
-    `<div class="grid g-32">${card('MDRL approval', wfBox('mdrl', p) + (o.status === 'Client Approved' ? `<div class="info-box" style="margin-top:8px">Baseline approved — track submissions, kick-backs and acceptance in <a href="#/docs/${p.id}">MDRL Tracking →</a></div>` : ''), { note: 'PE → PSC → client' })}${card('Checks', chkList(mdrlChecks(p)))}</div>
+    `<div class="grid g-32">${card('MDRL approval', (o.skip ? '' : wfBox('mdrl', p)) + mdrlWaiveUI(p, o) + (o.status === 'Client Approved' ? `<div class="info-box" style="margin-top:8px">Baseline approved — track submissions, kick-backs and acceptance in <a href="#/docs/${p.id}">MDRL Tracking →</a></div>` : ''), { note: 'PE → PSC → client' })}${card('Checks', chkList(mdrlChecks(p)))}</div>
     <div class="card mt"><div class="hd"><h3>Register</h3><span class="small muted">${D.length} documents · ${cats.length} categories</span><span class="sp"></span>
       ${ed ? `<button class="btn sm pri" onclick="mdImportOpen(${p.id},'plan')">Import MDRL template (.xlsx)</button>` : ''}</div>
       ${ed ? '' : `<div class="bd" style="padding-bottom:0"><div class="lockbar">🔒 ${canEdit(['Project Engineer']) ? 'MDRL is ' + o.status.toLowerCase() + '. Use Document Control for execution updates, or "Revise MDRL" to change the baseline.' : 'Only the Project Engineer edits the MDRL.'}</div></div>`}
@@ -3172,6 +3172,7 @@ S.dcF = { q: '', cat: 'All', st: 'All' }; S.dcOpen = null;
 ROUTES.docs = (id) => {
   const c = planCtx('docs', id); if (!c.p) return `<div class="ph"><div><div class="crumb">Execute · Project Services</div><h1>MDRL Tracking</h1><div class="sub">Track every document in the approved MDRL: acknowledgement, latest revision, status, classification and up to five issue cycles (SCH / Actual / Returned / Approved code), in the same layout as the LENOG template.</div></div></div>` + c.list;
   const p = c.p, o = wfObj('mdrl', p);
+  if (o.skip) return `<div class="ph"><div><div class="crumb">Execute · Project Services</div><h1>MDRL Tracking</h1></div></div>${headerStrip(p)}<div class="note-box"><b>MDRL not required</b> for this project — ${esc(o.skip.why)}. <a href="#/mdrl/${p.id}">Open MDRL (Plan) →</a></div>`;
   if (o.status !== 'Client Approved') return `<div class="ph"><div><div class="crumb">Execute · Project Services</div><h1>MDRL Tracking</h1></div></div>${headerStrip(p)}<div class="note-box">Document Control opens once the MDRL is <b>approved by the client</b> (currently <b>${esc(o.status)}</b>). <a href="#/mdrl/${p.id}">Open MDRL (Plan) →</a></div>`;
   const D = mdrlOf(p.id), ed = canEdit(['Project Engineer', 'Project Services Coordinator']), K = mdKpi(p.id), f = S.dcF, q = f.q.toLowerCase(), cats = mdCats(p.id);
   const show = D.filter(d => (f.cat === 'All' || d.cat === f.cat) && (!q || (d.no + ' ' + d.title).toLowerCase().includes(q)) && (f.st === 'All' || (f.st === 'late' ? docNow(d).k === 'late' : f.st === 'client' ? /With client/.test(docNow(d).t) : f.st === 'done' ? docNow(d).done : f.st === 'resub' ? /Resubmit/.test(docNow(d).t) : f.st === 'notissued' ? !d.iss.some(x => x.act) : true)));
@@ -5566,6 +5567,30 @@ function pmWaiveUI(p, o, r) {
   if (o.st === 'Closed') return '';
   return can ? `<details class="small" style="margin-top:10px"><summary style="cursor:pointer">Not needed for this project? Waive the post mortem (optional)</summary><div class="actbox" style="margin-top:6px"><textarea id="pmSkipWhy" placeholder="Reason — e.g. short job, no lessons to review"></textarea><div class="btnrow"><button class="btn warnb" onclick="pmSkip(${p.id})">Waive post mortem</button></div></div></details>` : `<div class="small muted" style="margin-top:10px">The post mortem is optional — the Project Manager, HOD or CPO can waive it.</div>`;
 }
+/* MDRL_OPTIONAL — the MDRL is optional: the PE, PM, HOD or CPO can mark it "not required" with a reason (until the client has approved it). A waiver satisfies Gate 3 and Project Closure. */
+const MDRL_WAIVERS = ['Project Engineer', 'Project Control', 'Project Services Coordinator', 'Project Manager', 'HOD', 'CPO'];
+const mdrlSkipped = p => !!(p && p.plan && p.plan.mdrl && p.plan.mdrl.skip);
+function mdrlSkip(pid) {
+  const p = pById(pid), o = wfObj('mdrl', p), why = (($('#mdrlSkipWhy') || {}).value || '').trim();
+  if (!MDRL_WAIVERS.includes(role())) return toast('Blocked: only the Project Engineer, Project Control, Project Services, Project Manager, HOD or CPO can mark the MDRL as not required');
+  if (o.status === 'Client Approved') return toast('Blocked: the MDRL is already approved by the client');
+  if (why.length < 5) return toast('Blocked: enter the reason the MDRL is not required');
+  o.skip = { why, by: actor(), on: CFG.TODAY };
+  hist(pid, `MDRL marked not required — ${why}`); persist(); refreshProjSel(); toast('MDRL not required — Gate 3 and Closure no longer wait for it'); route();
+}
+function mdrlUnskip(pid) {
+  const p = pById(pid), o = wfObj('mdrl', p);
+  if (!MDRL_WAIVERS.includes(role())) return toast('Blocked: only the Project Engineer, Project Control, Project Services, Project Manager, HOD or CPO can reinstate the MDRL');
+  if (!o.skip) return;
+  const w = o.skip; delete o.skip;
+  hist(pid, `MDRL reinstated (was not required: ${w.why})`); persist(); refreshProjSel(); toast('MDRL reinstated'); route();
+}
+function mdrlWaiveUI(p, o) {
+  const can = MDRL_WAIVERS.includes(role());
+  if (o.skip) return `<div class="note-box" style="margin-top:8px"><b>MDRL not required</b> — this project has no document register.<div class="small">${esc(o.skip.why)} · ${esc(o.skip.by)} · ${fmtD(o.skip.on)}</div><div class="small muted">Plan readiness (Gate 3) and Project Closure no longer wait for the MDRL.</div>${can ? `<div class="btnrow"><button class="btn sm" onclick="mdrlUnskip(${p.id})">Reinstate MDRL</button></div>` : ''}</div>`;
+  if (o.status === 'Client Approved') return '';
+  return can ? `<details class="small" style="margin-top:10px"><summary style="cursor:pointer">No MDRL for this project? Mark it as not required (optional)</summary><div class="actbox" style="margin-top:6px"><textarea id="mdrlSkipWhy" placeholder="Reason — e.g. small job, client needs no document register"></textarea><div class="btnrow"><button class="btn warnb" onclick="mdrlSkip(${p.id})">MDRL not required</button></div></div></details>` : `<div class="small muted" style="margin-top:10px">The MDRL is optional. The Project Engineer, Project Control, Project Services, Project Manager, HOD or CPO can mark it as not required.</div>`;
+}
 const PM_GUIDE = `<details class="guide" ${''}><summary>How to run the post mortem — guide</summary><div class="gdBody">
   <div class="gsteps"><div><b>1 · Capture (all project long)</b>Anyone adds a lesson the day it happens — what went well, what to improve. Issues, recovery plans, NCRs and incidents are captured automatically with their closure.</div>
   <div><b>2 · Prepare (at completion)</b>PM books a 60–90 min session within 2 weeks of the last milestone. Each section lead reviews the list for their area beforehand.</div>
@@ -5608,7 +5633,7 @@ function cloGates(p) {
     { ok: cl.every(c => ['Submitted', 'Certified', 'Paid'].includes(c.st)), t: 'All milestone claims submitted', d: cl.filter(c => !['Submitted', 'Certified', 'Paid'].includes(c.st)).map(c => c.no).join(', ') || 'ok' },
     { ok: !m.committed && !m.pending, t: 'No ERP committed / pending cost left', d: m.committed + m.pending ? RMc(m.committed + m.pending) + ' open' : 'ok' },
     { ok: !crew.length, t: 'Crew demobilised', d: crew.length ? crew.length + ' still on project' : 'ok' },
-    { ok: mdrlOf(p.id).every(d => d.ack === 'Not Required' || docNow(d).done), t: 'All MDRL documents accepted', d: mdrlOf(p.id).filter(d => d.ack !== 'Not Required' && !docNow(d).done).length + ' outstanding' }];
+    { ok: mdrlSkipped(p) || mdrlOf(p.id).every(d => d.ack === 'Not Required' || docNow(d).done), t: 'All MDRL documents accepted' + (mdrlSkipped(p) ? ' (MDRL not required)' : ''), d: mdrlOf(p.id).filter(d => d.ack !== 'Not Required' && !docNow(d).done).length + ' outstanding' }];
 }
 function cloSnap(p) {
   const m = computeMetrics(p), ms = blMs(p.id), sc = sCurve(p, 'month'), ks = months(p.start, ms.reduce((a, x) => (x.trk && x.trk.reachOn || x.fc || x.e) > a ? (x.trk && x.trk.reachOn || x.fc || x.e) : a, p.end)), MP = costOf(p.id, 'Manpower'), s = mhStats(p.id), cl = DB.claims.filter(c => c.pid === p.id), ret = clRetRelease(p), eq = loadOf(p.id, 'eq'), mpL = loadOf(p.id, 'mp');
@@ -10151,8 +10176,9 @@ function rfDiscAdd() {
 })();
 
 /* ---------------- 1 · revise an approved record ---------------- */
+/* REV_CODE — the code can be changed through a revision (HOD review + CPO approval); it is the first field */
 const REV_COMMON = [
-  ['name', 'Title'], ['client', 'Client'], ['site', 'Location'], ['type', 'Type'],
+  ['code', 'Code'], ['name', 'Title'], ['client', 'Client'], ['site', 'Location'], ['type', 'Type'],
   ['poLoa', 'Client PO / LOA'], ['awarded', 'Award date'], ['start', 'Start'], ['end', 'End'],
   ['pm', 'Project lead'], ['desc', 'Scope note'],
 ];
@@ -10179,6 +10205,7 @@ const regRevOpen = p => { const v = regRev(p); return v && v.st !== 'Applied' &&
 function revDiff(p) {
   const v = regRevOpen(p); if (!v) return [];
   return revFields(p)
+    .filter(([k]) => !(k === 'code' && v.data.code == null))   /* a revision opened before the code became editable carries no code */
     .filter(([k]) => !revSame(v.data[k], p[k]))
     .map(([k, label]) => ({ k, label, was: p[k], now: v.data[k] }));
 }
@@ -10208,7 +10235,7 @@ function renderRevForm() {
   const v = p.rev;
   syncLeads(v.data.pm);
   RF = {
-    id: p.id, kind: p.kind, code: p.code, locked: true, revising: true,
+    id: p.id, kind: p.kind, code: v.data.code || p.code, locked: true, revising: true,
     type: v.data.type || '', title: v.data.name || '', client: v.data.client || '',
     loc: v.data.site || '', award: v.data.awarded || '', start: v.data.start || '', end: v.data.end || '',
     lead: v.data.pm || '', poLoa: v.data.poLoa || '', value: v.data.baseValue || '',
@@ -10229,9 +10256,12 @@ function regRevSave(submit) {
   if (!RF.disc.length) miss.push('at least one discipline');
   if (miss.length) return toast('Blocked: enter ' + miss.join(', '));
   if (RF.start && RF.end && RF.end < RF.start) return toast('Blocked: end date is before the start date');
+  const newCode = String(RF.code || '').trim().toUpperCase();
+  if (!/^[PC]\d{2}-\d{3}$/.test(newCode) || newCode[0] !== p.kind[0]) return toast(`Blocked: the code must look like ${p.kind[0]}YY-NNN`);
+  if (DB.projects.some(x => x.id !== p.id && x.code === newCode)) return toast('Blocked: ' + newCode + ' is already used by another record');
 
   Object.assign(p.rev.data, {
-    name: RF.title, client: RF.client, site: RF.loc, type: RF.type, poLoa: RF.poLoa,
+    code: newCode, name: RF.title, client: RF.client, site: RF.loc, type: RF.type, poLoa: RF.poLoa,
     awarded: RF.award || null, start: RF.start, end: RF.end, pm: RF.lead,
     baseValue: +String(RF.value).replace(/[^0-9.]/g, '') || 0,
     acv: +String(RF.acv).replace(/[^0-9.]/g, '') || 0,
@@ -10265,8 +10295,9 @@ function regRevAct(id, a) {
   }
   else if (a === 'approve') {
     if (r !== 'CPO' || v.st !== 'HOD Reviewed') return block('only CPO approves a revision after HOD review');
+    if (v.data.code && v.data.code !== p.code && DB.projects.some(x => x.id !== p.id && x.code === v.data.code)) return block('code ' + v.data.code + ' is now used by another record — return the revision');
     const changed = revDiff(p);
-    /* the approved values become the record; the code and the approval state never move */
+    /* the approved values become the record (the code only moves through this approved revision); the approval state never moves */
     revFields(p).forEach(([k]) => { if (k in v.data) p[k] = v.data[k]; });
     if (v.data.disc) p.disc = [...v.data.disc];
     p.revNo = v.no;
@@ -14090,6 +14121,103 @@ body.densC table.t input.ti,body.densC table.t select.ti{padding:3px 6px}
 })();
 </script>
 
+<script>
+/* ================================================================
+   VOTRK — VO Tracker (Execute · Project Services, beside the Milestone Tracker)
+   One row per variation order, all statuses. Pending / Endorsed / With client are shown but never counted.
+   An Approved VO is then claimed → certified → paid. Claim fields live on the VO row (v.clSubOn …); the VO
+   register workflow (REG.vo) is untouched — recording a claim also moves the VO to Claimed, which counts the same as Approved.
+   ================================================================ */
+Object.assign(CFG, { voStuckDays: 30 });
+S.voTrkOpen = null; S.voTrkF = 'all'; S.voTrkRm = null;
+const VT_FLOW = ['Pending', 'Endorsed', 'Submitted to Client', 'Approved', 'Claim submitted', 'Certified', 'Paid'];
+const vtLog = (v, a) => { v.log = v.log || []; v.log.push({ d: CFG.TODAY, by: actor(), a }); };
+const vtOn = (v, re) => { const l = (v.log || []).filter(x => re.test(x.a || '')).pop(); return l ? l.d : null; };
+function vtStage(v) {
+  if (v.st === 'Rejected') return { k: 'Rejected', c: 'mute', i: -1 };
+  if (v.clPaidOn) return { k: 'Paid', c: 'good', i: 6 };
+  if (v.clCertOn) return { k: 'Certified — awaiting payment', c: 'info', i: 5 };
+  if (v.clSubOn || v.st === 'Claimed') return { k: 'Claim submitted', c: 'info', i: 4 };
+  if (v.st === 'Approved') return { k: 'Approved — to claim', c: 'warn', i: 3 };
+  if (v.st === 'Submitted to Client') return { k: 'With client', c: 'info', i: 2 };
+  if (v.st === 'Endorsed') return { k: 'Endorsed — submit to client', c: 'mute', i: 1 };
+  return { k: 'Pending endorsement', c: 'mute', i: 0 };
+}
+const vtAppr = v => vtOn(v, /→ Approved|^Approved/) || v.date;
+function vtLate(v) {
+  const s = vtStage(v), T = CFG.TODAY, L = CFG.voStuckDays;
+  const chk = (from, k) => from && days(from, T) > L ? { k, days: days(from, T) - L } : null;
+  if (s.i === 0) return chk(v.date, 'Pending too long');
+  if (s.i === 2) return chk(vtOn(v, /Submitted to client|→ Submitted to Client/) || v.date, 'With client too long');
+  if (s.i === 3) return chk(vtAppr(v), 'Approved, not claimed');
+  if (s.i === 4) return chk(v.clSubOn || vtOn(v, /→ Claimed/), 'Awaiting certificate');
+  if (s.i === 5) return chk(v.clCertOn, 'Awaiting payment');
+  return null;
+}
+function vtRole() { return CL_ROLES.includes(role()); }
+function vtDo(id, a) {
+  const v = DB.vo.find(x => x.id === id); if (!v) return;
+  const r = role(), n = (($('#vtN_' + id) || {}).value || '').trim(), dt = (($('#vtD_' + id) || {}).value || CFG.TODAY), s = vtStage(v);
+  if (!vtRole()) return toast('Blocked: Project Services or Project Control records VO claims');
+  if (!['Approved', 'Claimed'].includes(v.st)) return toast('Blocked: the client must approve the VO first');
+  if (dt > CFG.TODAY) return toast('Blocked: date cannot be in the future');
+  const T = { sub: ['Claim submitted', 'invoice no.', 3, 4, 'clSub'], cert: ['Certified', 'client certificate ref.', 4, 5, 'clCert'], paid: ['Paid', 'payment ref.', 5, 6, 'clPaid'] }[a];
+  if (s.i !== T[2]) return toast('Blocked: VO is ' + s.k.toLowerCase());
+  if (!n) return toast('Blocked: enter the ' + T[1]);
+  const prev = a === 'cert' ? v.clSubOn : a === 'paid' ? v.clCertOn : null; if (prev && dt < prev) return toast('Blocked: date is before the previous step (' + fmtD(prev) + ')');
+  v[T[4] + 'On'] = dt; v[T[4] + 'Ref'] = n;
+  if (a === 'sub') { v.st = 'Claimed'; v.status = 'Claimed'; }
+  vtLog(v, `${T[0]} ${fmtD(dt)} — ${n}`);
+  hist(v.pid, `VO ${v.id} → ${T[0]} — ${n} · ${RM(v.amt)}`); persist(); toast(`${v.id} → ${T[0]}`); planRender();
+}
+function vtRmkSave(id) {
+  const v = DB.vo.find(x => x.id === id); if (!v) return;
+  if (!CLRM_ROLES.includes(role())) return toast('Blocked: Project Services, Project Control, the PM or the CPO records remarks');
+  const t = String((($('#vtRm_' + id) || {}).value) ?? '').replace(/\s+/g, ' ').trim();
+  if (t.length > 400) return toast('Blocked: the remark is limited to 400 characters');
+  S.voTrkRm = null; if (t === (v.remark || '')) return planRender();
+  v.remark = t; v.remarkOn = t ? CFG.TODAY : ''; v.remarkBy = t ? actor() : ''; v.rlog = v.rlog || []; v.rlog.push({ d: CFG.TODAY, by: actor(), t: t || '(remark cleared)' });
+  hist(v.pid, `VO ${v.id} remark: ${t || 'cleared'}`); persist(); toast(v.id + ' remark saved'); planRender();
+}
+function vtTabs(cur) {
+  return `<div class="btnrow" style="margin:0 0 12px;gap:6px"><a class="btn sm ${cur === 'mstrack' ? 'pri' : ''}" href="#/mstrack/${S.pid !== 'all' ? S.pid : ''}" onclick="vtGo(event,'mstrack')">Milestone Tracker</a><a class="btn sm ${cur === 'votrk' ? 'pri' : ''}" href="#/votrk/${S.pid !== 'all' ? S.pid : ''}" onclick="vtGo(event,'votrk')">VO Tracker</a></div>`;
+}
+function vtGo(e, k) { const m = (location.hash.match(/#\/\w+\/(\d+)/) || [])[1]; e.preventDefault(); go('#/' + k + (m ? '/' + m : '')); }
+ROUTES.votrk = (id) => {
+  const c = execCtx('votrk', id); if (!c.p) return openPlain('votrk', 'VO Tracker', 'Project Services tracks every variation order — approval, claim, certification and payment — and records remarks on late VOs.') + c.list;
+  const p = c.p, T = CFG.TODAY, F = S.voTrkF || 'all', all = DB.vo.filter(v => v.pid === p.id), ed = vtRole(), canRm = CLRM_ROLES.includes(role());
+  const si = v => vtStage(v).i, sumA = xs => sum(xs, v => +v.amt || 0);
+  const shown = all.filter(v => F === 'all' || (F === 'pipe' && si(v) >= 0 && si(v) < 3) || (F === 'toclaim' && si(v) === 3) || (F === 'open' && si(v) >= 4 && si(v) < 6) || (F === 'late' && vtLate(v)) || (F === 'paid' && si(v) === 6));
+  const late = all.filter(vtLate), pipe = all.filter(v => si(v) >= 0 && si(v) < 3), appr = all.filter(v => si(v) >= 3);
+  const m = computeMetrics(p), cell = (on, ref) => on ? `${fmtD(on)}${ref ? `<div class="small muted mono">${esc(ref)}</div>` : ''}` : '<span class="muted">—</span>';
+  const rows = shown.map(v => {
+    const s = vtStage(v), o = vtLate(v), op = S.voTrkOpen === v.id, vb = { Pending: 'mute', Endorsed: 'mute', 'Submitted to Client': 'info', Approved: 'good', Claimed: 'good', Rejected: 'bad' }[v.st] || 'mute';
+    const nx = s.i === 3 ? ['sub', 'Record claim submitted', 'Invoice no.'] : s.i === 4 ? ['cert', 'Record certification', 'Client certificate ref.'] : s.i === 5 ? ['paid', 'Record payment', 'Payment ref.'] : null;
+    const rmk = S.voTrkRm === v.id ? `<textarea id="vtRm_${v.id}" rows="3" maxlength="400" style="width:100%;min-width:190px" placeholder="Why is this VO late / what is the next step?">${esc(v.remark || '')}</textarea><div class="btnrow"><button class="btn pri sm" onclick="vtRmkSave('${v.id}')">Save</button><button class="btn sm" onclick="S.voTrkRm=null;planRender()">Cancel</button></div>`
+      : `${v.remark ? `<div class="small" title="${esc(v.remark)}">${esc(v.remark)}</div><div class="small muted">${fmtD(v.remarkOn)} · ${esc(v.remarkBy || '')}</div>` : '<span class="muted">—</span>'}${canRm ? ` <button class="xbtn" title="${v.remark ? 'Edit' : 'Add'} remark" aria-label="${v.remark ? 'Edit' : 'Add'} remark" onclick="S.voTrkRm='${v.id}';planRender()">✎</button>` : ''}`;
+    let h = `<tr class="cl ${op ? 'open' : ''}" onclick="if(event.target.closest('input,button,textarea,a'))return;S.voTrkOpen=S.voTrkOpen==='${v.id}'?null:'${v.id}';planRender()"><td class="mono" style="white-space:nowrap">${esc(v.id)}</td><td style="min-width:200px">${esc(v.title)}${v.inst ? `<div class="small muted">${esc(v.inst)}</div>` : ''}</td><td>${fmtD(v.date)}</td><td class="n fin">${RM(v.amt)}</td><td><span class="b ${vb}">${esc(v.st)}</span></td><td>${cell(v.st === 'Rejected' ? null : (si(v) >= 3 ? vtAppr(v) : null), v.appRef)}</td><td>${cell(v.clSubOn, v.clSubRef)}</td><td>${cell(v.clCertOn, v.clCertRef)}</td><td>${cell(v.clPaidOn, v.clPaidRef)}</td><td><span class="b ${o ? 'bad' : s.c}">${o ? o.k : s.k}</span>${o ? `<div class="small" style="color:var(--bad-ink)">${o.days} d late</div>` : ''}</td><td>${rmk}</td></tr>`;
+    if (op) h += `<tr class="open"><td colspan="11"><div class="rgD"><div>${stepper(VT_FLOW, s.i < 0 ? VT_FLOW[0] : VT_FLOW[s.i])}<div class="small muted" style="margin-top:6px">Instruction ${fmtD(v.date)} · value ${RM(v.amt)}${v.subRef ? ' · submission ' + esc(v.subRef) : ''}${v.appRef ? ' · approval ' + esc(v.appRef) : ''}${s.i >= 0 && s.i < 3 ? ' · <b>not counted</b> in contract value until approved' : ''}</div>
+      ${nx && ed ? `<div class="actbox" style="margin-top:10px"><div class="form"><label class="s2">Date<input type="date" id="vtD_${v.id}" value="${T}" max="${T}"></label><label class="s4">${nx[2]}<input id="vtN_${v.id}"></label></div><div class="btnrow"><button class="btn pri sm" onclick="vtDo('${v.id}','${nx[0]}')">${nx[1]}</button></div></div>` : nx ? '<div class="small muted" style="margin-top:10px">Project Services or Project Control records the claim steps.</div>' : ''}
+      ${s.i < 3 && s.i >= 0 ? `<div class="small muted" style="margin-top:10px">Approval is recorded in <a href="#/vo/${p.id}">Variation Orders →</a></div>` : ''}</div>
+      <div><b class="small">History</b><ul class="tl">${(v.log || []).slice().reverse().map(l => `<li><div class="when">${fmtD(l.d)} · ${esc(l.by)}</div>${esc(l.a)}</li>`).join('') || '<li class="muted">No history</li>'}</ul>${(v.rlog || []).length ? `<b class="small">Remarks</b><ul class="tl">${v.rlog.slice().reverse().map(l => `<li><div class="when">${fmtD(l.d)} · ${esc(l.by)}</div>${esc(l.t)}</li>`).join('')}</ul>` : ''}</div></div></td></tr>`;
+    return h;
+  }).join('');
+  const flt = `<div class="btnrow" style="margin:0 0 10px;align-items:center"><select class="ti" style="width:auto" aria-label="Filter VOs" onchange="S.voTrkF=this.value;planRender()">${[['all', 'All VOs'], ['pipe', 'In approval (not counted)'], ['toclaim', 'Approved — to claim'], ['open', 'Claimed — not yet paid'], ['late', 'Overdue / stuck'], ['paid', 'Paid']].map(([a, b]) => `<option value="${a}" ${F === a ? 'selected' : ''}>${b}</option>`).join('')}</select><span class="small muted">${shown.length} of ${all.length} · click a VO for its claim steps and history</span></div>`;
+  return exHead(p, '', 'VO Tracker', 'Tracks <b>every variation order</b> from raising to payment — one row per VO. Pending, endorsed and with-client VOs are shown but <b>never counted</b> in contract value. Once <b>approved</b> the VO is <b>claimed</b>, <b>certified</b> by the client and <b>paid</b>. A VO stuck more than ' + CFG.voStuckDays + ' days at any step is flagged and carries a remark.', 'votrk') + vtTabs('votrk') +
+    `<div class="kpis">${kpi('Overdue / stuck', late.length, late.length ? 'oldest ' + Math.max(...late.map(v => vtLate(v).days)) + ' d late' : 'none', late.length ? 'bad' : 'good')}${kpi('In approval (not counted)', RMc(sumA(pipe)), pipe.length + ' VOs', pipe.length ? 'warn' : '', '', true)}${kpi('Approved — to claim', RMc(sumA(all.filter(v => si(v) === 3))), all.filter(v => si(v) === 3).length + ' VOs')}${kpi('Awaiting certification', RMc(sumA(all.filter(v => si(v) === 4))), 'claim submitted')}${kpi('Awaiting payment', RMc(sumA(all.filter(v => si(v) === 5))), 'certified, not paid')}${kpi('VO paid', RMc(sumA(all.filter(v => si(v) === 6))), RMc(sumA(appr)) + ' approved in total', 'fin')}</div>
+    <div class="mt">${card('VO schedule', flt + (all.length ? `<div class="tw"><table class="t rgT"><thead><tr><th>VO</th><th>Variation</th><th>Instruction date</th><th class="n fin">Value</th><th>VO status</th><th>Approved</th><th>Claim submitted</th><th>Certified</th><th>Paid</th><th>Tracker status</th><th>Remark</th></tr></thead><tbody>${rows || '<tr><td colspan="11" class="empty">No VOs match this filter</td></tr>'}</tbody></table></div>` : '<div class="empty">No variation orders yet — register them in Variation Orders.</div>'), { np: false, note: `${all.length} VOs · contract value ${RMc(m.contractValue != null ? m.contractValue : 0)} incl. approved VO`, src: 'VO register · Execute → Project Control → Variation Orders' })}</div>`;
+};
+/* register the page: menu entry beside Milestone Tracker, tabs, commercial access, print/contract maps */
+MOD.votrk = { g: 'Execute · Project Services', ic: '±', t: 'VO Tracker', m: 4, built: true };
+(() => { const t = Object.assign({}, MOD), keys = Object.keys(t).filter(k => k !== 'votrk'); keys.splice(keys.indexOf('mstrack') + 1, 0, 'votrk'); Object.keys(MOD).forEach(k => delete MOD[k]); keys.forEach(k => MOD[k] = t[k]); })();
+const __exSec = EXSEC.find(s => s.mods.includes('mstrack')); if (__exSec && !__exSec.mods.includes('votrk')) __exSec.mods.splice(__exSec.mods.indexOf('mstrack') + 1, 0, 'votrk');
+if (typeof PROTO_TABS !== 'undefined' && PROTO_TABS.Project && !PROTO_TABS.Project.execute.includes('votrk')) PROTO_TABS.Project.execute.splice(PROTO_TABS.Project.execute.indexOf('mstrack') + 1, 0, 'votrk');
+if (!finMods().includes('votrk')) finMods().push('votrk');
+{ const f = ROUTES.votrk; ROUTES.votrk = (...a) => canSee('commercial') ? f(...a) : restricted(MOD.votrk.t); }
+{ const f = ROUTES.mstrack; ROUTES.mstrack = (...a) => { const h = f(...a); return typeof h === 'string' && h.indexOf('<div class="kpis">') > 0 ? h.replace('<div class="kpis">', vtTabs('mstrack') + '<div class="kpis">') : h; }; }
+if (typeof PF_TO_CONTRACT !== 'undefined') PF_TO_CONTRACT.votrk = 'orders';
+if (typeof PF_PROJECT_ONLY !== 'undefined' && !PF_PROJECT_ONLY.includes('votrk')) PF_PROJECT_ONLY.push('votrk');
+</script>
 <script>
 /* ================================================================
    SITE SUPERVISORY ROLES                                                build 2026-10-10d

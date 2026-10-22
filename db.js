@@ -28,6 +28,8 @@ const STORES = [
   'qamat', 'qajoint', 'qadim', 'qapkg', 'qarpt', 'qarfi', 'qandt', 'qawel', 'qacons', 'qacfg',
   /* Internal > FTE Calculator (insert_fte.py) */
   'fte', 'fteCfg',
+  /* Roles, RASCI & Access overrides — was missing, so access changes were lost on reload (AUTOSAVE2) */
+  'acc',
 ];
 /* 'users' is deliberately not here. The user directory is derived from hub_auth
    by the server on every page load, so it is never written through /api/state —
@@ -77,7 +79,8 @@ async function writeSome(changes, versions, actor) {
       if (!STORES.includes(name)) continue;
       const seen = Number(versions?.[name] ?? 0);
       const cur = await client.query('SELECT version, data FROM hub_store WHERE name = $1 FOR UPDATE', [name]);
-      if (cur.rowCount && seen && cur.rows[0].version !== seen) { conflicts.push(name); continue; }
+      /* AUTOSAVE2: a page that has never seen this register (version 0) must not overwrite one that now exists */
+      if (cur.rowCount && cur.rows[0].version !== seen) { conflicts.push(name); continue; }
       const before = cur.rowCount && Array.isArray(cur.rows[0].data) ? cur.rows[0].data.length : null;
       const after = Array.isArray(data) ? data.length : null;
       const next = (cur.rowCount ? cur.rows[0].version : 0) + 1;
@@ -119,6 +122,12 @@ async function replaceAll(payload, actor, note) {
   finally { client.release(); }
 }
 
+/** name -> version for every store: lets an open page see what others saved (AUTOSAVE2). */
+async function versions() {
+  const { rows } = await pool.query('SELECT name, version FROM hub_store');
+  const out = {}; rows.forEach(r => { out[r.name] = r.version; }); return out;
+}
+
 async function isEmpty() {
   const { rows } = await pool.query('SELECT count(*)::int AS n FROM hub_store');
   return rows[0].n === 0;
@@ -132,4 +141,4 @@ async function stats() {
   return rows;
 }
 
-module.exports = { pool, init, readAll, writeSome, replaceAll, isEmpty, stats, STORES };
+module.exports = { pool, init, readAll, writeSome, replaceAll, isEmpty, stats, versions, STORES };

@@ -40,6 +40,7 @@ app.get(['/', '/index.html'], gate.guard, async (req, res) => {
        load, so the browser cannot promote itself by writing to the
        'users' register — whatever it saved there is replaced here. */
     data.users = await gate.directory(db.pool);
+    if (gate.renew) await gate.renew(req, res);
     let html = fs.readFileSync(HTML, 'utf8');
     const boot = '<script>window.__HUB = ' +
       JSON.stringify({
@@ -57,11 +58,29 @@ app.get(['/', '/index.html'], gate.guard, async (req, res) => {
 });
 
 /* ---------- state ---------- */
-app.get('/api/state', gate.guard, async (_req, res) => {
-  try { res.json(await db.readAll()); }
+app.get('/api/state', gate.guard, async (req, res) => {
+  try {
+    const all = await db.readAll();
+    /* ?only=a,b — just those registers (used to merge after a save conflict) */
+    if (req.query.only) {
+      const want = String(req.query.only).split(',');
+      const data = {}, versions = {};
+      want.forEach(k => { if (k in all.data) { data[k] = all.data[k]; versions[k] = all.versions[k]; } });
+      return res.json({ data, versions });
+    }
+    res.json(all);
+  }
   catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+/* name -> version only: an open page polls this to pick up what others saved (AUTOSAVE2) */
+app.get('/api/versions', gate.guard, async (_req, res) => {
+  try { res.set('Cache-Control', 'no-store'); res.json(await db.versions()); }
+  catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+/* PUT from the page; POST from older pages' sendBeacon on refresh, which used to be ignored (AUTOSAVE2) */
+app.post('/api/state', gate.guard, (req, res, next) => { req.method = 'PUT'; next(); });
 app.put('/api/state', gate.guard, async (req, res) => {
   const { changes, versions } = req.body || {};
   if (!changes || typeof changes !== 'object') return res.status(400).json({ error: 'no changes sent' });
@@ -70,6 +89,7 @@ app.put('/api/state', gate.guard, async (req, res) => {
   try {
     delete changes.users;                            /* the directory is the server's to write */
     const out = await db.writeSome(changes, versions || {}, actor);
+    if (gate.renew) await gate.renew(req, res);
     res.json(out);                                   /* { saved: {store: version}, conflicts: [store] } */
   } catch (e) {
     console.error('save failed:', e.message);

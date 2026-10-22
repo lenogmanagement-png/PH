@@ -346,7 +346,10 @@ function attach(app, pool, opts) {
     } catch (e) { bad(res, 500, e.message); }
   }
 
-  return { guard, current, directory, count };
+  /* AUTOSAVE2: a save or a page load restarts the 12-hour session, so nobody is signed out mid-work */
+  async function renew(req, res) { try { if (req.user && req.user.email) setCookie(req, res, makeToken(req.user.email, await key())); } catch (e) { } }
+
+  return { guard, current, directory, count, renew };
 }
 
 module.exports = { attach, init, ROLES };
