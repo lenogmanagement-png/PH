@@ -5541,6 +5541,31 @@ function pmDo(pid, k) {
   const from = o.st; o.st = T[1]; if (k === 'session') o.session = { date: T_, note: n }; if (k === 'cpo') { o.closed = T_; lessonsOf(pid).filter(l => l.src.type !== 'Manual' || (o.verdict[l.id] || {}).v === 'Lesson').forEach(l => l.pub = true); }
   o.trail.push({ d: T_, by: actor(), a: `${from} → ${o.st}${n ? ' — ' + n : ''}` }); hist(pid, `Post mortem ${pmId(p)}: ${from} → ${o.st}${k === 'cpo' ? ' · lessons published to the Lessons Library' : ''}${n ? ' — ' + n : ''}`); persist(); refreshProjSel(); toast(`Post mortem → ${o.st}`); planRender();
 }
+/* PM_OPTIONAL — the post mortem is optional: the PM, HOD or CPO can waive it with a reason (and reinstate it while it is not closed). A waiver satisfies the closure gate. */
+const PM_WAIVERS = ['Project Manager', 'HOD', 'CPO'];
+function pmSkip(pid) {
+  const p = pById(pid), o = pmObj(p), why = (($('#pmSkipWhy') || {}).value || '').trim();
+  if (!PM_WAIVERS.includes(role())) return toast('Blocked: only the Project Manager, HOD or CPO can waive the post mortem');
+  if (o.st === 'Closed') return toast('Blocked: the post mortem is already closed');
+  if (why.length < 5) return toast('Blocked: enter the reason for waiving the post mortem');
+  o.skip = { why, by: actor(), on: CFG.TODAY };
+  o.trail.push({ d: CFG.TODAY, by: actor(), a: 'Post mortem waived — ' + why });
+  hist(pid, `Post mortem ${pmId(p)} waived (optional) — ${why}`); persist(); refreshProjSel(); toast('Post mortem waived — closure no longer waits for it'); planRender();
+}
+function pmUnskip(pid) {
+  const p = pById(pid), o = pmObj(p);
+  if (!PM_WAIVERS.includes(role())) return toast('Blocked: only the Project Manager, HOD or CPO can reinstate the post mortem');
+  if (!o.skip) return;
+  const w = o.skip; delete o.skip;
+  o.trail.push({ d: CFG.TODAY, by: actor(), a: 'Post mortem reinstated (was waived: ' + w.why + ')' });
+  hist(pid, `Post mortem ${pmId(p)} reinstated`); persist(); refreshProjSel(); toast('Post mortem reinstated'); planRender();
+}
+function pmWaiveUI(p, o, r) {
+  const can = PM_WAIVERS.includes(r);
+  if (o.skip) return `<div class="note-box" style="margin-top:10px"><b>Post mortem waived</b> — it is optional for this project.<div class="small">${esc(o.skip.why)} · ${esc(o.skip.by)} · ${fmtD(o.skip.on)}</div><div class="small muted">Project Closure no longer waits for it. Lessons can still be captured.</div>${can && o.st !== 'Closed' ? `<div class="btnrow"><button class="btn sm" onclick="pmUnskip(${p.id})">Reinstate post mortem</button></div>` : ''}</div>`;
+  if (o.st === 'Closed') return '';
+  return can ? `<details class="small" style="margin-top:10px"><summary style="cursor:pointer">Not needed for this project? Waive the post mortem (optional)</summary><div class="actbox" style="margin-top:6px"><textarea id="pmSkipWhy" placeholder="Reason — e.g. short job, no lessons to review"></textarea><div class="btnrow"><button class="btn warnb" onclick="pmSkip(${p.id})">Waive post mortem</button></div></div></details>` : `<div class="small muted" style="margin-top:10px">The post mortem is optional — the Project Manager, HOD or CPO can waive it.</div>`;
+}
 const PM_GUIDE = `<details class="guide" ${''}><summary>How to run the post mortem — guide</summary><div class="gdBody">
   <div class="gsteps"><div><b>1 · Capture (all project long)</b>Anyone adds a lesson the day it happens — what went well, what to improve. Issues, recovery plans, NCRs and incidents are captured automatically with their closure.</div>
   <div><b>2 · Prepare (at completion)</b>PM books a 60–90 min session within 2 weeks of the last milestone. Each section lead reviews the list for their area beforehand.</div>
@@ -5559,9 +5584,9 @@ ROUTES.lessons = (id) => {
       <td>${aa.map(a => `<div class="small"><a class="mono" href="#/meetings/${p.id}">${a.id}</a> ${esc(a.t)} <span class="b ${a.st === 'Closed' ? 'good' : actLate(a) ? 'bad' : 'info'}">${a.st}</span></div>`).join('')}${l.type === 'Improve' && isKeep && ['Review Session', 'Action Plan'].includes(o.st) && r === 'Project Manager' ? `<div style="display:grid;grid-template-columns:1fr auto;gap:4px;margin-top:4px"><input class="ti" id="pa_${l.id}" placeholder="SMART action"><input class="ti" type="date" id="pd_${l.id}" value="${addDays(CFG.TODAY, 30)}" style="width:130px"><select class="ti" id="po_${l.id}">${ALLROLES().map(x => `<option ${x === 'Project Control' ? 'selected' : ''}>${x}</option>`).join('')}</select><button class="btn sm" onclick="pmAct(${p.id},'${l.id}')">+ Action</button></div>${!aa.length ? `<label class="small"><input type="checkbox" ${l.noAct ? 'checked' : ''} onchange="DB.lessons.find(x=>x.id==='${l.id}').noAct=this.checked;persist();planRender()"> no action needed</label>` : ''}` : ''}${open ? delBtn('lessons', l) : ''}</td></tr>`; }).join('') || '<tr><td colspan="8" class="empty">No lessons captured yet</td></tr>'}</tbody></table></div>`;
   const candT = `<div class="tw"><table class="t"><thead><tr><th>Source</th><th>Record</th><th style="min-width:260px">What happened · how it was closed</th><th>Area</th><th>Verdict</th></tr></thead><tbody>${C.map(c => `<tr><td><span class="small">${esc(c.type)}</span><br><a class="mono small" href="${c.href}">${esc(c.ref)}</a></td><td>${esc(c.t)}</td><td class="small">${esc(c.d)}</td><td class="small">${esc(c.area)}</td><td>${vSel(c.ref)}</td></tr>`).join('') || '<tr><td colspan="5" class="empty">Nothing captured</td></tr>'}</tbody></table></div>`;
   const nx = { Capturing: ['Project Manager', 'session', 'Start review session', 1], 'Review Session': ['Project Manager', 'plan', 'Issue action plan'], 'Action Plan': ['Project Manager', 'submit', 'Submit post mortem for closure'], 'HOD Review': ['HOD', 'hod', 'Endorse — send to CPO'], 'CPO Approval': ['CPO', 'cpo', 'Approve & close post mortem'] }[o.st];
-  const ctl = nx && nx[0] === r ? `<div class="actbox">${nx[3] || ['HOD Review', 'CPO Approval'].includes(o.st) ? `<textarea id="pmN" placeholder="${nx[3] ? 'Session date, venue and attendees (all sections)' : 'Comments / what must change (for return)'}"></textarea>` : ''}<div class="btnrow"><button class="btn pri" onclick="pmDo(${p.id},'${nx[1]}')">${nx[2]}</button>${['HOD Review', 'CPO Approval'].includes(o.st) ? `<button class="btn warnb" onclick="pmDo(${p.id},'ret')">Return to PM</button>` : ''}</div></div>` : `<div class="small muted">${o.st === 'Closed' ? `Closed ${fmtD(o.closed)} — lessons published to the Lessons Library.` : nx ? `Next: <b>${nx[0]}</b> — ${nx[2].toLowerCase()}.` : ''}</div>`;
-  return clHead(p, 'Post Mortem', 'Lessons are captured by <b>everyone throughout the project</b>; issues, recovery plans, NCRs and incidents are pulled in automatically with how they were closed. At completion the team <b>re-visits</b> the list in a review session, agrees an <b>action plan</b>, and the post mortem closes only when every action is closed (PM → HOD → CPO). Project Closure needs a closed post mortem.', 'lessons') + PM_GUIDE +
-    `<div class="grid g-32 mt">${card(`${pmId(p)} · ${o.st}`, stepper(PM_FLOW, o.st) + (o.session ? `<div class="small muted" style="margin-top:6px">Session ${fmtD(o.session.date)} · ${esc(o.session.note)}</div>` : '') + `<div style="margin-top:10px">${ctl}</div>`, { note: 'PM runs · HOD reviews · CPO approves' })}${card('Checks', chkList(ck) + `<ul class="tl" style="margin-top:10px">${o.trail.slice().reverse().slice(0, 6).map(x => `<li><div class="when">${fmtD(x.d)} · ${esc(x.by)}</div>${esc(x.a)}</li>`).join('')}</ul>`)}</div>
+  const ctl = o.skip ? '' : nx && nx[0] === r ? `<div class="actbox">${nx[3] || ['HOD Review', 'CPO Approval'].includes(o.st) ? `<textarea id="pmN" placeholder="${nx[3] ? 'Session date, venue and attendees (all sections)' : 'Comments / what must change (for return)'}"></textarea>` : ''}<div class="btnrow"><button class="btn pri" onclick="pmDo(${p.id},'${nx[1]}')">${nx[2]}</button>${['HOD Review', 'CPO Approval'].includes(o.st) ? `<button class="btn warnb" onclick="pmDo(${p.id},'ret')">Return to PM</button>` : ''}</div></div>` : `<div class="small muted">${o.st === 'Closed' ? `Closed ${fmtD(o.closed)} — lessons published to the Lessons Library.` : nx ? `Next: <b>${nx[0]}</b> — ${nx[2].toLowerCase()}.` : ''}</div>`;
+  return clHead(p, 'Post Mortem', 'Lessons are captured by <b>everyone throughout the project</b>; issues, recovery plans, NCRs and incidents are pulled in automatically with how they were closed. At completion the team <b>re-visits</b> the list in a review session, agrees an <b>action plan</b>, and the post mortem closes only when every action is closed (PM → HOD → CPO). Project Closure needs a closed post mortem — or a waiver, because it is <b>optional</b>.', 'lessons') + PM_GUIDE +
+    `<div class="grid g-32 mt">${card(`${pmId(p)} · ${o.skip ? 'Waived' : o.st}`, (o.skip ? '' : stepper(PM_FLOW, o.st)) + (o.session ? `<div class="small muted" style="margin-top:6px">Session ${fmtD(o.session.date)} · ${esc(o.session.note)}</div>` : '') + `<div style="margin-top:10px">${ctl}</div>${pmWaiveUI(p, o, r)}`, { note: 'optional · PM runs · HOD reviews · CPO approves' })}${card('Checks', (o.skip ? '<div class="small muted">Not required — the post mortem is waived.</div>' : chkList(ck)) + `<ul class="tl" style="margin-top:10px">${o.trail.slice().reverse().slice(0, 6).map(x => `<li><div class="when">${fmtD(x.d)} · ${esc(x.by)}</div>${esc(x.a)}</li>`).join('')}</ul>`)}</div>
     <div class="kpis mt">${kpi('Lessons', L.length, `${L.filter(l => l.type === 'Went well').length} went well · ${L.filter(l => l.type === 'Improve').length} improve`)}${kpi('Auto-captured', C.length, 'issues · recovery · NCR · incidents')}${kpi('Actions', A.length, `${A.filter(a => a.st === 'Closed').length} closed`, A.some(a => a.st !== 'Closed') ? 'warn' : 'good')}${kpi('Published', L.filter(l => l.pub).length, 'in Lessons Library')}</div>
     <div class="mt">${form}</div>
     <div class="mt"><div class="tabs"><button class="${S.pmTab === 'lessons' ? 'on' : ''}" onclick="S.pmTab='lessons';planRender()">Lessons (${L.length})</button><button class="${S.pmTab === 'auto' ? 'on' : ''}" onclick="S.pmTab='auto';planRender()">Auto-captured from the project (${C.length})</button></div>
@@ -5577,7 +5602,7 @@ function cloGates(p) {
     { ok: ms.every(x => x.prog >= 100), t: 'All milestones 100 % (verified)', d: ms.filter(x => x.prog < 100).map(x => x.wbs).join(', ') || 'ok', block: 1 },
     { ok: ms.every(x => msStage(x).k === 'Accepted'), t: 'All milestone dossiers accepted by client', d: ms.filter(x => msStage(x).k !== 'Accepted').map(x => x.wbs).join(', ') || 'ok', block: 1 },
     { ok: !ps.a, t: 'Punchlist Cat A cleared', d: ps.a ? ps.a + ' open' : ps.n ? 'ok' : 'no punchlist', block: 1 },
-    { ok: o.st === 'Closed', t: 'Post mortem closed', d: o.st, block: 1 },
+    { ok: o.st === 'Closed' || !!o.skip, t: 'Post mortem closed (optional — may be waived)', d: o.skip ? 'waived — ' + o.skip.why : o.st, block: 1 },
     { ok: !ncr.length && !inc.length, t: 'No open NCR or incident', d: ncr.concat(inc).map(x => x.id).join(', ') || 'ok', block: 1 },
     { ok: !openA.length && !iss.length, t: 'No open actions or issues', d: openA.length + iss.length ? `${openA.length} actions · ${iss.length} issues` : 'ok' },
     { ok: cl.every(c => ['Submitted', 'Certified', 'Paid'].includes(c.st)), t: 'All milestone claims submitted', d: cl.filter(c => !['Submitted', 'Certified', 'Paid'].includes(c.st)).map(c => c.no).join(', ') || 'ok' },
@@ -5596,7 +5621,7 @@ function cloSnap(p) {
     fin: { base: p.baseValue, vo: m.voApproved, cv: m.contractValue, lump: m.budget, cont: p.budget.locked.contingency, appr: m.approved, erp: m.erp, mpc: m.mp, misc: m.misc, spent: m.spent, committed: m.committed + m.pending, cpi: m.cpi, marginPlan: m.contractValue - m.approved, marginAct: m.contractValue - m.spent, claimed: sum(cl.filter(c => ['Submitted', 'Certified', 'Paid'].includes(c.st)), c => c.value), paid: sum(cl.filter(c => c.st === 'Paid'), c => c.value), ret: ret.value, retOn: ret.date },
     hse: { mh: s.tot, lti: s.lti, ltifr: s.ltifr, inc: DB.inc.filter(i => i.pid === p.id).length, nm: DB.inc.filter(i => i.pid === p.id && i.type === 'Near miss').length, ucua: DB.ucua.filter(u => u.pid === p.id).length },
     qa: { ncr: DB.ncr.filter(n => n.pid === p.id).length, docs: mdrlOf(p.id).length, docsOk: mdrlOf(p.id).filter(d => docNow(d).done).length, punch: punchOf(p.id).length, dlp: punchOf(p.id).filter(x => x.st === 'To DLP').length },
-    pm: { lessons: lessonsOf(p.id).length, pub: lessonsOf(p.id).filter(l => l.pub).length, top: lessonsOf(p.id).filter(l => l.type === 'Improve').slice(0, 4).map(l => [l.area, l.rec || l.what]) }, gates: cloGates(p).map(g => [g.ok, g.t, g.d]) };
+    pm: { skip: pmObj(p).skip || null, lessons: lessonsOf(p.id).length, pub: lessonsOf(p.id).filter(l => l.pub).length, top: lessonsOf(p.id).filter(l => l.type === 'Improve').slice(0, 4).map(l => [l.area, l.rec || l.what]) }, gates: cloGates(p).map(g => [g.ok, g.t, g.d]) };
 }
 const CLO_T = { gen: [['Not generated', 'Returned'], 'PE Review', ['Project Control', 'Project Manager']], pe: [['PE Review'], 'PC Review', ['Project Engineer']], pc: [['PC Review'], 'PM / HOD Review', ['Project Control']], pm: [['PM / HOD Review'], 'CPO Approval', ['Project Manager', 'HOD']], cpo: [['CPO Approval'], 'Closed', ['CPO']], ret: [['PE Review', 'PC Review', 'PM / HOD Review', 'CPO Approval'], 'Returned', ['Project Engineer', 'Project Control', 'Project Manager', 'HOD', 'CPO']] };
 function cloDo(pid, k) {
@@ -5623,7 +5648,7 @@ function cloReport(s, o) {
     <h2>5 · Financial closure</h2><div class="kpis">${kpi('Final contract value', RMc(f.cv), `base ${RMc(f.base)} + VO ${RMc(f.vo)}`)}${kpi('Approved budget', RMc(f.appr), `baseline ${RMc(f.lump)} + cont. ${RMc(f.cont)}`)}${kpi('Final cost', RMc(f.spent), pct(f.spent / f.appr * 100, 1) + ' of approved', f.spent > f.appr ? 'bad' : 'good')}${kpi('Gross margin', RMc(f.marginAct), `${pct(f.marginAct / f.cv * 100, 1)} vs planned ${pct(f.marginPlan / f.cv * 100, 1)}`, f.marginAct < f.marginPlan ? 'warn' : 'good')}${kpi('Final CPI', x2(f.cpi), '')}</div>
     ${T([['Line'], ['Amount', 'n'], ['Note']], [['ERP (approved)', RM(f.erp), ''], ['Manpower (HR payroll)', RM(f.mpc), ''], ['MISC (approved)', RM(f.misc), ''], ['<b>Total cost</b>', `<b>${RM(f.spent)}</b>`, ''], ['ERP committed / pending', RM(f.committed), f.committed ? '<span class="b warn">must be zero or accrued</span>' : 'none'], ['Claims submitted', RM(f.claimed), ''], ['Claims paid', RM(f.paid), `${RM(f.claimed - f.paid)} outstanding`], ['Retention held', RM(f.ret), `release after DLP · ${fmtD(f.retOn)}`]].map(r => `<tr><td>${r[0]}</td><td class="n">${r[1]}</td><td class="small">${r[2]}</td></tr>`))}
     <h2>6 · HSE · Quality · Documents</h2><div class="kpis">${kpi('Manhours', (s.hse.mh / 1e3).toFixed(1) + 'k', '')}${kpi('LTI', s.hse.lti, 'LTIFR ' + x2(s.hse.ltifr), s.hse.lti ? 'bad' : 'good')}${kpi('Incidents', s.hse.inc, s.hse.nm + ' near miss')}${kpi('UCUA', s.hse.ucua, '')}${kpi('NCR', s.qa.ncr, 'all closed')}${kpi('MDRL accepted', `${s.qa.docsOk}/${s.qa.docs}`, '')}${kpi('Punch items', s.qa.punch, s.qa.dlp + ' to DLP')}</div>
-    <h2>7 · Post mortem</h2><div class="small">${s.pm.lessons} lessons · ${s.pm.pub} published to the Lessons Library</div><ul class="small">${s.pm.top.map(t => `<li><b>${esc(t[0])}:</b> ${esc(t[1])}</li>`).join('')}</ul>
+    <h2>7 · Post mortem</h2>${s.pm.skip ? `<div class="small"><b>Waived (optional)</b> — ${esc(s.pm.skip.why)} · ${esc(s.pm.skip.by)}, ${fmtD(s.pm.skip.on)}</div>` : ''}<div class="small">${s.pm.lessons} lessons · ${s.pm.pub} published to the Lessons Library</div><ul class="small">${s.pm.top.map(t => `<li><b>${esc(t[0])}:</b> ${esc(t[1])}</li>`).join('')}</ul>
     <h2>8 · Closure checks at generation</h2>${chkList(s.gates.map(g => ({ ok: g[0], t: g[1], d: g[2] })))}
     <h2>9 · Review &amp; approval</h2><div class="signs">${SG.map(([k, l]) => { const x = (o.signs || {})[k]; return `<div class="${x ? 'ok' : ''}"><b>${l}</b><br>${x ? `${esc(x.by)} · ${fmtD(x.d)}<br><span class="muted">${esc(x.note || 'reviewed')}</span>` : '<span class="muted">pending</span>'}</div>`; }).join('')}</div></div>`;
 }
@@ -5737,7 +5762,7 @@ alerts = function () {
   DB.claims.filter(c => c.st === 'Submitted' && c.subOn && days(c.subOn, T) > 30).forEach(c => add({ sev: 'info', mod: 'mstrack', pid: c.pid, href: `#/mstrack/${c.pid}`, roles: ['Project Manager', 'Project Services Coordinator'], t: `Claim ${c.no} not certified after ${days(c.subOn, T)} d`, d: pcode(c.pid), act: 'Chase certification' }));
   DB.punch.filter(x => !['Accepted', 'To DLP'].includes(x.st)).forEach(x => add({ sev: x.cat === 'A' && x.due < T ? 'bad' : x.cat === 'A' ? 'warn' : 'info', mod: 'punch', pid: x.pid, href: `#/punch/${x.pid}`, roles: [x.st === 'Rectified' ? 'QAQC Engineer' : x.owner], t: x.st === 'Rectified' ? 'Punch item rectified — record client acceptance' : `Punch item Cat ${x.cat} open`, d: `${x.id} · ${x.t}`, due: x.due, act: x.st === 'Rectified' ? 'Record acceptance' : 'Rectify' }));
   DB.projects.filter(closable).forEach(p => {
-    const o = pmObj(p), ms = blMs(p.id), h = `#/lessons/${p.id}`;
+    const o = pmObj(p).skip ? { st: 'Waived' } : pmObj(p), ms = blMs(p.id), h = `#/lessons/${p.id}`;
     const allReached = ms.length && ms.every(m => m.prog >= 100);
     if (o.st === 'Capturing' && allReached) add({ sev: 'warn', mod: 'lessons', pid: p.id, href: h, roles: ['Project Manager'], t: 'All milestones reached — run the post-mortem review', d: `${p.code} · ${lessonsOf(p.id).length} lessons + ${pmCands(p).length} auto-captured`, act: 'Start review session' });
     if (o.st === 'Review Session') add({ sev: 'info', mod: 'lessons', pid: p.id, href: h, roles: ['Project Manager'], t: 'Post-mortem review in progress', d: `${p.code} · record verdicts and actions`, act: 'Issue action plan' });
@@ -7086,6 +7111,17 @@ const __seedOrd = seedExec; seedExec = function () { __seedOrd(); seedOrd(); };
 .hbarS i{display:block;height:100%}
 /* ---- printed report: the dashboard itself, on white A4 ---- */
 #printRoot{display:none}
+/* PRINT_DARK — optional dark edition of the portfolio PDF (chosen in the print form) */
+@media print{
+  html.prDarkPage,html.prDarkPage body{background:#0D1513!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  #printRoot.prDark{color-scheme:dark;background:#0D1513;
+    --brand:#11A583;--brand-2:#1FC39E;--brand-3:#4FB79E;--brand-50:#12332B;--brand-ink:#5BD3B3;
+    --bg:#0D1513;--surface:#141E1B;--surface-2:#18231F;--line:#2C3D38;--line-2:#223029;
+    --ink:#E2ECE8;--ink-2:#A8BAB4;--ink-3:#7E918B;
+    --good:#2FA866;--warn:#D9A03A;--bad:#E05A5A;--info:#5E9BE8;
+    --good-bg:#15301F;--warn-bg:#33280E;--bad-bg:#3A1717;--info-bg:#152640;--mute-bg:#1E2A27;
+    --good-ink:#6FD08E;--warn-ink:#F0C060;--bad-ink:#F08A8A;--info-ink:#8DB8F2;color:var(--ink)}
+}
 @media print{
   @page{size:A4 landscape;margin:8mm}
   body *{visibility:hidden}
@@ -7485,10 +7521,11 @@ function pfPrintOpen() {
       <div class="form">
         <label><span>Reporting cycle</span><select onchange="S.pfRep.period=this.value">${['Monthly', 'Bi-weekly', 'Quarterly', 'Ad hoc'].map(x => `<option ${x === f.period ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
         <label><span>As at</span><input type="date" value="${f.date || CFG.TODAY}" onchange="S.pfRep.date=this.value"></label>
+        <label><span>Paper</span><select onchange="S.pfRep.theme=this.value">${['Light', 'Dark'].map(x => `<option ${x === (f.theme || 'Light') ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
         <label><span>Prepared by</span><input value="${esc(f.by || '')}" placeholder="Name" oninput="S.pfRep.by=this.value"></label>
         <label class="s6"><span>CPO commentary (optional)</span><textarea placeholder="Two or three lines for the CEO — what changed, what needs a decision" oninput="S.pfRep.note=this.value">${esc(f.note || '')}</textarea></label>
       </div>
-      <div class="info-box" style="margin-top:10px">Use your browser's print dialog to save as PDF. Background colours are dropped so it prints cleanly in black and white.</div></div>
+      <div class="info-box" style="margin-top:10px">Use your browser's print dialog to save as PDF. <b>Light</b> prints on white and suits a black-and-white printer. <b>Dark</b> gives a dark page for reading on screen as a PDF — in the print dialog choose “Save as PDF” and tick “Background graphics”.</div></div>
     <div class="mf"><span class="sp"></span><button class="btn" onclick="closeModal()">Cancel</button><button class="btn pri" onclick="pfPrint()">Build &amp; print</button></div></div></div>`;
 }
 function pfPrint() {
@@ -7511,6 +7548,8 @@ function pfPrint() {
     <div class="foot">Generated from LENOG Project Hub v2 on ${fmtD(CFG.TODAY)} · every figure is derived from the register, baselines, cost ledgers and order tracking — no manually typed progress or spend.</div>`;
   let root = $('#printRoot'); if (!root) { root = document.createElement('div'); root.id = 'printRoot'; document.body.appendChild(root); }
   root.innerHTML = html; S.dashTab = keep;
+  const dk = f.theme === 'Dark'; root.classList.toggle('prDark', dk); document.documentElement.classList.toggle('prDarkPage', dk);
+  if (!window.__prDarkAfter) { window.__prDarkAfter = 1; window.addEventListener('afterprint', () => document.documentElement.classList.remove('prDarkPage')); }
   /* strip what the CEO pack does not need */
   root.querySelectorAll('.card').forEach(c => { const h = c.querySelector('.hd h3'); if (h && /^Attention Required$/i.test(h.textContent.trim())) c.remove(); });
   root.querySelectorAll('.grid').forEach(g => { if (g.children.length === 1) g.style.gridTemplateColumns = 'minmax(0,1fr)'; });   /* 16c: Issue Register now shares a row with Attention — let it use the full width once Attention is removed */
