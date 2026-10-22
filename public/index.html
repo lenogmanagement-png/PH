@@ -13785,6 +13785,269 @@ function clrDo() {
 
 <script>
 /* ================================================================
+   PROGRESS UPDATE — SELF-HEALING AGAINST SCHEDULE CHANGES   build 2026-10-22c · UPDHEAL
+   ----------------------------------------------------------------
+   An open progress update keeps the ids of the schedule rows it was
+   started with. If a row is deleted, cleared or re-imported, that id
+   no longer exists and the page failed with
+   "Cannot read properties of undefined (reading 'code')".
+   Now: (1) rowLabel never fails, (2) an open update is re-synced with
+   the current schedule before it is shown, checked or applied —
+   dead rows are dropped, new rows added, entered progress kept.
+   ================================================================ */
+(function () {
+  if (typeof rowLabel !== 'function' || typeof openUpd !== 'function') return;
+  const __rowLabel = rowLabel;
+  rowLabel = function (k) {
+    try { return __rowLabel(k); } catch (e) { return { code: '(removed)', name: 'Row removed from the schedule', w: 0, lvl: 'L4', s: '', e: '' }; }
+  };
+  const OPEN = ['Draft', 'Submitted', 'Returned'];
+  function heal(u) {
+    if (!u || !OPEN.includes(u.st) || !Array.isArray(u.items)) return 0;
+    const p = pById(u.pid); if (!p) return 0;
+    const rows = updRows(p), valid = new Set(rows.map(r => r.k));
+    const have = new Map(); u.items.forEach(i => have.set(i.k, i));
+    const dropped = u.items.filter(i => !valid.has(i.k)).length;
+    const next = [];
+    rows.forEach(r => {
+      const old = have.get(r.k);
+      if (old) { old.ms = r.ms; next.push(old); }
+      else next.push({ k: r.k, ms: r.ms, prev: curVal(r.k), now: curVal(r.k) });
+    });
+    const added = next.filter(i => !have.has(i.k)).length;
+    if (!dropped && !added) return 0;
+    u.items = next;
+    u.fc = u.fc || {}; u.rm = u.rm || {};
+    try { persist(); } catch (e) {}
+    try { hist(p.id, `Progress update ${u.id} re-synced with the schedule — ${dropped} removed row(s), ${added} new row(s)`); } catch (e) {}
+    try { toast(`Progress update re-synced with the schedule: ${dropped} removed, ${added} added`); } catch (e) {}
+    return dropped + added;
+  }
+  window.updHeal = heal;
+  const healAll = () => { try { DB.prog.forEach(heal); } catch (e) { console.warn('updHeal', e); } };
+  const __prog = ROUTES.progress;
+  ROUTES.progress = function () { healAll(); return __prog.apply(this, arguments); };
+  const __updAct = updAct;
+  updAct = function (id, a) { healAll(); return __updAct.apply(this, arguments); };
+  const __applyUpd = applyUpd;
+  applyUpd = function (p, u) { heal(u); return __applyUpd.apply(this, arguments); };
+  const __updChecks = updChecks;
+  updChecks = function (p, u) { heal(u); return __updChecks.apply(this, arguments); };
+})();
+</script>
+
+<style id="visualCss">
+/* ================================================================
+   VISUAL IMPROVEMENTS                                   build 2026-10-22d · VISUAL
+   ----------------------------------------------------------------
+    1 empty chart message      2 dates on one line        3 toast top-centre + bottom gutter
+    4 clearer input fields     6 shorter page header      8 collapsible sidebar (icon rail)
+   10 sticky table header + first column                 11 row density (Comfortable / Compact)
+   13 zebra rows + hover      14 Light / Dark / System   15 clean A4 print (no sidebar / buttons)
+   16 larger touch targets on phones                     17 save status beside the page title
+   Everything here is additive CSS + a small script; nothing in the data or the logic changes.
+   ================================================================ */
+:root{--field-line:#BFCAC6;--field-bg:var(--surface)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--field-line:#3B4F49}}
+:root[data-theme="dark"]{--field-line:#3B4F49}
+
+/* 3 · toast at the top centre, page keeps room for the NX button */
+.toast{top:calc(14px + env(safe-area-inset-top,0px));bottom:auto;right:auto;left:50%;transform:translate(-50%,-12px);max-width:min(92vw,560px);text-align:center}
+.toast.on{transform:translate(-50%,0)}
+main.content{padding-bottom:96px}
+
+/* 6 · shorter header */
+.top{padding:6px 22px;gap:10px}
+.top .ctx b{font-size:17px}
+.strip{padding:8px 14px;margin-bottom:10px;gap:6px 16px}
+.secbar{margin-bottom:10px}
+.secbar a{padding-top:6px;padding-bottom:6px}
+.ph{margin-bottom:10px}
+
+/* 4 · fields that look fillable */
+main.content input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):not([type=button]),
+main.content select, main.content textarea, #modalRoot input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]),
+#modalRoot select, #modalRoot textarea{background-color:var(--field-bg);border:1px solid var(--field-line);border-radius:7px;color:var(--ink)}
+main.content input::placeholder, main.content textarea::placeholder, #modalRoot input::placeholder, #modalRoot textarea::placeholder{color:var(--ink-3);opacity:.85}
+main.content input:focus-visible, main.content select:focus-visible, main.content textarea:focus-visible,
+#modalRoot input:focus-visible, #modalRoot select:focus-visible, #modalRoot textarea:focus-visible{outline:none;border-color:var(--brand);box-shadow:0 0 0 2px rgba(3,176,140,.38)}
+main.content input:disabled, main.content select:disabled, main.content textarea:disabled{background-color:var(--mute-bg);opacity:.8}
+
+/* 13 · zebra rows + hover (zero specificity: any existing row colour still wins) */
+:where(table.t > tbody > tr:nth-child(even)){background:var(--surface-2)}
+:where(table.t > tbody > tr:hover){background:var(--brand-50)}
+table.t > tbody > tr:hover > td:first-child{box-shadow:inset 3px 0 0 var(--brand)}
+
+/* 2 · dates never break over lines */
+table.t td.dtc{white-space:nowrap}
+
+/* 10 · sticky header; first column pins when the table is wider than its box */
+.tw{max-height:calc(100vh - 150px);overflow:auto}
+.tw > table.t > thead > tr > th{position:sticky;top:0;z-index:3;box-shadow:0 1px 0 var(--line)}
+.tw > table.t.wideT > tbody > tr > td:first-child,.tw > table.t.wideT > tfoot > tr > td:first-child{position:sticky;left:0;z-index:2;background:var(--surface);box-shadow:1px 0 0 var(--line)}
+.tw > table.t.wideT > tbody > tr:nth-child(even) > td:first-child{background:var(--surface-2)}
+.tw > table.t.wideT > thead > tr > th:first-child{left:0;z-index:4}
+
+/* 11 · row density */
+body.densC table.t td{padding:3px 8px}
+body.densC table.t th{padding:5px 8px}
+body.densC table.t{font-size:12.2px}
+body.densC table.t td.ed{padding:2px 4px}
+body.densC table.t input.ti,body.densC table.t select.ti{padding:3px 6px}
+
+/* header controls (14 theme · 11 density · 8 sidebar) */
+.uiCtl{display:inline-flex;gap:4px;align-items:center}
+.uiCtl button,.railBtn{border:1px solid var(--line);background:var(--surface);color:var(--ink-2);border-radius:7px;min-height:30px;padding:3px 9px;font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap}
+.uiCtl button:hover,.railBtn:hover{border-color:var(--brand-3);color:var(--ink)}
+.railBtn{padding:3px 10px;font-size:15px;line-height:1}
+.themeBtn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:8px;min-height:32px;padding:4px 11px;font-size:12.5px;font-weight:600;cursor:pointer;white-space:nowrap}
+.themeBtn:hover{border-color:var(--brand);color:var(--brand-ink)}
+
+/* 8 · icon rail */
+.app{transition:grid-template-columns .18s ease}
+.app.rail{grid-template-columns:62px minmax(0,1fr)}
+.app.rail .side .logo{padding:14px 0;justify-content:center}
+.app.rail .side .logo .l1,.app.rail .side .logo #mtog,.app.rail .side .asofLine,.app.rail .nav .grp,.app.rail .nav a .cnt,.app.rail .nav a .ext,.app.rail .nav a .soon{display:none}
+.app.rail .side .logo .lg{width:30px}
+.app.rail .nav{padding:6px 7px 16px}
+.app.rail .nav a{font-size:0;justify-content:center;padding:9px 0;gap:0}
+.app.rail .nav a .ic{font-size:16px;width:auto;opacity:1}
+.app.rail .nav .cgbody.shut{display:none}
+.app.rail .foot{padding:10px 6px}
+.app.rail .acct{justify-content:center;padding:7px 0}
+.app.rail .acct > :not(.av){display:none}
+
+/* 17 · save status beside the title */
+.top .svBar.svTop{position:static;transform:none;bottom:auto;left:auto;box-shadow:none;padding:3px 11px;font-size:12px;font-weight:600;border-radius:14px;max-width:min(560px,60vw);line-height:1.35}
+.top .svBar.svTop.ok{background:var(--good-bg);color:var(--good-ink);border:1px solid transparent}
+.top .svBar.svTop.busy{background:var(--warn-bg);color:var(--warn-ink);border:1px solid transparent}
+.top .svBar.svTop.busy::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--warn);margin-right:2px}
+.top .svBar.svTop.bad{background:var(--bad-bg);color:var(--bad-ink);border:1px solid var(--bad)}
+.top .svBar.svTop .rl{background:var(--surface);color:var(--ink);border:1px solid var(--line)}
+.top .svBar.svTop[hidden]{display:none}
+
+/* 1 · empty chart message */
+.chEmptyW{position:relative}
+.chEmptyW .chEmpty{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;text-align:center;pointer-events:none;color:var(--ink-2);font-size:12.5px;background:color-mix(in srgb,var(--surface) 70%,transparent)}
+.chEmptyW .chEmpty b{font-size:13px;color:var(--ink)}
+
+/* 16 · phones: bigger tap targets, no zoom-on-focus */
+@media (max-width:880px){
+  main.content input:not([type=checkbox]):not([type=radio]):not([type=range]),main.content select,main.content textarea,#modalRoot input:not([type=checkbox]):not([type=radio]),#modalRoot select{min-height:44px;font-size:16px}
+  main.content .btn,#modalRoot .btn{min-height:42px}
+  .railBtn,.uiCtl{display:none}
+  .themeBtn span{display:none}.themeBtn{padding:4px 9px}
+  .app.rail{grid-template-columns:minmax(0,1fr)}
+  .tw{max-height:none}
+}
+
+/* 15 · print: the document only */
+@media print{
+  .side,header.top,.toast,.nxFab,.nxWrap,.svBar,.uiCtl,.railBtn,.themeBtn,#mtog{display:none!important}
+  .app,.app.rail{display:block}.main{display:block}
+  main.content{padding:0}
+  .tw{max-height:none!important;overflow:visible!important}
+  .tw > table.t > thead > tr > th{position:static}
+  table.t > tbody > tr{background:none!important}
+  table.t{font-size:10pt}
+  tr{break-inside:avoid}
+  thead{display:table-header-group}
+}
+</style>
+<script>
+(function () {
+  'use strict';
+  const KEY = 'lenogUi';
+  const load = () => { try { return JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (e) { return {}; } };
+  const save = o => { try { localStorage.setItem(KEY, JSON.stringify(o)); } catch (e) { } };
+  const U = Object.assign({ theme: 'system', dens: 'comfortable', rail: false }, load());
+  const root = document.documentElement;
+
+  /* 14 · theme */
+  const SUN = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>';
+  const MOON = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>';
+  /* the theme actually showing: the saved choice, or the computer's setting until a choice is made */
+  const effTheme = () => U.theme === 'dark' || U.theme === 'light' ? U.theme : (window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+  function applyTheme() { if (U.theme === 'system') root.removeAttribute('data-theme'); else root.setAttribute('data-theme', U.theme); }
+  /* 11 · density */
+  function applyDens() { document.body.classList.toggle('densC', U.dens === 'compact'); }
+  /* 8 · rail */
+  function applyRail() {
+    const app = document.querySelector('.app'); if (!app) return;
+    app.classList.toggle('rail', !!U.rail);
+    const b = document.getElementById('railBtn'); if (b) { b.textContent = U.rail ? '»' : '«'; b.title = U.rail ? 'Expand the menu' : 'Fold the menu to icons'; b.setAttribute('aria-pressed', U.rail ? 'true' : 'false'); }
+    titleNav();
+  }
+  function titleNav() {
+    document.querySelectorAll('#nav a').forEach(a => { if (U.rail) a.title = (a.textContent || '').replace(/[↗›]/g, '').trim(); else a.removeAttribute('title'); });
+  }
+  function refreshBtns() {
+    const t = document.getElementById('uiTheme'), d = document.getElementById('uiDens');
+    if (t) { const dk = effTheme() === 'dark'; t.innerHTML = (dk ? SUN : MOON) + '<span>' + (dk ? 'Light mode' : 'Dark mode') + '</span>'; t.title = 'Switch to ' + (dk ? 'light' : 'dark') + ' mode — your choice is remembered on this computer'; t.setAttribute('aria-pressed', dk ? 'true' : 'false'); }
+    if (d) { d.textContent = U.dens === 'compact' ? 'Rows: Compact' : 'Rows: Comfortable'; d.title = 'Table row spacing — click to switch'; }
+  }
+  function mountControls() {
+    const top = document.querySelector('header.top'); if (!top || document.getElementById('uiCtl')) return;
+    const sel = top.querySelector('label[for="roleSel"]');
+    const rb = document.createElement('button'); rb.id = 'railBtn'; rb.className = 'railBtn'; rb.type = 'button';
+    rb.onclick = () => { U.rail = !U.rail; save(U); applyRail(); };
+    top.insertBefore(rb, top.firstChild);
+    const c = document.createElement('div'); c.id = 'uiCtl'; c.className = 'uiCtl';
+    c.innerHTML = '<button type="button" id="uiDens"></button>';
+    top.insertBefore(c, sel || null);
+    const tb = document.createElement('button'); tb.id = 'uiTheme'; tb.type = 'button'; tb.className = 'themeBtn';
+    top.appendChild(tb);   /* last item in the header = top right, after "View as" */
+    tb.onclick = () => { U.theme = effTheme() === 'dark' ? 'light' : 'dark'; save(U); applyTheme(); refreshBtns(); };
+    c.querySelector('#uiDens').onclick = () => { U.dens = U.dens === 'compact' ? 'comfortable' : 'compact'; save(U); applyDens(); refreshBtns(); };
+    refreshBtns(); applyRail();
+  }
+
+  /* 2 + 10 · mark date cells (no wrapping) and wide tables (pinned first column) */
+  const DATE = /^\d{1,2}[ \-\/](?:[A-Z][a-z]{2}|\d{1,2})[ \-\/]\d{2,4}$/;
+  function mark(scope) {
+    (scope || document).querySelectorAll('table.t td').forEach(td => {
+      if (td.classList.contains('dtc') || td.children.length > 1) return;
+      const t = (td.textContent || '').trim(); if (t.length < 8 || t.length > 12) return;
+      if (DATE.test(t)) td.classList.add('dtc');
+    });
+    (scope || document).querySelectorAll('.tw > table.t').forEach(tb => {
+      const w = tb.parentElement, wide = tb.scrollWidth > w.clientWidth + 4;
+      if (wide !== tb.classList.contains('wideT')) tb.classList.toggle('wideT', wide);
+    });
+  }
+  let pend = false;
+  function later() { if (pend) return; pend = true; requestAnimationFrame(() => { pend = false; try { mark(); } catch (e) { } }); }
+
+  /* 1 · say plainly when a chart has nothing to plot */
+  if (typeof combo === 'function') {
+    const __combo = combo;
+    combo = function (o) {
+      const svg = __combo.apply(this, arguments);
+      try {
+        const has = v => v != null && +v !== 0;
+        const any = (o.bars || []).some(b => (b.v || []).some(has)) || (o.lines || []).some(l => (l.v || []).some(has) || (l.pts || []).some(q => has(q.v)));
+        if (any || !o.labels || !o.labels.length) return svg;
+        return '<div class="chEmptyW">' + svg + '<div class="chEmpty"><b>Nothing recorded for this period yet</b><span>The chart fills in as entries are recorded.</span></div></div>';
+      } catch (e) { return svg; }
+    };
+  }
+
+  function start() {
+    applyTheme(); applyDens(); mountControls(); applyRail(); mark();
+    const v = document.getElementById('view'); if (v) new MutationObserver(later).observe(v, { childList: true, subtree: true });
+    const n = document.getElementById('nav'); if (n) new MutationObserver(() => { if (U.rail) titleNav(); }).observe(n, { childList: true });
+    window.addEventListener('resize', later);
+    window.matchMedia && matchMedia('print').addEventListener && matchMedia('print').addEventListener('change', later);
+  }
+  applyTheme();
+  try { window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', refreshBtns); } catch (e) { }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+  window.hubUi = U;
+})();
+</script>
+
+<script>
+/* ================================================================
    SITE SUPERVISORY ROLES                                                build 2026-10-10d
    ----------------------------------------------------------------
    RA/WL/Task Leader · Workshop Foreman · Interim Supervisor · Intern (added 2026-10-13)
@@ -15680,34 +15943,43 @@ ROUTES.qaflow = (id, page) => {
 </style>
 <script>
 /* ================================================================
-   SERVER PERSISTENCE
+   SERVER PERSISTENCE                                     build 2026-10-22b · AUTOSAVE2
    ----------------------------------------------------------------
    The Hub keeps everything in one object, DB, and touches storage in
    exactly two places: restore() at boot and persist() after a change.
-   Swapping those two is the whole difference between the prototype
-   and the live system — every rule, gate and calculation above them
-   is untouched.
 
      restore()  reads the data the server injected into the page
      persist()  sends only the registers that actually changed
 
-   Each register carries a version. If someone else saved first, that
-   register is refused rather than overwritten, and the person is told
-   to reload. Nobody's work disappears silently.
+   2026-10-22b — autosave made dependable:
+   1. An edit made WHILE a save is on its way is no longer marked as saved
+      (it used to be: the screen kept it, the server never got it).
+   2. "Someone else saved first" no longer locks the register until a
+      reload: their copy is fetched and MERGED with yours (record by
+      record, field by field — your edits win where you both changed the
+      same field), then saved again.
+   3. Every unsaved change is also kept on this computer (IndexedDB) until
+      the server confirms it. If the page is closed / refreshed / signed
+      out first, the next visit offers to restore it.
+   4. Refresh / close while something is unsaved: the field being typed in
+      is committed first, the save is sent at once, and the browser asks
+      "Leave site?" so it can finish.
+   5. Switching tab / locking the phone saves immediately.
+   6. Sign-in expired: changes are kept, a "Sign in again" link opens a new
+      tab, and the save retries by itself once you are signed in.
+   7. Every 20 s the page picks up registers other people saved, so you
+      work on the current copy (fewer merges). The screen is refreshed only
+      when you are not typing and no dialog is open.
    ================================================================ */
 (function () {
   if (typeof window === 'undefined' || !window.__HUB) return;   /* opened as a plain file — keep local storage */
 
-  const HUB = window.__HUB;
+  const HUB = window.__HUB, ME = HUB.me || {};
   const VER = Object.assign({}, HUB.versions || {});
-  let last = {};                       /* what the server last confirmed, to spot real changes */
-  /* Change detection compares a register against what the server last confirmed.
-     Postgres jsonb does not keep key order, so a register the app rebuilds at
-     render time (contract basis assembling its defaults, for one) comes back in
-     a different order and a plain JSON.stringify reads it as an edit — writing
-     to the database on every page load and, worse, raising a false "someone
-     else saved this" on a register nobody touched. Comparing with sorted keys
-     asks the question actually meant: has the content changed? */
+  const SKIP = new Set(['users']);     /* the server owns the user directory — never sent */
+  let last = {};                       /* what the server last confirmed (stable JSON), per register */
+  /* Change detection compares a register against what the server last confirmed, with
+     sorted keys — Postgres jsonb does not keep key order. */
   const stable = v => {
     if (v === undefined) return 'null';
     if (Array.isArray(v)) return '[' + v.map(stable).join(',') + ']';
@@ -15715,6 +15987,101 @@ ROUTES.qaflow = (id, page) => {
     const s = JSON.stringify(v); return s === undefined ? 'null' : s;
   };
   const snap = k => { try { return stable(DB[k]); } catch (e) { return null; } };
+  const keys = () => PERSIST.filter(k => !SKIP.has(k));
+  const dirtyKeys = () => keys().filter(k => { const s = snap(k); return s !== null && s !== last[k]; });
+
+  /* ---------- three-way merge: base = what we last had from the server, mine = now, theirs = server now ---------- */
+  const isObj = v => v && typeof v === 'object' && !Array.isArray(v);
+  const same = (a, b) => stable(a) === stable(b);
+  const idOf = x => isObj(x) && x.id != null && x.id !== '' ? String(x.id) : null;
+  function newId(id, taken) {
+    if (typeof id === 'number') { let n = Math.max(id, ...[...taken].map(Number).filter(n => !isNaN(n))) + 1; while (taken.has(String(n))) n++; return n; }
+    const m = String(id).match(/^(.*?)(\d+)$/); if (!m) return id + '-2';
+    let n = +m[2] + 1; const w = m[2].length; let c; do { c = m[1] + String(n).padStart(w, '0'); n++; } while (taken.has(c)); return c;
+  }
+  function merge3(base, mine, theirs) {
+    if (same(mine, base)) return theirs;            /* I changed nothing here */
+    if (same(theirs, base) || same(mine, theirs)) return mine;   /* they changed nothing, or we agree */
+    if (Array.isArray(mine) && Array.isArray(theirs)) {
+      const B = Array.isArray(base) ? base : [];
+      const keyed = [...mine, ...theirs].filter(x => idOf(x) != null).length >= Math.max(1, Math.ceil((mine.length + theirs.length) * 0.8));
+      if (keyed) {
+        const bM = new Map(B.map(x => [idOf(x), x])), mM = new Map(mine.map(x => [idOf(x), x])), tM = new Map(theirs.map(x => [idOf(x), x]));
+        const out = [], taken = new Set(theirs.map(idOf));
+        theirs.forEach(t => {
+          const id = idOf(t), b = bM.get(id), m = mM.get(id);
+          if (id == null) { out.push(t); return; }
+          if (m === undefined) { if (b !== undefined && same(t, b)) return; out.push(t); return; }   /* I deleted it: honour that unless they changed it */
+          out.push(b === undefined ? t : merge3(b, m, t));   /* both added this id: theirs keeps it, mine is re-numbered below */
+        });
+        mine.forEach(m => {
+          const id = idOf(m); if (id == null) { out.push(m); return; }
+          if (tM.has(id)) {
+            if (bM.has(id) || same(tM.get(id), m)) return;           /* already handled above */
+            const c = Object.assign({}, m, { id: newId(m.id, taken) }); taken.add(String(c.id)); out.push(c); return;   /* both added the same new id — keep both */
+          }
+          const b = bM.get(id);
+          if (b === undefined || !same(m, b)) out.push(m);            /* my new record, or one they deleted that I changed */
+        });
+        return out;
+      }
+      /* records without ids (history, logs): count each distinct entry */
+      const cnt = a => { const m = new Map(); a.forEach(x => { const s = stable(x); m.set(s, (m.get(s) || 0) + 1); }); return m; };
+      const cB = cnt(B), cM = cnt(mine), cT = cnt(theirs);
+      const comb = (a, b) => a >= 0 && b >= 0 ? Math.max(a, b) : a <= 0 && b <= 0 ? Math.min(a, b) : a + b;
+      const want = new Map(); new Set([...cB.keys(), ...cM.keys(), ...cT.keys()]).forEach(s => {
+        const b = cB.get(s) || 0; want.set(s, Math.max(0, b + comb((cM.get(s) || 0) - b, (cT.get(s) || 0) - b))); });
+      const out = [], used = new Map();
+      [...theirs, ...mine].forEach(x => { const s = stable(x), u = used.get(s) || 0; if (u < (want.get(s) || 0)) { out.push(x); used.set(s, u + 1); } });
+      return out;
+    }
+    if (isObj(mine) && isObj(theirs)) {
+      const b = isObj(base) ? base : {}, out = {};
+      new Set([...Object.keys(b), ...Object.keys(mine), ...Object.keys(theirs)]).forEach(k => {
+        const inM = k in mine, inT = k in theirs, inB = k in b;
+        if (!inM && inB && inT && same(theirs[k], b[k])) return;   /* I removed it */
+        if (!inT && inB && inM && same(mine[k], b[k])) return;     /* they removed it */
+        if (!inM) { if (inT) out[k] = theirs[k]; return; }
+        if (!inT) { out[k] = mine[k]; return; }
+        out[k] = merge3(b[k], mine[k], theirs[k]);
+      });
+      return out;
+    }
+    return mine;                                     /* same plain value changed by both: mine wins */
+  }
+  /* write a register's new content without breaking references the app holds */
+  function setReg(k, v) {
+    if (Array.isArray(DB[k]) && Array.isArray(v)) { DB[k].length = 0; v.forEach(x => DB[k].push(x)); }
+    else if (isObj(DB[k]) && isObj(v)) { Object.keys(DB[k]).forEach(x => { if (!(x in v)) delete DB[k][x]; }); Object.assign(DB[k], v); }
+    else DB[k] = v;
+  }
+
+  /* ---------- local safety copy (IndexedDB), until the server confirms ---------- */
+  const LK = 'pending:' + (ME.id || 'anon');
+  const idb = (() => {
+    let p = null;
+    const open = () => p || (p = new Promise((res, rej) => { try { const r = indexedDB.open('ph2-autosave', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); } catch (e) { rej(e); } }));
+    const run = (mode, fn) => open().then(d => new Promise((res, rej) => { const tx = d.transaction('kv', mode), st = tx.objectStore('kv'), q = fn(st); tx.oncomplete = () => res(q && q.result); tx.onerror = () => rej(tx.error); }));
+    return { get: k => run('readonly', s => s.get(k)).catch(() => null), set: (k, v) => run('readwrite', s => s.put(v, k)).catch(() => null), del: k => run('readwrite', s => s.delete(k)).catch(() => null) };
+  })();
+  let keepT = null;
+  const lsDel = () => { try { localStorage.removeItem(LK); } catch (e) { } };
+  function pendingObj() {
+    const d = dirtyKeys(); if (!d.length) return null;
+    const regs = {}; d.forEach(k => { regs[k] = { mine: JSON.parse(JSON.stringify(DB[k])), base: last[k], ver: VER[k] || 0 }; });
+    return { at: Date.now(), regs };
+  }
+  function keepLocal(now) {
+    clearTimeout(keepT);
+    const go = () => {
+      const o = pendingObj();
+      if (!o) { if (!inFlight) { lsDel(); return idb.del(LK); } return; }
+      return idb.set(LK, o);
+    };
+    if (now) go(); else keepT = setTimeout(go, 150);
+  }
+  /* on the way out IndexedDB may not finish in time — localStorage is written synchronously */
+  function keepNow() { const o = pendingObj(); if (!o) return; keepLocal(true); try { localStorage.setItem(LK, JSON.stringify(o)); } catch (e) { } }
 
   /* ---------- boot: take the server's copy ---------- */
   restore = function () {
@@ -15728,56 +16095,153 @@ ROUTES.qaflow = (id, page) => {
     PERSIST.forEach(k => { last[k] = snap(k); });
   };
 
-  /* ---------- save: only what changed, and never blindly ---------- */
-  let timer = null, inFlight = false, again = false;
-  function bar(cls, text, reload) {
+  /* ---------- status bar ---------- */
+  function bar(cls, html, ms) {
+    /* VISUAL 17: the status sits in the page header beside the title (never over a chart or button); 'Saved hh:mm' stays until the next save */
     let el = document.getElementById('svBar');
-    if (!el) { el = document.createElement('div'); el.id = 'svBar'; document.body.appendChild(el); }
-    el.className = 'svBar ' + cls;
-    el.innerHTML = esc(text) + (reload ? ' <button class="rl" onclick="location.reload()">Reload</button>' : '');
-    el.hidden = false;
-    if (cls === 'ok') setTimeout(() => { if (el.className.indexOf('ok') >= 0) el.hidden = true; }, 1600);
+    const host = document.querySelector('header.top'), sp = host && host.querySelector('.sp');
+    if (!el) { el = document.createElement('div'); el.id = 'svBar'; el.setAttribute('role', 'status'); }
+    if (host && el.parentNode !== host) host.insertBefore(el, sp || null);
+    else if (!host && !el.parentNode) document.body.appendChild(el);
+    el.className = 'svBar ' + (host ? 'svTop ' : '') + cls; el.innerHTML = html; el.hidden = false;
+    if (cls === 'ok' && !host) setTimeout(() => { if (el.className.indexOf('ok') >= 0) el.hidden = true; }, ms || 1600);
+    if (cls === 'ok' && host && /^(Discarded)$/.test(html)) setTimeout(() => { el.hidden = true; }, 2500);
   }
-  async function push() {
+  const hm = () => { const d = new Date(); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+
+  /* re-draw only when it will not throw away something being typed */
+  let renderWanted = false;
+  const typing = () => { const a = document.activeElement; return !!(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)); };
+  const dialogOpen = () => { const m = document.getElementById('modalRoot'); return !!(m && m.innerHTML.trim()); };
+  function safeRender() {
+    renderWanted = true;
+    if (typing() || dialogOpen()) return;
+    renderWanted = false; try { planRender(); } catch (e) { }
+  }
+  setInterval(() => { if (renderWanted) safeRender(); }, 1500);
+
+  async function getStores(names) {
+    const r = await fetch('/api/state?only=' + encodeURIComponent(names.join(',')), { headers: { Accept: 'application/json' }, cache: 'no-store' });
+    if (r.status === 401) throw Object.assign(new Error('signin'), { signin: true });
+    const out = await r.json(); if (!r.ok) throw new Error(out.error || r.statusText);
+    return out;
+  }
+  /* bring a register up to the server's copy, merging anything unsaved here */
+  function takeTheirs(k, theirs, ver) {
+    const base = last[k] != null ? JSON.parse(last[k]) : undefined, mineS = snap(k);
+    const merged = mineS === last[k] ? theirs : merge3(base, JSON.parse(mineS), theirs);
+    setReg(k, merged); VER[k] = ver; last[k] = stable(theirs);
+  }
+
+  /* ---------- save: only what changed, and never blindly ---------- */
+  let timer = null, inFlight = false, again = false, fails = 0, conflictsInRow = 0;
+  async function push(opt) {
+    clearTimeout(timer);
     if (inFlight) { again = true; return; }
-    const changes = {}, versions = {};
-    PERSIST.forEach(k => { const s = snap(k); if (s !== null && s !== last[k]) { changes[k] = DB[k]; versions[k] = VER[k] || 0; } });
-    if (!Object.keys(changes).length) return;
-    inFlight = true; bar('busy', 'Saving…');
+    const d = dirtyKeys(); if (!d.length) { keepLocal(); return; }
+    const changes = {}, versions = {}, sent = {};
+    d.forEach(k => { sent[k] = snap(k); changes[k] = JSON.parse(sent[k]); versions[k] = VER[k] || 0; });
+    const body = JSON.stringify({ changes, versions });
+    inFlight = true; keepLocal(true); bar('busy', 'Saving…');
     try {
-      const r = await fetch('/api/state', {
-        method: 'PUT', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ changes, versions, actor: (typeof me === 'function' && me() ? me().name : role()) })
-      });
+      const r = await fetch('/api/state', { method: 'PUT', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body, keepalive: !!(opt && opt.unload) && body.length < 60000 });
+      if (r.status === 401) throw Object.assign(new Error('signin'), { signin: true });
       const out = await r.json();
       if (!r.ok) throw new Error(out.error || r.statusText);
-      Object.entries(out.saved || {}).forEach(([k, v]) => { VER[k] = v; last[k] = snap(k); });
-      /* 11a — a register the server does not know (older server files) is skipped silently by writeSome. Say so:
-         'users' is excluded on purpose (the server derives it from hub_auth and never stores it from the browser). */
-      const lost = Object.keys(changes).filter(k => k !== 'users' && !(k in (out.saved || {})) && !(out.conflicts || []).includes(k));
-      if (out.conflicts && out.conflicts.length) {
-        bar('bad', 'Someone else saved ' + out.conflicts.join(', ') + ' first — reload to pick up their change', true);
-      } else if (lost.length) {
-        bar('bad', 'Not saved on the server: ' + lost.join(', ') + ' — the server files are older than this app. Copy db.js from the build zip and restart the server.', false);
-      } else bar('ok', 'Saved');
+      /* what the server now holds is what we SENT — not whatever the screen has become since */
+      Object.entries(out.saved || {}).forEach(([k, v]) => { VER[k] = v; last[k] = sent[k]; });
+      fails = 0;
+      const conf = out.conflicts || [];
+      const lost = d.filter(k => !(k in (out.saved || {})) && !conf.includes(k));
+      if (conf.length) {
+        conflictsInRow++;
+        if (conflictsInRow > 4) { bar('bad', 'Could not merge ' + esc(conf.join(', ')) + ' after several tries — your changes are kept on this computer. <button class="rl" onclick="location.reload()">Reload</button>'); return; }
+        bar('busy', 'Merging with changes saved by someone else (' + esc(conf.join(', ')) + ')…');
+        const got = await getStores(conf);
+        conf.forEach(k => { if (got.data && k in got.data) takeTheirs(k, got.data[k], (got.versions || {})[k] || 0); });
+        again = true; safeRender();
+      } else {
+        conflictsInRow = 0;
+        if (lost.length) bar('bad', 'Not saved on the server: ' + esc(lost.join(', ')) + ' — the server files are older than this app. Run fix_autosave.py again and republish.');
+        else bar('ok', '✓ Saved ' + hm());
+      }
     } catch (e) {
-      bar('bad', 'Not saved — ' + e.message + '. Your screen still has the change; it will retry.', false);
-      setTimeout(push, 4000);
+      fails++;
+      if (e.signin) bar('bad', 'Your sign-in has expired — your changes are kept on this computer. <a class="rl" href="/" target="_blank" rel="noopener">Sign in again</a> in the new tab, then come back: saving resumes by itself.');
+      else bar('bad', 'Not saved yet — ' + esc(e.message) + '. Your changes are kept on this computer and will retry.');
+      setTimeout(push, Math.min(30000, 3000 * fails));
     } finally {
       inFlight = false;
-      if (again) { again = false; setTimeout(push, 120); }
+      if (again) { again = false; setTimeout(push, 60); }
+      else keepLocal();
     }
   }
-  persist = function () { clearTimeout(timer); timer = setTimeout(push, 450); };   /* batch rapid edits into one save */
+  persist = function () { clearTimeout(timer); timer = setTimeout(push, 350); keepLocal(); };   /* batch rapid edits into one save */
 
-  /* nothing in the tab should be lost on the way out */
-  window.addEventListener('beforeunload', () => {
-    const changes = {}, versions = {};
-    PERSIST.forEach(k => { const s = snap(k); if (s !== null && s !== last[k]) { changes[k] = DB[k]; versions[k] = VER[k] || 0; } });
-    if (Object.keys(changes).length && navigator.sendBeacon) {
-      navigator.sendBeacon('/api/state', new Blob([JSON.stringify({ changes, versions, actor: 'unload' })], { type: 'application/json' }));
+  /* ---------- leaving the page ---------- */
+  function commitField() {   /* a field still being typed in fires its change handler only on blur */
+    const a = document.activeElement;
+    if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) { try { a.blur(); } catch (e) { } }
+  }
+  window.addEventListener('beforeunload', e => {
+    commitField();
+    if (dirtyKeys().length || inFlight) {
+      keepNow();
+      if (!inFlight) push({ unload: true });
+      e.preventDefault(); e.returnValue = 'Changes are still being saved.'; return e.returnValue;
     }
   });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') { commitField(); if (dirtyKeys().length) { keepNow(); push({ unload: true }); } }
+    else poll();
+  });
+
+  /* ---------- pick up what others saved ---------- */
+  let polling = false, pollOff = false;
+  async function poll() {
+    if (pollOff || polling || inFlight || document.visibilityState !== 'visible') return;
+    polling = true;
+    try {
+      const r = await fetch('/api/versions', { headers: { Accept: 'application/json' }, cache: 'no-store' });
+      if (r.status === 404) { pollOff = true; return; }
+      if (!r.ok) return;
+      const v = await r.json(), newer = keys().filter(k => v[k] != null && v[k] > (VER[k] || 0));
+      if (!newer.length) return;
+      const got = await getStores(newer); if (inFlight) return;
+      let changed = false;
+      newer.forEach(k => { if (got.data && k in got.data) { const before = snap(k); takeTheirs(k, got.data[k], (got.versions || {})[k] || v[k]); if (snap(k) !== before) changed = true; } });
+      if (dirtyKeys().length) persist();
+      if (changed) safeRender();
+    } catch (e) { } finally { polling = false; }
+  }
+  setInterval(poll, 20000);
+
+  /* ---------- after a refresh: offer back what never reached the server ---------- */
+  setTimeout(async () => {
+    let p = await idb.get(LK), q = null; try { q = JSON.parse(localStorage.getItem(LK) || 'null'); } catch (e) { }
+    if (q && q.regs && (!p || (q.at || 0) > (p.at || 0))) p = q;
+    if (!p || !p.regs) return;
+    if (Date.now() - (p.at || 0) > 7 * 864e5) { lsDel(); return idb.del(LK); }
+    const plan = {};
+    Object.entries(p.regs).forEach(([k, x]) => {
+      if (!PERSIST.includes(k) || SKIP.has(k)) return;
+      const theirs = DB[k], base = x.base != null ? JSON.parse(x.base) : undefined;
+      const res = x.base === last[k] ? x.mine : merge3(base, x.mine, JSON.parse(stable(theirs)));
+      if (stable(res) !== last[k]) plan[k] = res;
+    });
+    const ks = Object.keys(plan);
+    if (!ks.length) { lsDel(); return idb.del(LK); }
+    window.__phRecover = { plan, at: p.at };
+    bar('bad', `Unsaved changes from ${new Date(p.at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} were found (${esc(ks.join(', '))}). <button class="rl" onclick="phRecover(true)">Restore them</button> <button class="rl" onclick="phRecover(false)">Discard</button>`);
+  }, 1200);
+  window.phRecover = function (yes) {
+    const R = window.__phRecover; window.__phRecover = null;
+    if (!R) return;
+    if (!yes) { idb.del(LK); lsDel(); bar('ok', 'Discarded'); return; }
+    Object.entries(R.plan).forEach(([k, v]) => setReg(k, v));
+    bar('busy', 'Restoring…'); push(); safeRender();
+  };
+  window.__phMerge3 = merge3;   /* exposed for testing */
 })();
 </script>
 <style>
