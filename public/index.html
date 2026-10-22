@@ -452,7 +452,7 @@ const CFG = {
      overdue alerts, update cadence, the S-curve as-of point, document ageing,
      the LAP week and every watch list — so it must be the real date, in Labuan
      time, not the machine's UTC date and not a frozen prototype constant. */
-  BUILD: '2026-10-19b',      /* shown in Setup and on the as-of badge — check this after a republish */
+  BUILD: '2026-10-22b',      /* shown in Setup and on the as-of badge — check this after a republish */
   TODAY: (() => {
     try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur' }).format(new Date()); }
     catch (e) { return new Date(Date.now() + 288e5).toISOString().slice(0, 10); }   /* UTC+8, no DST in Malaysia */
@@ -494,6 +494,8 @@ const PCE_PARTS = ['Project Control', 'Project Engineer'];
   Object.defineProperty(Array.prototype, '__pce', { value: true });
 })();
 const isRoleOf = (r, name) => r === name || (r === ROLE_PCE && PCE_PARTS.indexOf(name) >= 0);
+/* 22b — person names are DISPLAYED in capitals (ax6_names.js) while older stored values (project PM, record authors) keep the case they were typed in: compare names with this, never ===. */
+const sameName = (a, b) => a != null && b != null && String(a).trim() !== '' && String(a).trim().toLocaleUpperCase('en') === String(b).trim().toLocaleUpperCase('en');
 const SECTION = { 'Project Control': 'Project Control Section', 'Project Engineer': 'Project Delivery Section', 'Project Services Coordinator': 'Project Services Section' };
 const RASCI = [
   // [stage, flow, PM, PE, PC, PSC, HOD, CPO, HSE, QA, Client]
@@ -1719,6 +1721,26 @@ const clCash = c => addDays(c.plan, +c.terms || 0);
 const clNet = c => c.value * (1 - (+c.ret || 0) / 100);
 const clTerms = p => Object.assign({ terms: CFG.payTermsDays, ret: CFG.retentionPct, dlp: CFG.dlpMonths }, p.budget && p.budget.claimTerms);
 function clRetRelease(p) { const t = clTerms(p), R = sum(blCl(p.id), c => c.value - clNet(c)); const d = D(p.end); d.setUTCMonth(d.getUTCMonth() + (+t.dlp || 0)); return { value: R, date: d.toISOString().slice(0, 10) }; }
+/* 22b — claim tracking: what is "overdue", and where a late claim is stuck.
+   Submission overdue  : Planned / Draft and the baseline claim date has passed
+   Certification overdue: Submitted and no client certificate within claimCertDays of submission
+   Payment overdue     : Certified and not paid within the claim's payment terms of certification
+   One definition — the Milestone Tracker and the Portfolio Dashboard both read it. */
+Object.assign(CFG, { claimCertDays: 30 });
+function clOverdue(c, T) {
+  T = T || CFG.TODAY; if (!c || c.st === 'Paid') return null;
+  if (c.st === 'Planned' || c.st === 'Draft') return c.plan && c.plan < T ? { k: 'Submission overdue', days: days(c.plan, T), due: c.plan } : null;
+  if (c.st === 'Submitted' && c.subOn) { const due = addDays(c.subOn, CFG.claimCertDays); return due < T ? { k: 'Certification overdue', days: days(due, T), due } : null; }
+  if (c.st === 'Certified' && c.certOn) { const due = addDays(c.certOn, +c.terms || CFG.payTermsDays); return due < T ? { k: 'Payment overdue', days: days(due, T), due } : null; }
+  return null;
+}
+function clHeldAt(c) {
+  if (c.st === 'Submitted') return 'Claim submitted — awaiting client certification';
+  if (c.st === 'Certified') return 'Certified — awaiting payment';
+  const m = c.ms ? DB.ms.find(x => x.id === c.ms) : null; if (!m) return 'Advance / non-milestone claim — not yet invoiced';
+  const k = msStage(m).k;
+  return { 'In progress': `Milestone ${pct(m.prog, 0)} complete`, 'Reached — compile': 'Milestone reached — dossier not compiled', 'Compiled': 'Dossier compiled — not yet sent to client', 'Submitted': 'Dossier with client — awaiting acceptance', 'Kicked back': 'Dossier kicked back by client', 'Accepted': 'Client accepted — claim not yet submitted' }[k] || k;
+}
 function syncMsValue(pid) { DB.ms.filter(m => m.pid === pid).forEach(m => m.value = msClaim(m)); }
 function nextClNo(pid) { const n = Math.max(0, ...blCl(pid).map(c => +c.no.split('-')[1] || 0)) + 1; return 'CL-' + String(n).padStart(2, '0'); }
 function evFor(name) { const n = (name || '').toLowerCase(); return /procure|material|delivery/.test(n) ? EVIDENCE[1] : /engineer|drawing|design/.test(n) ? EVIDENCE[3] : /handover|commission|t&c/.test(n) ? EVIDENCE[0] : EVIDENCE[2]; }
@@ -4128,7 +4150,7 @@ ROUTES.cost = (id, tab) => {
 };
 </script>
 <style>
-.apty{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--line);background:var(--surface-2);border-radius:999px;padding:2px 4px 2px 3px;font-size:12px;max-width:100%}
+.apty{display:inline-flex;flex-wrap:wrap;align-items:center;gap:5px;border:1px solid var(--line);background:var(--surface-2);border-radius:14px;padding:2px 4px 2px 3px;font-size:12px;max-width:100%}   /* 22b: wrap — the 10-20c chip carries 'position' + 'pick the person' + 'Lead' and pushed the phone page 15px wide */
 .apty.lead{border-color:var(--brand);background:var(--brand-bg,var(--surface-2))}
 .apty b{font-weight:650}.apty i{font-style:normal;color:var(--ink-3);font-size:11px}
 .apty button{border:0;background:none;cursor:pointer;color:var(--ink-3);padding:0 3px;font-size:13px;line-height:1}
@@ -4608,7 +4630,7 @@ function regView(k, id) {
   const v = Object.assign({}, d.defaults ? d.defaults(p) : {}, S.rg[k] || {});
   const form = d.raise.includes(r) ? `<details class="card" ${S.rgNew === k ? 'open' : ''} ontoggle="S.rgNew=this.open?'${k}':null"><summary class="hd" style="cursor:pointer"><h3>+ ${esc(d.raiseLbl || 'Raise ' + d.one.toLowerCase())}</h3><span class="small muted">${esc(d.raiseNote || 'anyone on the project team can raise')}</span></summary><div class="bd"><div class="form">${d.fields.filter(f => !f.later).map(f => f.type === 'parties' ? `<div class="fpty">${esc(f.l)} <i style="color:var(--bad-ink);font-style:normal">*</i>${regInput(k, f, v[f.k], '', 'iss')}${f.hint ? `<span class="hint">${esc(f.hint)}</span>` : ''}</div>` : `<label class="${f.span || 's2'}">${esc(f.l)}${f.req ? ' <i>*</i>' : ''}${regInput(k, f, v[f.k], `rgSet('${k}','${f.k}',this.value)`)}${f.hint ? `<span class="hint">${esc(f.hint)}</span>` : ''}</label>`).join('')}<label class="s2">&nbsp;<button class="btn pri" onclick="rgSave('${k}',${p.id})">${esc(d.raiseBtn || 'Raise')}</button></label></div></div></details>` : `<div class="info-box">${esc(r)} views this register${false ? ' read-only' : ''}.</div>`;
   const row = x => { const op = S.rgOpen === x.id, nx = d.tr.filter(t => t.from.includes(x.st)), mine = nx.filter(t => (typeof t.roles === 'function' ? t.roles(x) : t.roles).includes(r)), er = d.edit ? d.edit(x) : [];
-    const det = op ? `<tr class="open"><td colspan="${d.cols.length + 2}"><div class="rgD"><div><dl>${d.fields.map(f => `<dt>${esc(f.l)}</dt><dd>${f.type === 'parties' ? (er.includes(r) ? regInput(k, f, null, '', 'isd:' + x.id) : ptWidget('isd:' + x.id, partiesOf(x), false)) : er.includes(r) && f.editable !== false ? regInput(k, f, x[f.k], `rgFld('${k}','${f.k}',this.value,DB['${d.db}'].find(q=>q.id==='${x.id}'))`) : esc(f.show ? f.show(x[f.k], x) : x[f.k] ?? '—')}</dd>`).join('')}${(d.extra || []).map(([l, fn]) => `<dt>${esc(l)}</dt><dd>${fn(x)}</dd>`).join('')}</dl>
+    const det = op ? `<tr class="open"><td colspan="${d.cols.length + 2}"><div class="rgD"><div>${d.detailTop ? `<div style="margin-bottom:10px">${d.detailTop(x)}</div>` : ''}${d.editing && d.editing(x) ? '' : `<dl>${d.fields.map(f => `<dt>${esc(f.l)}</dt><dd>${f.type === 'parties' ? (er.includes(r) ? regInput(k, f, null, '', 'isd:' + x.id) : ptWidget('isd:' + x.id, partiesOf(x), false)) : er.includes(r) && f.editable !== false ? regInput(k, f, x[f.k], `rgFld('${k}','${f.k}',this.value,DB['${d.db}'].find(q=>q.id==='${x.id}'))`) : esc(f.show ? f.show(x[f.k], x) : x[f.k] ?? '—')}</dd>`).join('')}${(d.extra || []).map(([l, fn]) => `<dt>${esc(l)}</dt><dd>${fn(x)}</dd>`).join('')}</dl>`}
         ${d.detail ? `<div style="margin-top:10px">${d.detail(x)}</div>` : ''}</div>
         <div>${stepper(d.flowShow ? d.flowShow(x) : d.flow, x.st)}<div class="actbox" style="margin-top:8px">${mine.length ? `${mine.some(t => t.note) ? `<textarea id="rgN_${x.id}" placeholder="${esc(mine.filter(t => t.note).map(t => t.note).join(' / '))}"></textarea>` : ''}<div class="btnrow">${mine.map(t => `<button class="btn sm ${/reject|return|reopen|kick/.test(t.k) ? 'warnb' : 'pri'}" onclick="rgDo('${k}','${x.id}','${t.k}')">${esc(t.l)}</button>`).join('')}</div>` : `<div class="small muted">${nx.length ? `Waiting for <b>${[...new Set(nx.flatMap(t => typeof t.roles === 'function' ? t.roles(x) : t.roles))].join(' / ')}</b>.` : 'Closed.'}</div>`}
           ${d.actType && !closed.includes(x.st) ? `<div class="btnrow"><button class="btn sm" onclick="rgAction('${k}','${x.id}')">+ Raise action from ${x.id}</button></div>` : ''}${d.actType ? (() => { const A = DB.actions.filter(a => a.src && a.src.ref === x.id); return A.length ? `<div class="small" style="margin-top:8px"><b>Linked actions</b><ul class="acts">${A.map(a => `<li style="flex-wrap:wrap"><a class="mono" href="#/project/${a.pid}/execute/meetings">${a.id}</a> ${a.plan ? '<span class="b mute">plan</span> ' : ''}${esc(a.t)} · <span class="muted">Lead ${esc(leadLabel(a))} · due ${fmtD(a.due)}</span> <span class="b ${a.st === 'Closed' ? 'good' : actLate(a) ? 'bad' : 'info'}">${a.st}</span></li>`).join('')}</ul></div>` : ''; })() : ''}</div>
@@ -4673,10 +4695,51 @@ REG.issues = { db: 'issues', pfx: 'ISS', one: 'Issue', t: 'Issue Register', titl
 
 /* ---------- Variation Order register (Project Control) ---------- */
 const VO_REASON = ['Client instruction', 'Scope change', 'Site condition', 'Design change', 'Other'];
+/* 22b — explicit ✎ Edit for a VO. Description / reason / client-instruction ref (typos etc.) can be corrected at ANY status;
+   value and instruction date only where REG.vo.edit already allows (Pending / Submitted to Client) — an Approved or Claimed value never moves.
+   Every change is written to the VO's own history and the project history. */
+S.voEd = null;
+const VO_EDIT_ROLES = ['Project Control', 'Project Manager', 'CPO'];
+const voCan = () => VO_EDIT_ROLES.includes(role());
+const voCommOK = x => REG.vo.edit(x).includes(role());
+function voEditOpen(id) { if (!voCan()) return toast('Blocked: Project Control, the PM or the CPO edits a variation order'); S.voEd = id; planRender(); }
+function voEditCancel() { S.voEd = null; planRender(); }
+function voEditSave(id) {
+  const x = DB.vo.find(q => q.id === id); if (!x) return;
+  if (!voCan()) return toast('Blocked: Project Control, the PM or the CPO edits a variation order');
+  const g = k => String((($('#' + k + '_' + id) || {}).value) ?? '');
+  const nv = { title: g('veT').replace(/\s+/g, ' ').trim(), reason: g('veR'), inst: g('veI').replace(/\s+/g, ' ').trim() };
+  if (!nv.title) return toast('Blocked: the variation description cannot be empty');
+  if (nv.title.length > 300) return toast('Blocked: the description is limited to 300 characters');
+  if (!nv.reason) return toast('Blocked: select the reason');
+  if (voCommOK(x)) {
+    nv.amt = +g('veA'); nv.date = g('veD');
+    if (!isFinite(nv.amt) || nv.amt < 0 || g('veA') === '') return toast('Blocked: enter the value (RM, est.)');
+    if (!nv.date || nv.date > CFG.TODAY) return toast('Blocked: enter the instruction date (not in the future)');
+  }
+  const LBL = { title: 'Variation', reason: 'Reason', inst: 'Client instruction ref.', amt: 'Value (RM)', date: 'Instruction date' }, ch = [];
+  Object.keys(nv).forEach(k => { const o = x[k] == null ? '' : x[k]; if (String(o) !== String(nv[k])) { ch.push(k === 'amt' ? `${LBL[k]}: ${RM(o)} → ${RM(nv[k])}` : `${LBL[k]}: ${o === '' ? '—' : o} → ${nv[k] === '' ? '—' : nv[k]}`); x[k] = nv[k]; } });
+  S.voEd = null;
+  if (!ch.length) { toast('No changes to save'); return planRender(); }
+  x.log = x.log || []; x.log.push({ d: CFG.TODAY, by: actor(), a: 'Edited — ' + ch.join(' · ') });
+  hist(x.pid, `VO ${x.id} edited by ${role()}: ${ch.join(' · ')}`); persist(); toast(`${x.id} updated`); planRender();
+}
+function voEditBox(x) {
+  if (!voCan()) return '';
+  if (S.voEd !== x.id) return `<div class="btnrow"><button class="btn sm" onclick="voEditOpen('${x.id}')">✎ Edit variation</button><span class="small muted">correct the description, reason or reference${voCommOK(x) ? ', value or date' : ' — value and date are locked at status ' + esc(x.st)}</span></div>`;
+  const comm = voCommOK(x);
+  return `<div class="actbox"><div class="form">
+    <label class="s6"><span>Variation (description) <i>*</i></span><textarea id="veT_${x.id}" rows="3" maxlength="300" style="width:100%">${esc(x.title || '')}</textarea></label>
+    <label class="s2"><span>Reason <i>*</i></span><select id="veR_${x.id}">${(x.reason && !VO_REASON.includes(x.reason) ? [x.reason, ...VO_REASON] : VO_REASON).map(r => `<option ${r === x.reason ? 'selected' : ''}>${esc(r)}</option>`).join('')}</select></label>
+    <label class="s2"><span>Instruction date</span>${comm ? `<input type="date" id="veD_${x.id}" max="${CFG.TODAY}" value="${esc(x.date || '')}">` : `<input value="${esc(fmtD(x.date))}" disabled><input type="hidden" id="veD_${x.id}" value="${esc(x.date || '')}">`}</label>
+    <label class="s2"><span>Value (RM, est.)</span>${comm ? `<input type="number" id="veA_${x.id}" min="0" value="${esc(x.amt ?? 0)}">` : `<input value="${esc(RM(x.amt))}" disabled><input type="hidden" id="veA_${x.id}" value="${esc(x.amt ?? 0)}">`}</label>
+    <label class="s4"><span>Client instruction ref.</span><input id="veI_${x.id}" value="${esc(x.inst || '')}" placeholder="SI / letter / email"></label>
+  </div><div class="btnrow"><button class="btn pri sm" onclick="voEditSave('${x.id}')">Save changes</button><button class="btn sm" onclick="voEditCancel()">Cancel</button>${comm ? '' : `<span class="small muted">value and date cannot change once the VO is ${esc(x.st)}</span>`}</div></div>`;
+}
 REG.vo = { db: 'vo', pfx: 'VO', one: 'VO', t: 'Variation Orders', title: 'title', actType: null,
   sub: 'Register variations as they arise. CPO endorses before the VO goes to the client. Only <b>Approved</b> and <b>Claimed</b> VOs add to contract value; pending VOs are shown but never counted.',
   raise: ['Project Control', 'Project Manager'], raiseNote: 'Project Control or PM', raiseBtn: 'Register VO',
-  defaults: () => ({ date: CFG.TODAY, reason: 'Client instruction' }),
+  defaults: () => ({ date: CFG.TODAY, reason: 'Client instruction' }), detailTop: x => voEditBox(x), editing: x => S.voEd === x.id,
   fields: [{ k: 'title', l: 'Variation', req: 1, span: 's4' }, { k: 'reason', l: 'Reason', opts: VO_REASON, req: 1 }, { k: 'amt', l: 'Value (RM, est.)', type: 'number', req: 1 }, { k: 'date', l: 'Instruction date', type: 'date', req: 1 }, { k: 'inst', l: 'Client instruction ref.', ph: 'SI / letter / email' }, { k: 'subRef', l: 'Submission ref.', later: 1, editable: false }, { k: 'appRef', l: 'Client approval ref.', later: 1, editable: false }],
   cols: [['Variation', x => esc(x.title)], ['Reason', x => `<span class="small">${esc(x.reason || '—')}</span>`], ['Date', x => fmtD(x.date)], ['Value', x => `<span class="mono">${RM(x.amt)}</span>`], ['In contract value?', x => ['Approved', 'Claimed'].includes(x.status) ? '<span class="b good">Yes</span>' : '<span class="b mute">No — pending</span>']],
   flow: ['Pending', 'Endorsed', 'Submitted to Client', 'Approved', 'Claimed'], closed: ['Claimed', 'Rejected'],
@@ -5108,23 +5171,66 @@ function msClaimDo(id, a) {
   hist(m.pid, `Claim ${cl.no} (${m.wbs}) → ${T[1]} — ${n} · ${RM(cl.value)}`); persist(); planRender();
 }
 function msItem(id, op, i) { const m = DB.ms.find(x => x.id === id), t = trk(m); if (!MS_EDIT.includes(role())) return toast('Blocked: Project Services maintains the checklist'); if (op === 'add') { const v = ($('#msI_' + id) || {}).value.trim(); if (!v) return; t.items.push({ t: v, ok: false }); } if (op === 'tog') t.items[i].ok = !t.items[i].ok; if (op === 'del') t.items.splice(i, 1); persist(); planRender(); }
-S.msOpen = null;
+S.msOpen = null; S.clF = 'all'; S.clRm = null;
+/* ---------- 22b · claim remarks, advance claims, shared claim blocks ---------- */
+const CLRM_ROLES = ['Project Services Coordinator', 'Project Control', 'Project Manager', 'CPO'];
+function clRmkEdit(id) { if (!CLRM_ROLES.includes(role())) return toast('Blocked: Project Services, Project Control, the PM or the CPO records claim remarks'); S.clRm = id; planRender(); }
+function clRmkCancel() { S.clRm = null; planRender(); }
+function clRmkSave(id) {
+  const c = DB.claims.find(x => x.id === id); if (!c) return;
+  if (!CLRM_ROLES.includes(role())) return toast('Blocked: Project Services, Project Control, the PM or the CPO records claim remarks');
+  const v = String((($('#clRm_' + id) || {}).value) ?? '').replace(/\s+/g, ' ').trim();
+  if (v.length > 400) return toast('Blocked: the remark is limited to 400 characters');
+  S.clRm = null; if (v === (c.remark || '')) return planRender();
+  c.remark = v; c.remarkOn = v ? CFG.TODAY : ''; c.remarkBy = v ? actor() : ''; c.rlog = c.rlog || []; c.rlog.push({ d: CFG.TODAY, by: actor(), t: v || '(remark cleared)' });
+  hist(c.pid, `Claim ${c.no} remark: ${v || 'cleared'}`); persist(); toast(`${c.no} remark saved`); planRender();
+}
+function clExtra(cl) {
+  const od = clOverdue(cl);
+  return (od ? `<div class="note-box" style="margin-top:8px;border-left:3px solid var(--bad)"><b>${od.k}</b> — ${od.days} d past ${fmtD(od.due)}.<br><span class="small">Held at: ${esc(clHeldAt(cl))}</span></div>` : '')
+    + ((cl.rlog || []).length ? `<div style="margin-top:8px"><b class="small">Remarks</b><ul class="tl">${cl.rlog.slice().reverse().map(l => `<li><div class="when">${fmtD(l.d)} · ${esc(l.by)}</div>${esc(l.t)}</li>`).join('')}</ul></div>` : '');
+}
+/* advance / non-milestone claim: no dossier, so no client-acceptance gate — Project Services / Project Control invoice it directly */
+function clAdvDetail(cl) {
+  const T = CFG.TODAY, can = CL_ROLES.includes(role()) && cl.st !== 'Paid', nx = cl.st === 'Submitted' ? ['cert', 'Record certification', 'Client certificate ref.'] : cl.st === 'Certified' ? ['paid', 'Record payment', 'Payment ref.'] : ['sub', 'Record claim submitted', 'Invoice no.'];
+  return `<tr class="open"><td colspan="11"><div class="rgD"><div><div class="small muted">Advance / non-milestone claim — there is no milestone dossier to compile, so it can be invoiced directly.</div></div>
+    <div><div class="actbox"><b class="small">Claim ${cl.no} · ${RM(cl.value)} · ${ministeps(['Planned', 'Submitted', 'Certified', 'Paid'], cl.st === 'Draft' ? 'Planned' : cl.st)}</b><div class="small muted">baseline claim date ${fmtD(cl.plan)} · evidence: ${esc(cl.ev || '—')}${cl.subRef ? ' · invoice ' + esc(cl.subRef) : ''}${cl.certRef ? ' · cert ' + esc(cl.certRef) : ''}${cl.paidRef ? ' · paid ' + esc(cl.paidRef) : ''}</div>
+      ${can ? `<div class="form" style="margin-top:6px"><label class="s2">Date<input type="date" id="mcD_c${cl.id}" value="${T}" max="${T}"></label><label class="s4">${nx[2]}<input id="mcN_c${cl.id}"></label></div><div class="btnrow"><button class="btn pri sm" onclick="clAdvDo(${cl.id},'${nx[0]}')">${nx[1]}</button></div>` : ''}</div>
+      ${clExtra(cl)}</div></div></td></tr>`;
+}
+function clAdvDo(cid, a) {
+  const cl = DB.claims.find(c => c.id === cid); if (!cl || cl.ms) return;
+  const r = role(), n = (($('#mcN_c' + cid) || {}).value || '').trim(), dt = (($('#mcD_c' + cid) || {}).value || CFG.TODAY);
+  if (!CL_ROLES.includes(r)) return toast('Blocked: Project Services or Project Control records claims'); if (dt > CFG.TODAY) return toast('Blocked: date cannot be in the future');
+  const T = { sub: [['Planned', 'Draft'], 'Submitted', 'invoice no.'], cert: [['Submitted'], 'Certified', 'client certificate ref.'], paid: [['Certified'], 'Paid', 'payment ref.'] }[a];
+  if (!T[0].includes(cl.st)) return toast('Blocked: claim is ' + cl.st); if (!n) return toast('Blocked: enter the ' + T[2]);
+  cl.st = T[1]; cl[a + 'On'] = dt; cl[a + 'Ref'] = n; cl.rlog = cl.rlog || []; cl.rlog.push({ d: CFG.TODAY, by: actor(), t: `Claim ${cl.no} ${T[1].toLowerCase()} ${fmtD(dt)} — ${n}` });
+  hist(cl.pid, `Claim ${cl.no} (advance) → ${T[1]} — ${n} · ${RM(cl.value)}`); persist(); planRender();
+}
+/* ---------- the tracker itself: ONE ROW PER LINE OF THE BASELINE CLAIM SCHEDULE ---------- */
 ROUTES.mstrack = (id) => {
-  const c = execCtx('mstrack', id); if (!c.p) return openPlain('mstrack', 'Milestone Tracker', 'Project Services monitors every baseline milestone; once it is reached, compiles the dossier, submits it to the client and records kick-backs and acceptance.') + c.list;
-  const p = c.p, ms = blMs(p.id), T = CFG.TODAY, ed = MS_EDIT.includes(role());
-  const rows = ms.map(m => { const s = msStage(m), t = trk(m), cl = DB.claims.find(x => x.ms === m.id), op = S.msOpen === m.id, ck = msChecks(m), D = docsFor(m);
-    const age = s.k === 'Reached — compile' ? (t.reachOn ? days(t.reachOn, T) : null) : s.k === 'Submitted' ? days(t.subOn, T) : null;
-    return `<tr class="cl ${op ? 'open' : ''}" onclick="if(event.target.closest('input,button,textarea,a'))return;S.msOpen=S.msOpen===${m.id}?null:${m.id};planRender()"><td class="mono">${m.wbs}</td><td>${esc(m.name)}</td><td>${fmtD(m.e)}${m.fc && m.fc > m.e ? `<div class="small" style="color:var(--bad-ink)">fc ${fmtD(m.fc)}</div>` : ''}</td><td style="min-width:110px"><div class="progress ${m.prog >= 100 ? '' : 'warn'}"><i style="width:${m.prog}%"></i></div><span class="small muted">${pct(m.prog, 0)}</span></td><td class="small">${D.length ? `${D.filter(d => docNow(d).done).length}/${D.length} approved` : '—'}</td><td>${fmtD(t.compOn)}</td><td>${fmtD(t.subOn)}${t.nSub > 1 ? ` <span class="small muted">(#${t.nSub})</span>` : ''}</td><td>${t.kbOn ? `<span style="color:var(--bad-ink)">${fmtD(t.kbOn)}</span>` : '—'}</td><td>${fmtD(t.accOn)}</td><td><span class="b ${s.c}">${s.k}</span>${age != null && ((s.k === 'Submitted' && age > CFG.acceptDays) || (s.k !== 'Submitted' && age > CFG.compileDays)) ? `<div class="small" style="color:var(--bad-ink)">${age} d</div>` : ''}</td><td class="small">${cl ? `${cl.no} · ${cl.st}` : '—'}</td></tr>
-    ${op ? `<tr class="open"><td colspan="11"><div class="rgD"><div>${chkList(ck)}<h4 style="margin:12px 0 6px;font-size:12px">Compilation checklist</h4><ul class="acts">${t.items.map((x, i) => `<li><input type="checkbox" ${x.ok ? 'checked' : ''} ${ed ? `onchange="msItem(${m.id},'tog',${i})"` : 'disabled'}> ${esc(x.t)} ${ed ? `<button class="xbtn" onclick="msItem(${m.id},'del',${i})">×</button>` : ''}</li>`).join('') || '<li class="muted">No items</li>'}</ul>${ed ? `<div class="btnrow"><input class="ti" id="msI_${m.id}" placeholder="e.g. Signed JCC / completion certificate" style="flex:1"><button class="btn sm" onclick="msItem(${m.id},'add')">+ Item</button></div>` : ''}
+  const c = execCtx('mstrack', id); if (!c.p) return openPlain('mstrack', 'Milestone Tracker', 'Project Services tracks every line of the baseline claim schedule — dossier, submission, certification, payment — and records remarks on late claims.') + c.list;
+  const p = c.p, ms = blMs(p.id), CLs = blCl(p.id), T = CFG.TODAY, ed = MS_EDIT.includes(role()), F = S.clF || 'all', canRm = CLRM_ROLES.includes(role());
+  const shown = CLs.filter(x => F === 'all' ? true : F === 'overdue' ? !!clOverdue(x, T) : F === 'open' ? x.st !== 'Paid' : x.st === 'Paid');
+  const rows = shown.map(cl => { const m = cl.ms ? DB.ms.find(x => x.id === cl.ms) || null : null, od = clOverdue(cl, T), op = S.msOpen === cl.id, st = cl.st === 'Draft' ? 'Planned' : cl.st;
+    const s = m ? msStage(m) : { k: 'Advance', c: 'mute' }, t = m ? trk(m) : { items: [], log: [] }, ck = m ? msChecks(m) : [], D = m ? docsFor(m) : [];
+    const age = !m ? null : s.k === 'Reached — compile' ? (t.reachOn ? days(t.reachOn, T) : null) : s.k === 'Submitted' ? days(t.subOn, T) : null;
+    const rmk = S.clRm === cl.id ? `<textarea id="clRm_${cl.id}" rows="3" maxlength="400" style="width:100%;min-width:190px" placeholder="Why is this claim late / what is the next step?">${esc(cl.remark || '')}</textarea><div class="btnrow"><button class="btn pri sm" onclick="clRmkSave(${cl.id})">Save</button><button class="btn sm" onclick="clRmkCancel()">Cancel</button></div>`
+      : `${cl.remark ? `<div class="small" title="${esc(cl.remark)}">${esc(cl.remark)}</div><div class="small muted">${fmtD(cl.remarkOn)} · ${esc(cl.remarkBy || '')}</div>` : '<span class="muted">—</span>'}${canRm ? ` <button class="xbtn" title="${cl.remark ? 'Edit' : 'Add'} remark" aria-label="${cl.remark ? 'Edit' : 'Add'} remark" onclick="clRmkEdit(${cl.id})">✎</button>` : ''}`;
+    return `<tr class="cl ${op ? 'open' : ''}" onclick="if(event.target.closest('input,button,textarea,a'))return;S.msOpen=S.msOpen===${cl.id}?null:${cl.id};planRender()"><td class="mono">${esc(cl.no)}</td><td>${esc(cl.desc || (m && m.name) || '—')}${m ? `<div class="small muted mono">${m.wbs}${m.fc && m.fc > m.e ? ` · fc ${fmtD(m.fc)}` : ''}</div>` : ''}</td><td>${fmtD(cl.plan)}${od && od.k === 'Submission overdue' ? `<div class="small" style="color:var(--bad-ink)">${od.days} d late</div>` : ''}</td><td class="n fin">${RM(cl.value)}</td><td style="min-width:100px">${m ? `<div class="progress ${m.prog >= 100 ? '' : 'warn'}"><i style="width:${m.prog}%"></i></div><span class="small muted">${pct(m.prog, 0)}</span>` : '<span class="muted">—</span>'}</td><td>${m ? `<span class="b ${s.c}">${s.k}</span>${age != null && ((s.k === 'Submitted' && age > CFG.acceptDays) || (s.k !== 'Submitted' && age > CFG.compileDays)) ? `<div class="small" style="color:var(--bad-ink)">${age} d</div>` : ''}${D.length ? `<div class="small muted">${D.filter(d => docNow(d).done).length}/${D.length} docs</div>` : ''}` : '<span class="muted">—</span>'}</td><td>${fmtD(cl.subOn)}${cl.subRef ? `<div class="small muted">${esc(cl.subRef)}</div>` : ''}</td><td>${fmtD(cl.certOn)}</td><td>${fmtD(cl.paidOn)}</td><td><span class="b ${st === 'Paid' ? 'good' : od ? 'bad' : st === 'Planned' ? 'mute' : 'info'}">${st}</span>${od ? `<div class="small" style="color:var(--bad-ink)">${od.k} · ${od.days} d</div>` : ''}</td><td style="min-width:200px">${rmk}</td></tr>
+    ${op && m ? `<tr class="open"><td colspan="11"><div class="rgD"><div>${chkList(ck)}<h4 style="margin:12px 0 6px;font-size:12px">Compilation checklist</h4><ul class="acts">${t.items.map((x, i) => `<li><input type="checkbox" ${x.ok ? 'checked' : ''} ${ed ? `onchange="msItem(${m.id},'tog',${i})"` : 'disabled'}> ${esc(x.t)} ${ed ? `<button class="xbtn" onclick="msItem(${m.id},'del',${i})">×</button>` : ''}</li>`).join('') || '<li class="muted">No items</li>'}</ul>${ed ? `<div class="btnrow"><input class="ti" id="msI_${m.id}" placeholder="e.g. Signed JCC / completion certificate" style="flex:1"><button class="btn sm" onclick="msItem(${m.id},'add')">+ Item</button></div>` : ''}
         ${D.length ? `<h4 style="margin:12px 0 6px;font-size:12px">MDRL documents for ${m.wbs}</h4><ul class="acts">${D.map(d => { const s2 = docNow(d); return `<li><span class="dst ${s2.k}">${esc(s2.t)}</span> <span class="mono small">${esc(d.no)}</span> ${esc(d.title)}</li>`; }).join('')}</ul>` : ''}</div>
       <div>${stepper(MS_FLOW, s.k === 'Kicked back' ? 'Compiled' : s.k)}${t.kbOn ? `<div class="note-box" style="margin-top:8px"><b>Kick-back ${fmtD(t.kbOn)}:</b> ${esc(t.kbNote || '')}</div>` : ''}
         ${ed && s.k !== 'Accepted' && s.k !== 'In progress' ? `<div class="actbox" style="margin-top:10px"><div class="form"><label class="s2">Date<input type="date" id="msD_${m.id}" value="${T}" max="${T}"></label><label class="s4">Ref. / reason<input id="msN_${m.id}" placeholder="transmittal no. · client reason · acceptance ref."></label></div><div class="btnrow">${['Reached — compile', 'Kicked back'].includes(s.k) ? `<button class="btn pri sm" onclick="msDo(${m.id},'compile')">Compilation done</button>` : ''}${['Compiled', 'Kicked back'].includes(s.k) ? `<button class="btn pri sm" onclick="msDo(${m.id},'submit')">Record submission</button>` : ''}${s.k === 'Submitted' ? `<button class="btn pri sm" onclick="msDo(${m.id},'accept')">Record acceptance</button><button class="btn warnb sm" onclick="msDo(${m.id},'kick')">Record kick-back</button>` : ''}</div></div>` : `<div class="small muted" style="margin-top:8px">${s.k === 'Accepted' ? `Accepted ${fmtD(t.accOn)} · ${esc(t.accRef || '')} — claim can be submitted (Close stage).` : s.k === 'In progress' ? 'Compilation opens when progress reaches 100 % (verified).' : 'Project Services records the next step.'}</div>`}
         ${cl ? `<div class="actbox" style="margin-top:10px"><b class="small">Claim ${cl.no} · ${RM(cl.value)} · ${ministeps(['Planned', 'Submitted', 'Certified', 'Paid'], cl.st === 'Draft' ? 'Planned' : cl.st)}</b><div class="small muted">baseline claim date ${fmtD(cl.plan)} · evidence: ${esc(cl.ev || '—')}${cl.subRef ? ' · invoice ' + esc(cl.subRef) : ''}${cl.certRef ? ' · cert ' + esc(cl.certRef) : ''}${cl.paidRef ? ' · paid ' + esc(cl.paidRef) : ''}</div>${s.k === 'Accepted' && cl.st !== 'Paid' && CL_ROLES.includes(role()) ? `<div class="form" style="margin-top:6px"><label class="s2">Date<input type="date" id="mcD_${m.id}" value="${T}" max="${T}"></label><label class="s4">${cl.st === 'Submitted' ? 'Client certificate ref.' : cl.st === 'Certified' ? 'Payment ref.' : 'Invoice no.'}<input id="mcN_${m.id}"></label></div><div class="btnrow"><button class="btn pri sm" onclick="msClaimDo(${m.id},'${cl.st === 'Submitted' ? 'cert' : cl.st === 'Certified' ? 'paid' : 'sub'}')">${cl.st === 'Submitted' ? 'Record certification' : cl.st === 'Certified' ? 'Record payment' : 'Record claim submitted'}</button></div>` : s.k !== 'Accepted' ? '<div class="small muted">Claim opens once the client accepts the milestone.</div>' : ''}</div>` : ''}
-        <ul class="tl" style="margin-top:10px">${t.log.slice().reverse().map(l => `<li><div class="when">${fmtD(l.d)} · ${esc(l.by)}</div>${esc(l.a)}</li>`).join('')}</ul></div></div></td></tr>` : ''}`; }).join('');
-  const S_ = ms.map(msStage);
-  return exHead(p, '', 'Milestone Tracker', 'Project Services watches every baseline milestone. When it is <b>reached</b> (100 % verified), the dossier is <b>compiled</b> — only once its MDRL documents are approved and no NCR is open — then <b>submitted</b> to the client. Kick-backs and <b>acceptance</b> are recorded with dates; acceptance releases the <b>claim</b>, whose submission, certification and payment are recorded here too.', 'mstrack') +
-    `<div class="kpis">${kpi('To compile', S_.filter(s => s.k === 'Reached — compile').length, 'reached, dossier not done', S_.some(s => s.k === 'Reached — compile') ? 'warn' : 'good')}${kpi('With client', S_.filter(s => s.k === 'Submitted').length, 'awaiting acceptance')}${kpi('Kicked back', S_.filter(s => s.k === 'Kicked back').length, '', S_.some(s => s.k === 'Kicked back') ? 'bad' : 'good')}${kpi('Accepted', S_.filter(s => s.k === 'Accepted').length + '/' + ms.length, '')}${(() => { const C = DB.claims.filter(c => c.pid === p.id); return kpi('Claims paid', RMc(sum(C.filter(c => c.st === 'Paid'), c => c.value)), `${RMc(sum(C.filter(c => ['Submitted', 'Certified'].includes(c.st)), c => c.value))} submitted / certified`, 'fin'); })()}${kpi('Next milestone due', (() => { const n = ms.filter(m => m.prog < 100).sort((a, b) => (a.fc || a.e).localeCompare(b.fc || b.e))[0]; return n ? n.wbs + ' · ' + fmtD(n.fc || n.e) : '—'; })(), '')}</div>
-    <div class="mt">${card('Milestones', `<div class="tw"><table class="t rgT"><thead><tr><th>WBS</th><th>Milestone</th><th>Baseline finish</th><th>Progress</th><th>MDRL docs</th><th>Compiled</th><th>Submitted</th><th>Kick-back</th><th>Accepted</th><th>Stage</th><th>Claim</th></tr></thead><tbody>${rows}</tbody></table></div>`, { np: true, note: 'click a milestone for its checklist, documents and history', src: 'progress (verified) · MDRL issue cycles · NCR register · claim schedule (baseline)' })}</div>`;
+        ${clExtra(cl)}
+        <ul class="tl" style="margin-top:10px">${t.log.slice().reverse().map(l => `<li><div class="when">${fmtD(l.d)} · ${esc(l.by)}</div>${esc(l.a)}</li>`).join('')}</ul></div></div></td></tr>` : ''}${op && !m ? clAdvDetail(cl) : ''}`; }).join('');
+  const ODs = CLs.filter(x => clOverdue(x, T)), wait = st => CLs.filter(x => x.st === st), unlinked = ms.filter(m => !CLs.some(x => x.ms === m.id)), nxt = CLs.filter(x => ['Planned', 'Draft'].includes(x.st)).sort((a, b) => (a.plan || '').localeCompare(b.plan || ''))[0];
+  const toComp = ms.filter(m => CLs.some(x => x.ms === m.id) && msStage(m).k === 'Reached — compile').length;
+  const flt = `<div class="btnrow" style="margin:0 0 10px;align-items:center"><select class="ti" style="width:auto" aria-label="Filter claims" onchange="S.clF=this.value;planRender()">${[['all', 'All claims'], ['overdue', 'Overdue'], ['open', 'Not yet paid'], ['paid', 'Paid']].map(([a, b]) => `<option value="${a}" ${F === a ? 'selected' : ''}>${b}</option>`).join('')}</select><span class="small muted">${shown.length} of ${CLs.length} · click a claim for its dossier checklist, documents, claim steps and history</span></div>`;
+  return exHead(p, '', 'Milestone Tracker', 'Tracks the <b>baseline claim schedule</b> — one row per claim. When a claim’s milestone is <b>reached</b> (100 % verified) the dossier is <b>compiled</b> (MDRL documents approved, no open NCR), <b>submitted</b> to the client and <b>accepted</b>; the claim is then <b>submitted</b>, <b>certified</b> and <b>paid</b>. A claim past its baseline date, or stuck awaiting certification / payment, is <b>overdue</b> and appears on the Portfolio Dashboard with its remark.', 'mstrack') +
+    `<div class="kpis">${kpi('Overdue claims', ODs.length, ODs.length ? 'oldest ' + Math.max(...ODs.map(x => clOverdue(x, T).days)) + ' d · on Portfolio Dashboard' : 'none overdue', ODs.length ? 'bad' : 'good')}${kpi('To compile', toComp, 'milestone reached, dossier not done', toComp ? 'warn' : 'good')}${kpi('Awaiting certification', wait('Submitted').length, 'claim submitted to client')}${kpi('Awaiting payment', wait('Certified').length, 'certified, not yet paid')}${kpi('Claims paid', RMc(sum(CLs.filter(x => x.st === 'Paid'), x => x.value)), `${RMc(sum(CLs.filter(x => ['Submitted', 'Certified'].includes(x.st)), x => x.value))} submitted / certified`, 'fin')}${kpi('Next claim due', nxt ? nxt.no + ' · ' + fmtD(nxt.plan) : '—', '')}</div>
+    <div class="mt">${card('Claim schedule', flt + (CLs.length ? `<div class="tw"><table class="t rgT"><thead><tr><th>Claim</th><th>Milestone</th><th>Baseline claim date</th><th class="n fin">Value</th><th>Progress</th><th>Dossier</th><th>Submitted</th><th>Certified</th><th>Paid</th><th>Status</th><th>Remark</th></tr></thead><tbody>${rows || '<tr><td colspan="11" class="empty">No claims match this filter</td></tr>'}</tbody></table></div>` : '<div class="empty">No claim schedule in the baseline yet — register it in Project &amp; Contract Baseline → Claim Schedule.</div>') + (unlinked.length ? `<div class="info-box" style="margin-top:10px"><b>${unlinked.length}</b> baseline milestone(s) carry no claim line and are not tracked here: ${unlinked.slice(0, 8).map(m => m.wbs).join(', ')}${unlinked.length > 8 ? '…' : ''}</div>` : ''), { np: true, note: 'rows follow the baseline claim schedule — not the WBS milestones', src: 'baseline claim schedule · milestone progress (verified) · MDRL issue cycles · NCR register' })}</div>`;
 };
 </script>
 <script>
@@ -7146,6 +7252,17 @@ function spRangeCtl(rows, R) {
   const cus = R.mode === 'custom' ? `<label class="fld"><span>From</span><input type="month" value="${R.lo}" max="${R.T}" onchange="spRangeCustom('from',this.value)"></label><label class="fld"><span>To</span><input type="month" value="${R.hi}" max="${R.T}" onchange="spRangeCustom('to',this.value)"></label>` : '';
   return `<span class="spRange">${sel}${cus}</span>`;
 }
+/* 22b — Overdue claims (CEO view): every claim past its baseline date, or stuck awaiting certification / payment, with its remark.
+   Same clOverdue() the Milestone Tracker uses. Values sit in .fin cells, so roles without commercial access still see WHAT is late, not the money. */
+function pfOverdueClaims() {
+  const T = CFG.TODAY, rows = [];
+  DB.claims.forEach(c => { const p = pById(c.pid); if (!p || p.status === 'completed' || !INPORT(p) || (S.pid !== 'all' && p.id != S.pid)) return; const od = clOverdue(c, T); if (od) rows.push({ c, p, od }); });
+  rows.sort((x, y) => y.od.days - x.od.days || String(x.p.code).localeCompare(String(y.p.code)));
+  const ex = canSee('commercial') ? ` · <span class="fin">${RMc(sum(rows, r => r.c.value))} outstanding</span>` : '';
+  const body = rows.length ? `<div class="tw"><table class="t"><thead><tr><th>Project</th><th>Claim</th><th>Milestone</th><th>Baseline date</th><th class="n">Days late</th><th>Overdue</th><th>Held at</th><th class="n fin">Value</th><th>Remark</th></tr></thead><tbody>${rows.map(({ c, p, od }) => `<tr class="cl" onclick="go('#/mstrack/${p.id}')"><td><span class="mono">${esc(p.code)}</span><div class="small muted">${esc(p.name)}</div></td><td class="mono">${esc(c.no)}</td><td>${esc(c.desc || '—')}</td><td>${fmtD(od.due)}</td><td class="n"><b style="color:var(--bad-ink)">${od.days} d</b></td><td><span class="b bad">${od.k}</span></td><td class="small">${esc(clHeldAt(c))}</td><td class="n fin">${RM(c.value)}</td><td class="small">${c.remark ? `${esc(c.remark)}<div class="muted">${fmtD(c.remarkOn)} · ${esc(c.remarkBy || '')}</div>` : '<span class="muted">no remark yet</span>'}</td></tr>`).join('')}</tbody></table></div>`
+    : '<div class="empty" style="color:var(--good-ink)">No overdue claims — every claim is on or ahead of the baseline claim schedule.</div>';
+  return `<div class="mt" id="pfOdClaims">${card('Overdue claims', body, { np: true, note: `${rows.length} claim(s)${ex}`, src: 'baseline claim schedule · Execute → Project Services → Milestone Tracker · submission = past baseline date · certification = no certificate ' + CFG.claimCertDays + ' d after submission · payment = unpaid past payment terms' })}</div>`;
+}
 function pfSpendCard() {
   const t = pfTotals(), rows = [].concat(...t.P.map(spendRows), ...t.C.map(spendRows));
   if (!rows.length) return card('Total spending by month', '<div class="empty">No approved cost booked yet.</div>', { fin: 1 });
@@ -7318,7 +7435,7 @@ const __dash = ROUTES.dashboard;
 ROUTES.dashboard = () => {
   const h = __dash();
   const bar = !canSee('commercial') ? '' : `<div class="pfBar"><button class="btn sm" onclick="pfPrintOpen()">⎙ Print portfolio report</button><span class="small muted">prints both the project and the contract portfolio — for the CEO pack</span></div>`;
-  return h.replace(/(<div class="tabbox">)/, pfTopCards() + pfSpendCard() + bar + '$1');
+  return h.replace(/(<div class="tabbox">)/, pfTopCards() + pfOverdueClaims() + pfSpendCard() + bar + '$1');
 };
 /* ---------------- printed report ---------------- */
 S.pfRep = { period: 'Monthly', by: '', note: '' };
@@ -7348,6 +7465,7 @@ function pfPrint() {
   const html = `${head(1)}
     ${f.note ? `<div class="cmt"><b>CPO commentary</b><br>${esc(f.note).replace(/\n/g, '<br>')}</div>` : ''}
     ${pfTopCards()}
+    ${pfOverdueClaims()}
     ${pfSpendCard()}
     <div class="prSec">Section 1 · Project portfolio — ${t.P.length} active / in review, ${PRJ().filter(p => p.status === 'completed').length} completed</div>
     <div id="prPrj">${prj}</div>
@@ -10184,7 +10302,7 @@ function revPanel(p) {
 function myLedIds() {
   const u = (typeof me === 'function' ? me() : null);
   const nm = u && u.name; if (!nm) return [];
-  return DB.projects.filter(p => p.pm === nm).map(p => p.id);
+  return DB.projects.filter(p => sameName(p.pm, nm)).map(p => p.id);   /* 22b: case-insensitive — ax6_names upper-cases user names in memory, p.pm keeps its typed case */
 }
 
 (function () {
@@ -11229,7 +11347,7 @@ function delName(c, r) { const k = Object.keys(REG).find(x => REG[x].db === c), 
 function delIsCreator(r) {
   if (r.cb) return r.cb === delUid();
   const me = typeof actor === 'function' ? actor() : '', first = r.log && r.log[0] && r.log[0].by;
-  return !!me && (r.by === me || first === me);      /* legacy fallback by name; actions log the role only, so they never match */
+  return !!me && (sameName(r.by, me) || sameName(first, me));      /* legacy fallback by name; actions log the role only, so they never match */
 }
 function canDel(c, r) { return !!DEL_REG[c] && !!r && (role() === 'CPO' || delIsCreator(r)); }
 function delBtn(c, r) { return canDel(c, r) ? `<button class="btn sm dng" type="button" title="Delete — only the creator or the CPO" onclick="event.stopPropagation();delAsk('${c}','${esc(String(r.id))}')">Delete</button>` : ''; }
@@ -12129,7 +12247,7 @@ function exIlog() {
 }
 function ilFiltered() {
   const F = S.ilF, q = (F.q || '').trim().toLowerCase(), me0 = intWho();
-  return DB.ilog.filter(ilPer(F.per)).filter(l => (!F.ws || l.ws === F.ws) && (!F.who || (F.who === 'me' ? (l.by === me0 || (l.uid && l.uid === meUid())) : l.by === F.who)) && (!q || (l.aid + ' ' + l.prog + ' ' + (l.issue || '') + ' ' + ((iaById(l.aid) || {}).t || '')).toLowerCase().includes(q)))
+  return DB.ilog.filter(ilPer(F.per)).filter(l => (!F.ws || l.ws === F.ws) && (!F.who || (F.who === 'me' ? (sameName(l.by, me0) || (l.uid && l.uid === meUid())) : l.by === F.who)) && (!q || (l.aid + ' ' + l.prog + ' ' + (l.issue || '') + ' ' + ((iaById(l.aid) || {}).t || '')).toLowerCase().includes(q)))
     .sort((a, b) => b.d.localeCompare(a.d) || (b.at || 0) - (a.at || 0));
 }
 function ilForm() {
@@ -15641,7 +15759,7 @@ ROUTES.qaflow = (id, page) => {
 .fx-card .hd h3{color:#fff;min-width:0;max-width:58%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .fx-card .hd .btn{background:transparent;color:#fff;border-color:rgba(255,255,255,.6)}
 .fx-st{font-size:10.5px;font-weight:700;color:var(--brand-ink);text-transform:uppercase;letter-spacing:.6px;margin:2px 0 6px}
-.fx-g5{display:grid;grid-template-columns:repeat(5,minmax(140px,1fr));gap:8px 12px;margin-bottom:12px}
+.fx-g5{display:grid;grid-template-columns:repeat(auto-fit,minmax(max(140px,calc((100% - 48px) / 5)),1fr));gap:8px 12px;margin-bottom:12px}   /* 22b: never more than 5 across — : was repeat(5,minmax(140px,1fr)) — 5 × 140 + gaps overflowed the main column at 1024px (audit1) */
 @media (max-width:1000px){.fx-g5{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .fx-f{display:flex;flex-direction:column;gap:3px;font-size:11.5px;color:var(--ink-2)}
 .fx-f input,.fx-f select{font:inherit;font-size:12.5px;padding:5px 7px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--ink)}
