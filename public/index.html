@@ -7197,13 +7197,16 @@ const ctCost = c => typeof ccOf === 'function' ? sum(ccOf(c.id).filter(CC_OK), x
 const ctPoVal = c => typeof ordOf === 'function' ? sum(ordOf(c.id).filter(o => !oCancel(o)), oVal) : 0;
 const ctInv = c => typeof ordOf === 'function' ? sum(ordOf(c.id).filter(o => !oCancel(o)), oInv) : 0;
 const ctPaid = c => typeof ordOf === 'function' ? sum(ordOf(c.id).filter(o => !oCancel(o)), oPaid) : 0;
+/* PF_SCOPE — what the portfolio report covers: 'PC' projects + contracts (the dashboard, always), 'P' projects only, 'C' contracts only. Set only while a report is being built. */
+let PF_SCOPE = 'PC';
+const pfIn = x => PF_SCOPE === 'PC' || (((pById(x.pid) || {}).kind === 'Contract')) === (PF_SCOPE === 'C');
 function pfTotals() {
-  const P = prjOpen(), C = CON().filter(c => c.status !== 'completed');
+  const P = PF_SCOPE === 'C' ? [] : prjOpen(), C = PF_SCOPE === 'P' ? [] : CON().filter(c => c.status !== 'completed');
   const pVal = sum(P, p => computeMetrics(p).contractValue), cCeil = sum(C, c => c.ceiling || 0), cPo = sum(C, ctPoVal);
   const pSpent = sum(P, p => computeMetrics(p).spent), cSpent = sum(C, ctCost);
   const secured = pVal + cPo, spent = pSpent + cSpent, profit = secured - spent;
-  const mh = sum(DB.mh.filter(r => DB.projects.some(p => p.id === r.pid && INPORT(p))), r => r.mh);
-  const lti = DB.inc.filter(i => i.type === 'LTI').length;
+  const mh = sum(DB.mh.filter(r => PF_SCOPE === 'C' ? C.some(c => c.id === r.pid) : DB.projects.some(p => p.id === r.pid && INPORT(p))), r => r.mh);
+  const lti = DB.inc.filter(i => i.type === 'LTI' && pfIn(i)).length;
   return { P, C, pVal, cCeil, cPo, pSpent, cSpent, secured, spent, profit, mh, lti, value: pVal + cCeil, noCeil: C.filter(c => !c.ceiling).length };
 }
 /* ---------------- spend by month — ONE row builder shared by the portfolio and project dashboards.
@@ -7344,7 +7347,7 @@ function pfSpendCard() {
   const lastN = ti >= 0 ? s.tot.slice(Math.max(0, ti - 2), ti + 1) : s.tot.slice(-3);
   const peak = s.tot.indexOf(Math.max(...s.tot)), rl = `${ymLabel(L[0])} – ${ymLabel(L[L.length - 1])}`;
   const stat = (k, v, d) => `<div class="c"><div class="k">${k}</div><div class="v">${v}</div><div class="d">${d}</div></div>`;
-  return card('Total spending by month — projects + contracts', `<div class="spStats">
+  return card('Total spending by month — ' + ({ PC: 'projects + contracts', P: 'projects', C: 'contracts' })[PF_SCOPE], `<div class="spStats">
       ${stat('This month', cur == null ? '—' : RMc(cur), cur == null ? 'not in this range' : ymLabel(T))}
       ${stat('3-month average', RMc(lastN.length ? sum(lastN, v => v) / lastN.length : 0), ti >= 0 ? 'approved cost per month' : 'last 3 months of the range')}
       ${stat('Peak month', RMc(s.tot[peak] || 0), s.tot[peak] ? ymLabel(L[peak]) : 'no spend in range')}
@@ -7359,14 +7362,14 @@ function pfTopCards() {
   const t = pfTotals();
   const c = (k0, v, d, sp, cls = '') => { const f = / fin$/.test(k0), k = k0.replace(/ fin$/, ''); return `<div class="c ${cls} ${f ? 'fin' : ''}"><div class="k">${k}</div><div class="v">${v}</div><div class="d">${d}</div>${sp ? `<div class="sp2">${sp}</div>` : ''}</div>`; };
   return `<div class="pfTop">
-    ${c('Total portfolio value fin', RM(t.secured), `${t.P.length} project(s) + ${t.C.length} contract(s)`,
-      `<span>Projects <b>${RMc(t.pVal)}</b></span><span>Contracts (PO value) <b>${RMc(t.cPo)}</b></span>`)}
-    ${c('Total spent to date fin', RM(t.spent), 'ERP + manpower + MISC across both books',
-      `<span>Projects <b>${RMc(t.pSpent)}</b></span><span>Contracts <b>${RMc(t.cSpent)}</b></span><span>of secured <b>${t.secured ? pct(t.spent / t.secured * 100, 0) : '—'}</b></span>`)}
+    ${c(({ PC: 'Total portfolio value', P: 'Project portfolio value', C: 'Contract portfolio value' })[PF_SCOPE] + ' fin', RM(t.secured), PF_SCOPE === 'P' ? `${t.P.length} project(s)` : PF_SCOPE === 'C' ? `${t.C.length} contract(s)` : `${t.P.length} project(s) + ${t.C.length} contract(s)`,
+      (PF_SCOPE !== 'C' ? `<span>Projects <b>${RMc(t.pVal)}</b></span>` : '') + (PF_SCOPE !== 'P' ? `<span>Contracts (PO value) <b>${RMc(t.cPo)}</b></span>` : ''))}
+    ${c('Total spent to date fin', RM(t.spent), PF_SCOPE === 'P' ? 'ERP + manpower + MISC across projects' : PF_SCOPE === 'C' ? 'contract cost ledger' : 'ERP + manpower + MISC across both books',
+      (PF_SCOPE !== 'C' ? `<span>Projects <b>${RMc(t.pSpent)}</b></span>` : '') + (PF_SCOPE !== 'P' ? `<span>Contracts <b>${RMc(t.cSpent)}</b></span>` : '') + `<span>of secured <b>${t.secured ? pct(t.spent / t.secured * 100, 0) : '—'}</b></span>`)}
     ${c('Profit to date fin', RM(t.profit), `secured value ${RMc(t.secured)} − spent ${RMc(t.spent)}`,
-      `<span>Margin <b>${t.secured ? pct(t.profit / t.secured * 100, 1) : '—'}</b></span><span>Projects <b>${RMc(t.pVal - t.pSpent)}</b></span><span>Contracts <b>${RMc(t.cPo - t.cSpent)}</b></span>`, t.profit < 0 ? 'bad' : '')}
+      `<span>Margin <b>${t.secured ? pct(t.profit / t.secured * 100, 1) : '—'}</b></span>` + (PF_SCOPE !== 'C' ? `<span>Projects <b>${RMc(t.pVal - t.pSpent)}</b></span>` : '') + (PF_SCOPE !== 'P' ? `<span>Contracts <b>${RMc(t.cPo - t.cSpent)}</b></span>` : ''), t.profit < 0 ? 'bad' : '')}
     ${c('Manhours', Math.round(t.mh).toLocaleString('en-MY'), `LTI ${t.lti} · LTIFR ${t.mh ? (t.lti * 1e6 / t.mh).toFixed(2) : '—'}`,
-      `<span>Incidents <b>${DB.inc.length}</b></span><span>Open NCR <b>${DB.ncr.filter(n => n.st !== 'Closed').length}</b></span><span>UA/UC <b>${DB.ucua.length}</b></span>`)}
+      `<span>Incidents <b>${DB.inc.filter(pfIn).length}</b></span><span>Open NCR <b>${DB.ncr.filter(n => n.st !== 'Closed' && pfIn(n)).length}</b></span><span>UA/UC <b>${DB.ucua.filter(pfIn).length}</b></span>`)}
   </div>`;
 }
 /* ---------------- CEO sections — PROJECTS ---------------- */
@@ -7517,10 +7520,11 @@ function pfPrintOpen() {
   const f = S.pfRep;
   $('#modalRoot').innerHTML = `<div class="mask" onclick="if(event.target===this)closeModal()"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="prT" style="max-width:640px">
     <div class="mh"><h3 id="prT">Print portfolio report</h3><button class="x" onclick="closeModal()" aria-label="Close">×</button></div>
-    <div class="mb"><div class="small muted" style="margin-bottom:10px">One document covering <b>both</b> portfolios — executive summary, project portfolio (readiness, delivery, cost, cash) and contract portfolio (scorecard, intake, renewals), with a sign-off block.</div>
+    <div class="mb"><div class="small muted" style="margin-bottom:10px">One document covering the portfolios you choose below — — executive summary, project portfolio (readiness, delivery, cost, cash) and contract portfolio (scorecard, intake, renewals), with a sign-off block.</div>
       <div class="form">
         <label><span>Reporting cycle</span><select onchange="S.pfRep.period=this.value">${['Monthly', 'Bi-weekly', 'Quarterly', 'Ad hoc'].map(x => `<option ${x === f.period ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
         <label><span>As at</span><input type="date" value="${f.date || CFG.TODAY}" onchange="S.pfRep.date=this.value"></label>
+        <label><span>Include</span><select onchange="S.pfRep.scope=this.value">${[['PC', 'Projects + Contracts'], ['P', 'Projects only'], ['C', 'Contracts only']].map(([k, n]) => `<option value="${k}" ${k === (f.scope || 'PC') ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
         <label><span>Paper</span><select onchange="S.pfRep.theme=this.value">${['Light', 'Dark'].map(x => `<option ${x === (f.theme || 'Light') ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
         <label><span>Prepared by</span><input value="${esc(f.by || '')}" placeholder="Name" oninput="S.pfRep.by=this.value"></label>
         <label class="s6"><span>CPO commentary (optional)</span><textarea placeholder="Two or three lines for the CEO — what changed, what needs a decision" oninput="S.pfRep.note=this.value">${esc(f.note || '')}</textarea></label>
@@ -7530,20 +7534,21 @@ function pfPrintOpen() {
 }
 function pfPrint() {
   if (!canSee('commercial')) return toast('Blocked: the portfolio report contains commercial information');
-  const f = S.pfRep, t = pfTotals(), keep = S.dashTab, asAt = f.date || CFG.TODAY;
-  const head = (n, title) => `<div class="prHd"><h1>${n === 1 ? 'LENOG Sdn Bhd — Portfolio Report' : title}</h1><span class="sp" style="flex:1"></span><div class="m">${esc(f.period || 'Monthly')} · as at ${fmtD(asAt)} · prepared by ${esc(f.by || role())} · for the Chief Executive Officer</div></div>`;
-  const prj = dashProjects(), con = dashContracts();
+  const f = S.pfRep, keep = S.dashTab, asAt = f.date || CFG.TODAY, scope = f.scope || 'PC', secP = scope !== 'C', secC = scope !== 'P';
+  PF_SCOPE = scope; let t, topCards, spendCard; try { t = pfTotals(); topCards = pfTopCards(); spendCard = pfSpendCard(); } finally { PF_SCOPE = 'PC'; }
+  const head = (n, title) => `<div class="prHd"><h1>${n === 1 ? 'LENOG Sdn Bhd — Portfolio Report' + ({ P: ' — Projects', C: ' — Contracts' }[scope] || '') : title}</h1><span class="sp" style="flex:1"></span><div class="m">${esc(f.period || 'Monthly')} · as at ${fmtD(asAt)} · prepared by ${esc(f.by || role())} · for the Chief Executive Officer</div></div>`;
+  const prj = secP ? dashProjects() : '', con = secC ? dashContracts() : '';
   const html = `${head(1)}
     ${f.note ? `<div class="cmt"><b>CPO commentary</b><br>${esc(f.note).replace(/\n/g, '<br>')}</div>` : ''}
-    ${pfTopCards()}
-    ${pfSpendCard()}
-    <div class="prSec">Section 1 · Project portfolio — ${t.P.length} active / in review, ${PRJ().filter(p => p.status === 'completed').length} completed</div>
-    <div id="prPrj">${prj}</div>
-    <div class="pgbreak"></div>
-    ${head(2, 'Contract Portfolio')}
-    <div class="prSec">Section 2 · Contract portfolio — ${t.C.length} live term contracts</div>
-    <div id="prCon">${con}</div>
-    ${pfOverdueClaims(true)}
+    ${topCards}
+    ${spendCard}
+    ${secP ? `<div class="prSec">Section 1 · Project portfolio — ${t.P.length} active / in review, ${PRJ().filter(p => p.status === 'completed').length} completed</div>
+    <div id="prPrj">${prj}</div>` : ''}
+    ${secP && secC ? `<div class="pgbreak"></div>
+    ${head(2, 'Contract Portfolio')}` : ''}
+    ${secC ? `<div class="prSec">Section ${secP ? 2 : 1} · Contract portfolio — ${t.C.length} live term contracts</div>
+    <div id="prCon">${con}</div>` : ''}
+    ${secP ? pfOverdueClaims(true) : ''}
     <div class="sign"><div>Prepared by — ${esc(f.by || role())}<br>Chief Project Officer<br><br>Date: ____________</div><div>Reviewed by<br>Chief Executive Officer<br><br>Date: ____________</div><div>Distribution<br>CEO · HOD Project · Finance</div></div>
     <div class="foot">Generated from LENOG Project Hub v2 on ${fmtD(CFG.TODAY)} · every figure is derived from the register, baselines, cost ledgers and order tracking — no manually typed progress or spend.</div>`;
   let root = $('#printRoot'); if (!root) { root = document.createElement('div'); root.id = 'printRoot'; document.body.appendChild(root); }
