@@ -486,7 +486,7 @@ const CFG = {
      overdue alerts, update cadence, the S-curve as-of point, document ageing,
      the LAP week and every watch list — so it must be the real date, in Labuan
      time, not the machine's UTC date and not a frozen prototype constant. */
-  BUILD: '2026-10-23g',      /* shown in Setup and on the as-of badge — check this after a republish */
+  BUILD: '2026-10-23i',      /* shown in Setup and on the as-of badge — check this after a republish */
   TODAY: (() => {
     try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur' }).format(new Date()); }
     catch (e) { return new Date(Date.now() + 288e5).toISOString().slice(0, 10); }   /* UTC+8, no DST in Malaysia */
@@ -12498,10 +12498,10 @@ function iaMake(o) {
 function iaRaise() {
   if (!INT_RAISE.includes(role())) return toast('Blocked: PM, Project Control, PE, PSC, HOD or CPO raise internal actions');
   const n = S.ian, t = (n.t || '').trim(), P = (n.parties || [{ k: 'role', v: role(), lead: true }]).map(x => Object.assign({}, x));
-  if (!t) return toast('Blocked: enter the action'); if (!n.ws) return toast('Blocked: choose the workstream'); if (!n.due) return toast('Blocked: enter the due date');
+  if (!t) return toast('Blocked: enter the action'); if (!n.ws) return toast('Blocked: choose what the action is linked to'); if (!n.due) return toast('Blocked: enter the due date');
   if (!P.length || !P[0].v) return toast('Blocked: tag at least one action party (the Lead)'); if (!P.some(x => x.lead)) P[0].lead = true;
-  const a = iaMake({ t, desc: (n.desc || '').trim(), ws: n.ws, pri: n.pri || 'Medium', due: n.due, parties: P });
-  S.ian = { pri: 'Medium', ws: n.ws }; S.iaOpenForm = false; persist(); toast(`${a.id} raised → ${leadLabel(a)}`); planRender();
+  const a = iaMake({ t, desc: (n.desc || '').trim(), ws: n.ws, lpid: n.lpid || 0, pri: n.pri || 'Medium', due: n.due, parties: P });
+  S.ian = { pri: 'Medium', ws: n.ws, lpid: n.lpid || 0 }; S.iaOpenForm = false; persist(); toast(`${a.id} raised → ${leadLabel(a)}`); planRender();
 }
 /* the one place a status changes — used by the Update Log AND by the Action Tracker buttons, so both always agree */
 function iaSet(a, st, text, via, ex) {
@@ -12530,7 +12530,7 @@ function iaWsGo(w) { S.iaF.ws = decodeURIComponent(w); S.iaF.st = 'open'; go('#/
 const iaFSet = (k, v) => { S.iaF[k] = v; planRender(); };
 function iaFilter(xs) {
   const F = S.iaF, q = (F.q || '').trim().toLowerCase();
-  return xs.filter(a => (F.st === 'all' || (F.st === 'open' ? a.st !== 'Closed' : F.st === 'late' ? iaLate(a) : a.st === 'Closed')) && (!F.ws || a.ws === F.ws) && (!F.own || partyRoles(a).includes(F.own) || leadRole(a) === F.own) && (!F.mine || isParty(a)) && (!q || (a.id + ' ' + a.t + ' ' + (a.desc || '')).toLowerCase().includes(q)))
+  return xs.filter(a => (F.st === 'all' || (F.st === 'open' ? a.st !== 'Closed' : F.st === 'late' ? iaLate(a) : a.st === 'Closed')) && (!F.ws || a.ws === F.ws) && (!F.ag || (F.ag === 'none' ? !(a.src && a.src.ag) : !!(a.src && a.src.ag === F.ag))) && (!F.lk || (F.lk === 'prj' ? !!a.lpid : a.lpid === +F.lk)) && (!F.own || partyRoles(a).includes(F.own) || leadRole(a) === F.own) && (!F.mine || isParty(a)) && (!q || (a.id + ' ' + a.t + ' ' + (a.desc || '')).toLowerCase().includes(q)))
     .sort((a, b) => (iaLate(b) - iaLate(a)) || String(a.due).localeCompare(String(b.due)));
 }
 function iaFilters(board) {
@@ -12538,7 +12538,9 @@ function iaFilters(board) {
   return `<div class="btnrow" style="margin:0 0 10px;align-items:center"><div class="vtog"><button class="${S.iaView === 'list' ? 'on' : ''}" onclick="S.iaView='list';planRender()">☰ List</button><button class="${S.iaView === 'board' ? 'on' : ''}" onclick="S.iaView='board';planRender()">▥ Board</button></div><span style="flex:1"></span>
     <input class="ti" style="width:150px" placeholder="Search…" value="${esc(F.q || '')}" onchange="iaFSet('q',this.value)" aria-label="Search actions">
     ${board ? '' : `<select class="ti" style="width:auto" onchange="iaFSet('st',this.value)">${[['open', 'Open + in progress'], ['late', 'Overdue'], ['closed', 'Closed'], ['all', 'All']].map(([v, l]) => `<option value="${v}" ${F.st === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`}
-    <select class="ti" style="width:auto" onchange="iaFSet('ws',this.value)">${intOpt(intWs(), F.ws, 'All workstreams')}</select>
+    <select class="ti" style="width:auto" onchange="iaFSet('ws',this.value)">${intOpt(intWs().concat(DB.iact.some(a => a.ws === 'Project') ? ['Project'] : []), F.ws, 'All workstreams')}</select>
+    ${typeof IM_AG2 === 'function' || typeof IM_AG2 === 'object' ? `<select class="ti" style="width:auto" onchange="iaFSet('ag',this.value)" aria-label="Agenda"><option value="">All agendas</option>${IM_AG2.slice(1, 5).map(a => `<option value="${a[0]}" ${F.ag === a[0] ? 'selected' : ''}>${a[0]} ${esc(a[1])}</option>`).join('')}<option value="none" ${F.ag === 'none' ? 'selected' : ''}>Not from a meeting agenda</option></select>
+    <select class="ti" style="width:auto" onchange="iaFSet('lk',this.value)" aria-label="Linked project"><option value="">Linked to: anything</option><option value="prj" ${F.lk === 'prj' ? 'selected' : ''}>Projects &amp; contracts only</option>${[...new Set(DB.iact.filter(a => a.lpid).map(a => a.lpid))].map(id => `<option value="${id}" ${String(F.lk) === String(id) ? 'selected' : ''}>${esc((pById(id) || {}).code || id)}</option>`).join('')}</select>` : ''}
     <select class="ti" style="width:auto" onchange="iaFSet('own',this.value)">${intOpt(ROLES.slice(), F.own, 'All action parties')}</select>
     <label class="small" style="display:flex;gap:4px;align-items:center"><input type="checkbox" ${F.mine ? 'checked' : ''} onchange="iaFSet('mine',this.checked)"> mine only (${esc(role())}${meUid() ? ' · me' : ''})</label></div>`;
 }
@@ -12550,26 +12552,26 @@ function iaDetail(a, cols) {
   const L = ilOf(a.id), mh = sum(L, ilMH), ppl = [...new Set(L.map(l => l.by))].length, ed = a.st !== 'Closed' && (INT_RAISE.includes(role()) || isLeadNow(a));
   return `<tr class="iaDet"><td colspan="${cols}"><div class="small" style="margin-bottom:6px">${esc(a.desc || '')}${a.desc ? ' · ' : ''}raised ${fmtD(a.raised)} by ${esc(a.by || a.raisedBy)}${a.closed ? ` · closed ${fmtD(a.closed)}${a.closeNote ? ' — ' + esc(a.closeNote) : ''}` : ''}</div>
     <div class="fpty" style="margin-bottom:8px">Action party${ptWidget('ia:' + a.id, partiesOf(a), ed)}</div>
-    <div class="iaTot"><span><b>${L.length}</b> update${L.length === 1 ? '' : 's'}</span><span><b>${fx1(mh)}</b> man-hours</span><span><b>${ppl}</b> people reported</span>${INT_RAISE.includes(role()) ? `<label class="small">Workstream <select class="ti" style="width:auto" onchange="iaWsSet('${a.id}',this.value)">${intOpt(intWs(), a.ws)}</select></label>` : ''}</div>
+    <div class="iaTot"><span><b>${L.length}</b> update${L.length === 1 ? '' : 's'}</span><span><b>${fx1(mh)}</b> man-hours</span><span><b>${ppl}</b> people reported</span>${INT_RAISE.includes(role()) ? `<label class="small">Linked to <select class="ti" style="width:auto" onchange="iaLinkSet('${a.id}',this.value)">${imLinkOpts(imLinkVal(a))}</select></label>` : ''}</div>
     ${L.length ? `<div class="tw"><table class="t"><thead><tr><th>Date</th><th>By</th><th>Progress / issue</th><th class="n">Pax</th><th class="n">Hrs</th><th>Status</th></tr></thead><tbody>${L.map(l => `<tr><td class="small">${fmtD(l.d)}</td><td class="small">${esc(l.by)}</td><td class="ilTxt small">${esc(l.prog)}${l.issue ? `<div><b>Issue:</b> ${esc(l.issue)}</div>` : ''}${l.src === 'tracker' ? '<div class="muted">via Action Tracker</div>' : ''}</td><td class="n">${l.pax == null ? '—' : l.pax}</td><td class="n">${l.hrs == null ? '—' : l.hrs}</td><td><span class="b ${l.st === 'Closed' ? 'good' : l.st === 'In Progress' ? 'info' : 'mute'}">${esc(l.st || '—')}</span></td></tr>`).join('')}</tbody></table></div>` : '<div class="small muted">No update-log entries yet.</div>'}
     <details style="margin-top:8px"><summary class="small">Action history (${a.log.length})</summary><ul class="small">${a.log.slice().reverse().map(l => `<li><span class="muted">${fmtD(l.d)} · ${esc(l.by)}</span> — ${esc(l.a)}</li>`).join('')}</ul></details></td></tr>`;
 }
 function iaTable(xs, compact) {
   const cols = 9;
-  return `<div class="tw"><table class="t"><thead><tr><th>ID</th><th style="min-width:220px">Action</th><th>Workstream</th><th>Action party</th><th>Priority</th><th>Raised</th><th>Due</th><th>Status</th><th style="min-width:${compact ? 220 : 270}px"></th></tr></thead><tbody>${xs.map(a => { const late = iaLate(a), L = ilOf(a.id), last = L[0];
+  return `<div class="tw"><table class="t"><thead><tr><th>ID</th><th style="min-width:220px">Action</th><th>Linked to</th><th>Action party</th><th>Priority</th><th>Raised</th><th>Due</th><th>Status</th><th style="min-width:${compact ? 220 : 270}px"></th></tr></thead><tbody>${xs.map(a => { const late = iaLate(a), L = ilOf(a.id), last = L[0];
     return `<tr><td class="mono small"><a href="javascript:void(0)" onclick="S.iaOpen=S.iaOpen==='${a.id}'?null:'${a.id}';planRender()">${a.id}</a></td>
-      <td><div>${esc(a.t)}</div>${a.src && a.src.type === 'Weekly meeting' ? `<div class="small muted">from ${esc(a.src.ref)}</div>` : ''}${last ? `<div class="small muted">Last update ${fmtD(last.d)} · ${esc(last.by)}</div>` : '<div class="small muted">no update yet</div>'}</td><td>${wsTag(a.ws)}</td><td>${ptCell(a)}</td>
+      <td><div>${esc(a.t)}</div>${a.src && a.src.type === 'Weekly meeting' ? `<div class="small muted">from ${esc(a.src.ref)}${a.src.ag && typeof imAgName === 'function' ? ' · ' + a.src.ag + ' ' + esc(imAgName(a.src.ag)) : ''}</div>` : ''}${last ? `<div class="small muted">Last update ${fmtD(last.d)} · ${esc(last.by)}</div>` : '<div class="small muted">no update yet</div>'}</td><td>${typeof iaLinkTag === 'function' ? iaLinkTag(a) : wsTag(a.ws)}</td><td>${ptCell(a)}</td>
       <td><span class="b ${a.pri === 'High' ? 'bad' : a.pri === 'Medium' ? 'warn' : 'mute'}">${esc(a.pri)}</span></td><td class="small">${fmtD(a.raised)}</td>
       <td style="white-space:nowrap">${INT_RAISE.includes(role()) && a.st !== 'Closed' ? `<input type="date" class="ti" style="width:130px" value="${a.due}" onchange="iaDue('${a.id}',this.value)">` : fmtD(a.due)}${late ? `<div><span class="b bad">${days(a.due, CFG.TODAY)} d late</span></div>` : a.st !== 'Closed' && days(CFG.TODAY, a.due) <= 3 ? '<div><span class="b warn">due soon</span></div>' : ''}</td>
       <td><span class="b ${a.st === 'Closed' ? 'good' : a.st === 'In Progress' ? 'info' : 'mute'}">${a.st}</span></td><td>${iaCtl(a, compact)}</td></tr>${S.iaOpen === a.id ? iaDetail(a, cols) : ''}`; }).join('') || `<tr><td colspan="${cols}" class="empty">No internal actions match.</td></tr>`}</tbody></table></div>`;
 }
 function iaBoard(xs) {
   const cols = [['Open', 'Open'], ['In Progress', 'In progress'], ['Closed', 'Closed']];
-  return `<div class="kanban">${cols.map(([k, l]) => { const cs = xs.filter(a => a.st === k).sort((a, b) => (iaLate(b) - iaLate(a)) || a.due.localeCompare(b.due)); return `<div class="kcol ${k === 'Open' ? 'warn' : k === 'Closed' ? '' : 'info'}"><div class="kh"><span>${l}</span><b>${cs.length}</b></div><div class="kbody">${cs.map(a => `<div class="kcard ${iaLate(a) ? 'bad' : a.pri === 'High' ? 'warn' : ''}"><div class="t1">${esc(a.t)}</div><div class="t3"><span class="tag">${a.id}</span>${wsTag(a.ws)}<span>${esc(leadLabel(a))}</span><span>due ${fmtD(a.due)}</span></div><div style="margin-top:6px">${iaCtl(a, 1)}</div></div>`).join('') || '<div class="small muted">—</div>'}</div></div>`; }).join('')}</div>`;
+  return `<div class="kanban">${cols.map(([k, l]) => { const cs = xs.filter(a => a.st === k).sort((a, b) => (iaLate(b) - iaLate(a)) || a.due.localeCompare(b.due)); return `<div class="kcol ${k === 'Open' ? 'warn' : k === 'Closed' ? '' : 'info'}"><div class="kh"><span>${l}</span><b>${cs.length}</b></div><div class="kbody">${cs.map(a => `<div class="kcard ${iaLate(a) ? 'bad' : a.pri === 'High' ? 'warn' : ''}"><div class="t1">${esc(a.t)}</div><div class="t3"><span class="tag">${a.id}</span>${(typeof iaLinkTag === 'function' ? iaLinkTag(a) : wsTag(a.ws))}<span>${esc(leadLabel(a))}</span><span>due ${fmtD(a.due)}</span></div><div style="margin-top:6px">${iaCtl(a, 1)}</div></div>`).join('') || '<div class="small muted">—</div>'}</div></div>`; }).join('')}</div>`;
 }
 function iaForm() {
   const n = S.ian, P = n.parties || (n.parties = [{ k: 'role', v: role(), lead: true }]);
-  return `<div class="form"><label class="s4">Action <i>*</i><input value="${esc(n.t || '')}" onchange="S.ian.t=this.value" placeholder="What must be done"></label><label class="s2">Workstream <i>*</i><select onchange="S.ian.ws=this.value"><option value="">— choose —</option>${intWs().map(x => `<option ${n.ws === x ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></label>
+  return `<div class="form"><label class="s4">Action <i>*</i><input value="${esc(n.t || '')}" onchange="S.ian.t=this.value" placeholder="What must be done"></label><label class="s2">Linked to <i>*</i><select onchange="imLinkPick(S.ian,this.value)">${imLinkOpts(imLinkVal(n), '— choose —')}</select></label>
     <label class="s2">Priority <select onchange="S.ian.pri=this.value">${intOpt(ACT_PRI, n.pri)}</select></label><label class="s2">Due <i>*</i><input type="date" value="${n.due || ''}" onchange="S.ian.due=this.value"></label>
     <div class="fpty">Action party <i style="color:var(--bad-ink);font-style:normal">*</i>${ptWidget('ian', P, true)}</div>
     <label class="s4">Description <input value="${esc(n.desc || '')}" onchange="S.ian.desc=this.value" placeholder="optional detail / acceptance"></label><label class="s2">&nbsp;<span style="display:flex;gap:6px"><button class="btn pri" onclick="iaRaise()">Raise action</button><button class="btn" onclick="S.iaOpenForm=false;planRender()">Cancel</button></span></label></div>`;
@@ -14486,6 +14488,328 @@ if (typeof PF_PROJECT_ONLY !== 'undefined' && !PF_PROJECT_ONLY.includes('votrk')
 </script>
 
 
+
+<style>
+/* 23h — Weekly Meeting v2 */
+.im2Det{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:10px 12px}
+.im2Det label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--ink-2);font-weight:550;min-width:0}
+.im2Det .c2{grid-column:span 2}.im2Det .c3{grid-column:span 3}
+.im2Det input,.im2Det select{font:inherit;font-size:12.5px;padding:6px 8px;border:1px solid var(--line);border-radius:7px;background:var(--surface-2);color:var(--ink);width:100%;min-width:0}
+@media (max-width:900px){.im2Det .c2,.im2Det .c3{grid-column:span 6}}
+@media (max-width:520px){.im2Det .c2,.im2Det .c3{grid-column:1/-1}}
+.im2Gn{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:10px;margin:4px 0 8px}
+.im2GnP{border:1px solid var(--line);border-radius:8px;padding:9px 12px;background:var(--surface-2)}
+.im2GnP h4{margin:0 0 4px;font-size:13px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.im2GnP ul{margin:0;padding-left:18px}.im2GnP li{margin:3px 0}
+.im2GnP li button{border:0;background:none;color:var(--ink-3);cursor:pointer;font-size:14px;padding:0 4px}
+.im2Add{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:8px;align-items:end;margin-top:10px;padding:10px;border:1px dashed var(--brand-3);border-radius:8px;background:var(--surface-2)}
+.im2Add label{display:flex;flex-direction:column;gap:3px;font-size:11.5px;color:var(--ink-2);font-weight:600;min-width:0}
+.im2Add input,.im2Add select{font:inherit;font-size:12.5px;padding:5px 7px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--ink);width:100%;min-width:0}
+.im2Add .a1{grid-column:span 1}.im2Add .a2{grid-column:span 2}.im2Add .a3{grid-column:span 3}.im2Add .a5{grid-column:span 5}.im2Add .a7{grid-column:span 7}
+@media (max-width:1000px){.im2Add{grid-template-columns:repeat(2,minmax(0,1fr))}.im2Add label{grid-column:span 2!important}}
+.im2T td{vertical-align:top}.im2T tr.nw td{background:var(--brand-50)}
+.im2T tr.grp td{background:var(--surface-2);font-weight:700;color:var(--ink-2);font-size:12px}
+.im2T .upd input{width:100%;min-width:140px;font:inherit;font-size:12px;padding:4px 6px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--ink)}
+.im2T .upd select{font:inherit;font-size:11.5px;padding:2px 4px;border:1px solid var(--line);border-radius:5px;background:var(--surface);color:var(--ink)}
+.im2T .xb{border:0;background:none;color:var(--ink-3);cursor:pointer;font-size:15px}
+.iaPrj{display:inline-block;font-size:11px;font-weight:600;padding:1px 8px;border-radius:10px;background:var(--info-bg);color:var(--info-ink);white-space:nowrap}
+.im2Sum{border:1px solid var(--brand-3);background:var(--brand-50);border-radius:8px;padding:10px 12px;margin-bottom:10px}
+.im2Sum textarea{width:100%;font:inherit;font-size:13px;line-height:1.55;padding:8px 10px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--ink);resize:vertical}
+.im2Sum ul{margin:4px 0 0;padding-left:18px}
+.im2Two{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:14px}
+@media (max-width:1100px){.im2Two{grid-template-columns:minmax(0,1fr)}}
+@media print{
+  #momPrint table.np{border:0;margin:0}#momPrint table.np td{border:0!important;padding:1px 4px 3px 0;vertical-align:top}
+  #momPrint td.nn{width:40px;white-space:nowrap;font-weight:700}#momPrint .ref{font-weight:700}#momPrint .kl{margin-bottom:4px;color:#333}
+  #momPrint ul.sumL{margin:0 0 0 16px;padding:0}
+}
+</style>
+<script>
+/* ================================================================
+   WEEKLY MEETING v2 — department MOM                      build 2026-10-23h
+   Agenda 1.1 – 1.6 (old 1.5 Bottleneck → 1.3, old 1.6 Resources → 1.5, old 1.8 → 1.6 Action Item Summary).
+     · Meeting details: date, start / end time, venue, location (Setup → Master Data → Weekly meeting locations).
+     · 1.1 Good news: each entry is tagged to a registered user; several per user.
+     · 1.2 – 1.5 use ONE standard action table. A row is an Action (IA- number, runs in the Internal Action Tracker),
+       a Decision or Info (MOM record only). Every row is "Linked to" an internal workstream or a registered project /
+       contract (a.lpid). Carried-forward actions come back under the agenda they were raised in (a.src.ag) with a
+       "this week's update" that writes the Update Log through iaSet() — one status, as before.
+     · 1.6 Action Item Summary: compiled from 1.2 – 1.5 + a formal bullet summary (editable) + read-back tick per action.
+     · Issued MOMs from before this build keep the 1.1 – 1.8 layout (m.v != 2). An open draft is moved to v2; its old
+       agenda texts are kept under "Other notes".
+     · Department actions linked to a project show read-only on that project's Action Tracker.
+   No schema change: new fields on DB.imeet (v, t1, t2, venue, loc, gn, items, upd, rb, sum, frz2) and DB.iact (lpid, src.ag).
+   ================================================================ */
+const IM_AG2 = [
+  ['1.1', 'Opening & Good News', 5, 'Welcome, then good news — each tagged to the person it is about. One person can have several.'],
+  ['1.2', 'Review Departmental KPI\'s & Deliverables', 10, 'Walk the KPIs, then every 1.2 item — carried forward first, then new — in the standard action table.'],
+  ['1.3', 'Project Updates', 30, 'Each project in turn — progress, next 7 days, bottlenecks and support needed. Every point goes in the action table, linked to its project.'],
+  ['1.4', 'Minor Project Update', 5, 'Small jobs and enquiries — same action table.'],
+  ['1.5', 'Department Improvements', 5, 'Improvement ideas and resource / workload balancing for the coming week — same action table.'],
+  ['1.6', 'Action Item Summary', 5, 'Compiled automatically from 1.2 – 1.5: read every action back and confirm owner and date.']];
+const IM_STD = ['1.2', '1.3', '1.4', '1.5'], IM_TYPES = ['Action', 'Decision', 'Info'];
+const IM_LOC = ['LENOG Office, Labuan', 'LENOG Office, Kota Kinabalu', 'Project site', 'Online'];
+const IM_VENUES = ['Meeting Room 1', 'Meeting Room 2', 'Site office', 'Microsoft Teams (online)'];
+LISTS.push({ k: 'imLoc', g: 'Internal', t: 'Weekly meeting locations', arr: IM_LOC, lock: [], where: 'Internal · Weekly Meeting "Location"',
+  use: v => DB.imeet.filter(m => m.loc === v).length, ren: (o, n) => { DB.imeet.forEach(m => { if (m.loc === o) m.loc = n; }); } });
+const imV2 = m => !!m && m.v === 2;
+const imAgName = no => (IM_AG2.find(a => a[0] === no) || [])[1] || '';
+
+/* ---------- linked to: internal workstream or a registered project / contract ---------- */
+const imLinkPrj = () => DB.projects.filter(p => p && p.code && !['Rejected', 'Cancelled', 'Returned'].includes(p.register) && p.status !== 'cancelled' && p.status !== 'completed')
+  .sort((a, b) => String(a.code).localeCompare(String(b.code), undefined, { numeric: true }));
+const iaLinkLbl = a => a && a.lpid ? ((pById(a.lpid) || {}).code || 'Project #' + a.lpid) : ((a && a.ws) || '');
+const iaLinkTag = a => a && a.lpid ? `<span class="iaPrj" title="${esc((pById(a.lpid) || {}).name || '')}">${esc(iaLinkLbl(a))}</span>` : wsTag(a && a.ws);
+const imLinkVal = o => o && o.lpid ? 'p:' + o.lpid : (o && o.ws ? 'ws:' + o.ws : '');
+function imLinkOpts(cur, blank) {
+  const pr = imLinkPrj(), cut = s => String(s || '').length > 46 ? String(s).slice(0, 45) + '…' : String(s || '');
+  return (blank ? `<option value="">${blank}</option>` : '') + `<optgroup label="Internal">${intWs().map(w => `<option value="ws:${esc(w)}" ${cur === 'ws:' + w ? 'selected' : ''}>${esc(w)}</option>`).join('')}</optgroup>`
+    + (pr.length ? `<optgroup label="Projects & contracts">${pr.map(p => `<option value="p:${p.id}" ${cur === 'p:' + p.id ? 'selected' : ''}>${esc(p.code)} · ${esc(cut(p.name))}</option>`).join('')}</optgroup>` : '');
+}
+function imLinkPick(o, v) { v = String(v || ''); if (v.startsWith('p:')) { o.lpid = +v.slice(2); o.ws = 'Project'; } else if (v.startsWith('ws:')) { o.lpid = 0; o.ws = v.slice(3); } else { o.lpid = 0; o.ws = ''; } }
+function iaLinkSet(id, v) {
+  const a = iaById(id); if (!a || !v) return; if (!INT_RAISE.includes(role())) return toast('Blocked: PM, Project Control, PE, PSC, HOD or CPO change the link');
+  const before = iaLinkLbl(a); imLinkPick(a, v); a.log.push({ d: CFG.TODAY, by: intWho(), a: `linked to ${before} → ${iaLinkLbl(a)}` }); persist(); planRender();
+}
+
+/* ---------- meeting v2 helpers ---------- */
+function im2Up(m) {   /* draft → v2; old agenda texts kept under Other notes */
+  if (!m || m.v === 2 || m.st !== 'Draft') return;
+  const old = Object.entries(m.ag || {}).filter(([, v]) => String(v || '').trim());
+  if (old.length) { const t = old.map(([k, v]) => `[${k} ${(IM_AGENDA.find(a => a[0] === k) || [])[1] || ''}] ${String(v).trim()}`).join('\n'); m.notes = ((m.notes || '').trim() ? m.notes.trim() + '\n' : '') + t; }
+  Object.assign(m, { v: 2, ag: {}, gn: m.gn || [], items: m.items || [], upd: m.upd || {}, rb: m.rb || {}, t1: m.t1 || '', t2: m.t2 || '', venue: m.venue || '', loc: m.loc || '' });
+}
+const im2Can = m => imCan(m) && imV2(m);
+const im2Find = id => DB.imeet.find(x => x.id === id);
+function im2Det(id, k, v) { const m = im2Find(id); if (!im2Can(m)) return toast('Blocked: MOM is issued / read-only'); m[k] = String(v || '').trim(); persist(); if (k === 'date') planRender(); }
+function im2GnAdd(id) {
+  const m = im2Find(id); if (!im2Can(m)) return toast('Blocked: MOM is issued / read-only');
+  const uid = ($('#im2GnU') || {}).value, t = String(($('#im2GnT') || {}).value || '').trim();
+  if (!uid) return toast('Blocked: choose the person'); if (t.length < 3) return toast('Blocked: write the good news');
+  const u = (DB.users || []).find(x => x.id === uid); m.gn = m.gn || []; m.gn.push({ uid, name: u ? u.name : uid, role: u ? u.role : '', t, at: Date.now() }); persist(); planRender();
+}
+function im2GnDel(id, i) { const m = im2Find(id); if (!im2Can(m)) return toast('Blocked: MOM is issued / read-only'); m.gn.splice(i, 1); persist(); planRender(); }
+const im2Pt = v => !v ? null : v.startsWith('u:') ? { k: 'user', v: v.slice(2) } : v.startsWith('r:') ? { k: 'role', v: v.slice(2) } : null;
+function im2Add(id, ag) {
+  const m = im2Find(id); if (!im2Can(m)) return toast('Blocked: MOM is issued / read-only');
+  const g = k => (($(`#im2_${ag.replace('.', '')}_${k}`) || {}).value || '').trim();
+  const type = g('type') || 'Action', topic = g('topic'), link = g('link'), act = g('act'), lead = g('lead'), sup = g('sup'), due = g('due'), pri = g('pri') || 'Medium';
+  if (!topic) return toast('Blocked: enter the topic / discussion'); if (!link) return toast('Blocked: choose what it is linked to');
+  const L = {}; imLinkPick(L, link); const it = { k: 'IT' + Date.now().toString(36), ag, type, topic, ws: L.ws, lpid: L.lpid || 0, at: Date.now() };
+  if (type === 'Action') {
+    if (!act) return toast('Blocked: enter the action required'); if (!lead) return toast('Blocked: choose the Lead'); if (!due) return toast('Blocked: enter the due date');
+    const P = [Object.assign(im2Pt(lead), { lead: true })]; const s = im2Pt(sup); if (s && !(s.k === P[0].k && s.v === P[0].v)) P.push(s);
+    const a = iaMake({ t: act, desc: topic, ws: L.ws, lpid: L.lpid || 0, pri, due, parties: P, src: { type: 'Weekly meeting', ref: m.id, ag } });
+    it.aid = a.id; toast(`${a.id} raised → ${leadLabel(a)}`);
+  }
+  m.items = m.items || []; m.items.push(it); persist(); planRender();
+}
+function im2Del(id, k) {
+  const m = im2Find(id); if (!im2Can(m)) return toast('Blocked: MOM is issued / read-only');
+  const it = (m.items || []).find(x => x.k === k); if (!it) return;
+  if (it.aid) { const a = iaById(it.aid); if (a && DB.ilog.some(l => l.aid === a.id && l.src === 'log')) return toast('Blocked: the team has already posted updates against ' + a.id + ' — close it in the Action Tracker instead');
+    if (!confirm(`Remove ${it.aid} from this meeting? The action is deleted from the Action Tracker.`)) return; DB.iact = DB.iact.filter(x => x.id !== it.aid); DB.ilog = DB.ilog.filter(l => l.aid !== it.aid); delete (m.rb || {})[it.aid]; }
+  m.items = m.items.filter(x => x.k !== k); persist(); planRender();
+}
+function im2Upd(id, aid) {
+  const m = im2Find(id); if (!im2Can(m)) return toast('Blocked: MOM is issued / read-only');
+  const a = iaById(aid); if (!a) return; if (a.st === 'Closed') return toast('Blocked: already closed — reopen it in the Action Tracker');
+  const t = String(($('#im2u_' + aid) || {}).value || '').trim(), st = ($('#im2s_' + aid) || {}).value || a.st;
+  if (t.length < 3) return toast('Blocked: write this week\'s update'); if (st === 'Open' && a.st !== 'Open') return toast('Blocked: an action in progress cannot go back to Open');
+  iaSet(a, st, t + ' (' + m.id + ')'); ilAdd({ aid: a.id, ws: a.ws, prog: t, st: a.st, src: 'tracker' });
+  m.upd = m.upd || {}; m.upd[aid] = t; persist(); toast(`${a.id} · ${a.st}`); planRender();
+}
+function im2Rb(id, aid, on) { const m = im2Find(id); if (!im2Can(m)) return toast('Blocked: MOM is issued / read-only'); m.rb = m.rb || {}; if (on) m.rb[aid] = 1; else delete m.rb[aid]; persist(); planRender(); }
+function im2Sum(id, v) { const m = im2Find(id); if (!im2Can(m)) return toast('Blocked: MOM is issued / read-only'); m.sum = String(v || ''); m.sumEd = true; persist(); }
+function im2SumRe(id) { const m = im2Find(id); if (!im2Can(m)) return toast('Blocked: MOM is issued / read-only'); m.sum = ''; m.sumEd = false; persist(); planRender(); }
+
+/* ---------- rows: live while Draft, frozen at issue ---------- */
+function im2A(a, m, cf, it) {
+  const P = partiesOf(a), sup = P.filter(x => !x.lead).map(partyLabel).join(', ');
+  return { kind: 'a', key: (it && it.k) || a.id, type: 'Action', id: a.id, topic: (it && it.topic) || a.desc || '', act: a.t, link: iaLinkLbl(a), lpid: a.lpid || 0, ws: a.ws, lead: leadLabel(a), sup, due: a.due, st: a.st, late: iaLate(a), cf: cf ? ((a.src && a.src.ref) || 'raised directly') : '', upd: (m.upd || {})[a.id] || '' };
+}
+function im2Rows(m) {
+  if (m.st === 'Issued' && m.frz2) return m.frz2.rows;
+  const out = {}; IM_STD.forEach(g => out[g] = []);
+  DB.iact.filter(a => !(a.src && a.src.ref === m.id) && a.raised < m.date && (a.st !== 'Closed' || (a.closed && a.closed >= m.date)))
+    .sort((a, b) => iaLate(b) - iaLate(a) || String(a.due).localeCompare(String(b.due)))
+    .forEach(a => { const g = a.src && IM_STD.includes(a.src.ag) ? a.src.ag : '1.2'; out[g].push(im2A(a, m, true)); });
+  (m.items || []).forEach(it => {
+    if (!out[it.ag]) return;
+    if (it.aid) { const a = iaById(it.aid); if (a) out[it.ag].push(im2A(a, m, false, it)); return; }
+    out[it.ag].push({ kind: 'i', key: it.k, type: it.type, id: '', topic: it.topic, act: '', link: it.lpid ? ((pById(it.lpid) || {}).code || '') : it.ws, lpid: it.lpid || 0, ws: it.ws, lead: '', sup: '', due: '', st: '', late: false, cf: '', upd: '' });
+  });
+  return out;
+}
+const im2Acts = R => IM_STD.flatMap(g => (R[g] || []).filter(r => r.type === 'Action').map(r => Object.assign({ ag: g }, r)));
+
+/* ---------- 1.6 formal summary (bullets) ---------- */
+const IM_NW = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+const imNum = n => n <= 10 ? IM_NW[n] : String(n), imNumC = n => { const w = imNum(n); return w[0].toUpperCase() + w.slice(1); };
+const imPl = (n, a, b) => n === 1 ? a : (b || a + 's');
+const imList = xs => xs.length < 2 ? xs.join('') : xs.slice(0, -1).join(', ') + ' and ' + xs[xs.length - 1];
+function im2SumText(m, R) {
+  R = R || im2Rows(m); const A = im2Acts(R), nw = A.filter(r => !r.cf), cf = A.filter(r => r.cf), late = A.filter(r => r.late), cl = A.filter(r => r.st === 'Closed');
+  const dec = IM_STD.flatMap(g => (R[g] || []).filter(r => r.type === 'Decision'));
+  const prj = [...new Set((R['1.3'] || []).filter(r => r.lpid).map(r => r.link))];
+  const p = [];
+  if (nw.length && cf.length) p.push(`${imNumC(A.length)} actions were reviewed: ${imNum(nw.length)} raised at this meeting and ${imNum(cf.length)} carried forward from previous meetings.`);
+  else if (nw.length) p.push(`${imNumC(nw.length)} ${imPl(nw.length, 'action was', 'actions were')} raised at this meeting.`);
+  else if (cf.length) p.push(`${imNumC(cf.length)} ${imPl(cf.length, 'action', 'actions')} carried forward from previous meetings ${imPl(cf.length, 'was', 'were')} reviewed.`);
+  else p.push('No action was raised or carried forward at this meeting.');
+  if (prj.length) p.push(`Project updates were received for ${imList(prj)}.`);
+  if (cl.length) p.push(`${imNumC(cl.length)} ${imPl(cl.length, 'action was', 'actions were')} closed (${imList(cl.map(r => r.id))}).`);
+  if (late.length) p.push(`${imNumC(late.length)} ${imPl(late.length, 'action is', 'actions are')} overdue (${imList(late.map(r => r.id))}); the ${imPl(late.length, 'Lead is', 'Leads are')} to confirm ${imPl(late.length, 'a revised completion date', 'revised completion dates')}.`);
+  else if (A.length) p.push('No action is overdue.');
+  if (dec.length) p.push(`${imNumC(dec.length)} ${imPl(dec.length, 'decision was', 'decisions were')} recorded: ${imList(dec.map(r => r.topic.charAt(0).toLowerCase() + r.topic.slice(1).replace(/\.$/, '') + (r.link && r.link !== 'Department' ? ' (' + r.link + ')' : '')))}.`);
+  if (A.some(r => r.st !== 'Closed')) p.push(`All Leads are to record progress in the Update Log before the next meeting on ${fmtD(addDays(m.date, 7))}.`);
+  return p.map(x => '• ' + x).join('\n');
+}
+const im2SumGet = (m, R) => m.st === 'Issued' && m.frz2 ? m.frz2.sum : (m.sumEd && String(m.sum || '').trim() ? m.sum : im2SumText(m, R));
+const im2SumLines = s => String(s || '').split('\n').map(l => l.replace(/^\s*[•\-*]\s*/, '').trim()).filter(Boolean);
+
+/* ---------- issue ---------- */
+function im2Issue(id) {
+  const m = im2Find(id); if (!m) return; if (!INT_ISSUE.includes(role())) return toast('Blocked: the PM, HOD, CPO, Project Control, Project Engineer or Project Services Coordinator issues the MOM');
+  if (!imAttCount(m)) return toast('Blocked: record the attendees');
+  if (!m.t1 || !m.venue || !m.loc) return toast('Blocked: fill in the meeting time, venue and location');
+  const R = im2Rows(m), A = im2Acts(R), nrb = A.filter(r => !(m.rb || {})[r.id]).length;
+  if (nrb && !confirm(`${nrb} action${nrb === 1 ? ' has' : 's have'} not been ticked "Read back". Issue the MOM anyway? They will show as "not confirmed".`)) return;
+  const sumT = im2SumGet(m, R);
+  const Aall = DB.iact, wkL = DB.ilog.filter(l => l.d >= addDays(m.date, -6) && l.d <= m.date), D = imData(m);
+  m.snap = { reviewed: A.filter(r => r.cf).length, closed: Aall.filter(a => a.closed === m.date).length, raised: A.filter(r => !r.cf).length, late: Aall.filter(iaLate).length, upd: wkL.length, mh: Math.round(sum(wkL, ilMH) * 10) / 10 };
+  m.frz = { kpi: D.kpi, open: D.open.map(imRow), raised: D.raised.map(imRow), byWs: D.byWs, issues: D.issues };
+  m.frz2 = { rows: JSON.parse(JSON.stringify(R)), sum: sumT, rb: Object.assign({}, m.rb || {}) };
+  m.attS = imAttList(m).map(x => ({ id: x.id, name: x.name, role: x.role })); m.attXs = imAttX(m).trim(); m.issuedBy = intWho();
+  m.st = 'Issued'; m.issued = CFG.TODAY; persist(); toast(`${m.id} issued`); planRender();
+}
+
+/* ---------- page ---------- */
+const IM_GUIDE2 = `<details class="guide"><summary>How to run the weekly department meeting — guide</summary><div class="gdBody">
+  <div class="gsteps">${IM_AG2.map(a => `<div><b>${a[0]} · ${esc(a[1])} <span class="muted">(~${a[2]} min)</span></b>${esc(a[3])}</div>`).join('')}</div>
+  <b>Before the meeting</b><ol><li>Open this week's meeting, fill in the <b>time, venue and location</b>, and tag the <b>attendees</b> — <i>Copy last meeting's attendees</i> saves time.</li><li>Everyone posts the week's work in the <b>Update Log</b>; the KPIs and reference panels are built from it.</li></ol>
+  <b>During</b><ol><li>Work top-down, 1.1 → 1.6. In 1.2 – 1.5 every point is one row of the action table: an <b>Action</b> (one Lead, a due date — it goes to the Action Tracker), a <b>Decision</b> or <b>Info</b>.</li><li>Every row is <b>linked</b> to a workstream or a project, so it also shows where the work happens.</li><li>For each carried-forward action, type this week's update and its status — it posts to the Update Log.</li><li>In 1.6, read every action back and tick it — that is the owner confirmation.</li></ol>
+  <b>After</b><ol><li>Check the summary in 1.6, then <b>Issue</b> the MOM — it freezes the agenda and actions as they stood.</li><li>Press <b>Print / PDF</b> and circulate.</li></ol></div></details>`;
+function im2Std(m, R, g, ed) {
+  const rs = R[g] || [], cols = ed ? 11 : 10;
+  const row = r => {
+    const cf = !!r.cf, upd = r.type !== 'Action' ? '<span class="muted small">MOM record only</span>'
+      : cf ? (ed && r.st !== 'Closed' ? `<div class="upd"><input id="im2u_${r.id}" value="${esc(r.upd)}" placeholder="This week's update" aria-label="This week's update for ${r.id}"><div style="display:flex;gap:4px;margin-top:4px;align-items:center"><select id="im2s_${r.id}" aria-label="Status">${INT_ST.filter(s => !(s === 'Open' && r.st !== 'Open')).map(s => `<option ${s === r.st ? 'selected' : ''}>${s}</option>`).join('')}</select><button class="btn sm" type="button" onclick="im2Upd('${m.id}','${r.id}')">Post</button></div>${r.upd ? '<div class="small muted">posted to the Update Log</div>' : ''}</div>` : `<span class="small">${r.upd ? esc(r.upd) : '<span class="muted">—</span>'}</span>`)
+      : '<span class="muted small">raised today</span>';
+    return `<tr class="${cf ? 'cf' : 'nw'}"><td class="mono small">${r.id ? `<a href="javascript:void(0)" onclick="S.iaF={st:'all',ws:'',own:'',mine:false,q:'${r.id}'};go('#/iact')">${r.id}</a>` : '—'}<div>${cf ? `<span class="b mute" title="carried forward from ${esc(r.cf)}">c/f</span>` : '<span class="b good">new</span>'}</div></td>
+      <td><span class="b ${r.type === 'Action' ? 'warn' : r.type === 'Decision' ? 'info' : 'mute'}">${r.type}</span></td><td>${esc(r.topic) || '<span class="muted">—</span>'}</td><td>${r.lpid ? `<span class="iaPrj">${esc(r.link)}</span>` : wsTag(r.link)}</td>
+      <td>${r.act ? esc(r.act) : '<span class="muted">—</span>'}</td><td class="small">${r.lead ? esc(r.lead) : '<span class="muted">—</span>'}${r.sup ? `<div class="muted">+ ${esc(r.sup)}</div>` : ''}</td>
+      <td class="small" style="white-space:nowrap">${r.due ? fmtD(r.due) : '—'}${r.type === 'Action' && r.late ? ` <span class="b bad">${days(r.due, CFG.TODAY)} d late</span>` : ''}</td>
+      <td>${r.st ? `<span class="b ${r.st === 'Closed' ? 'good' : r.st === 'In Progress' ? 'info' : 'mute'}">${r.st}</span>` : ''}</td><td>${upd}</td>${ed ? `<td>${!cf ? `<button class="xb" type="button" title="Remove from this meeting" onclick="im2Del('${m.id}','${esc(r.key)}')">×</button>` : ''}</td>` : ''}</tr>`;
+  };
+  let body = '';
+  if (g === '1.3') { const ls = [...new Set(rs.map(r => r.link))]; body = ls.map(l => { const x = rs.filter(r => r.link === l), p = x[0].lpid ? pById(x[0].lpid) : null; return `<tr class="grp"><td colspan="${cols}">${x[0].lpid ? `<span class="iaPrj">${esc(l)}</span> ${esc(p ? p.name : '')}` : wsTag(l)}</td></tr>` + x.map(row).join(''); }).join(''); }
+  else { const cf = rs.filter(r => r.cf), nw = rs.filter(r => !r.cf); body = (cf.length ? `<tr class="grp"><td colspan="${cols}">Carried forward — ${cf.length}</td></tr>` + cf.map(row).join('') : '') + (nw.length ? `<tr class="grp"><td colspan="${cols}">New this meeting — ${nw.length}</td></tr>` + nw.map(row).join('') : ''); }
+  const tbl = `<div class="tw"><table class="t im2T"><thead><tr><th>ID</th><th>Type</th><th style="min-width:180px">Topic / discussion</th><th>Linked to</th><th style="min-width:160px">Action required</th><th>Lead / support</th><th>Due</th><th>Status</th><th style="min-width:190px">This week's update</th>${ed ? '<th></th>' : ''}</tr></thead><tbody>${body || `<tr><td colspan="${cols}" class="muted small">Nil.</td></tr>`}</tbody></table></div>`;
+  const n = g.replace('.', ''), usr = imUsers();
+  const leadOpt = `<option value="">— choose —</option><optgroup label="People (registered)">${usr.map(u => `<option value="u:${esc(u.id)}">${esc(u.name)} · ${esc(RK[u.role] || u.role || '')}</option>`).join('')}</optgroup><optgroup label="Roles">${ROLES.map(x => `<option value="r:${esc(x)}">${esc(x)}</option>`).join('')}</optgroup>`;
+  const form = ed ? `<div class="im2Add">
+      <label class="a1">Type<select id="im2_${n}_type">${IM_TYPES.map(t => `<option>${t}</option>`).join('')}</select></label>
+      <label class="a3">Topic / discussion<input id="im2_${n}_topic" placeholder="What was discussed"></label>
+      <label class="a3">Linked to<select id="im2_${n}_link">${imLinkOpts(g === '1.3' ? '' : 'ws:' + (intWs()[0] || ''), g === '1.3' ? '— choose the project —' : '')}</select></label>
+      <label class="a5">Action required <span class="muted" style="font-weight:400">(Action only)</span><input id="im2_${n}_act" placeholder="What must be done"></label>
+      <label class="a3">Lead<select id="im2_${n}_lead">${leadOpt}</select></label>
+      <label class="a3">Support <span class="muted" style="font-weight:400">(optional)</span><select id="im2_${n}_sup">${leadOpt.replace('— choose —', '—')}</select></label>
+      <label class="a2">Due<input type="date" id="im2_${n}_due" value="${addDays(CFG.TODAY, 7)}"></label>
+      <label class="a2">Priority<select id="im2_${n}_pri">${intOpt(ACT_PRI, 'Medium')}</select></label>
+      <label class="a2"><button class="btn pri" type="button" onclick="im2Add('${m.id}','${g}')">+ Add to ${g}</button></label></div>` : '';
+  return tbl + form;
+}
+function im2Page(cur, list) {
+  im2Up(cur); const ed = im2Can(cur), R = im2Rows(cur), D = imData(cur), frozen = cur.st === 'Issued';
+  const venues = [...new Set(IM_VENUES.concat(DB.imeet.map(x => x.venue).filter(Boolean)))];
+  const det = `<div class="imAg"><div class="imAgH"><span class="imNo">◷</span><b>Meeting details</b></div>${ed ? `<div class="im2Det">
+      <label class="c2">Date<input type="date" value="${esc(cur.date)}" onchange="im2Det('${cur.id}','date',this.value)"></label>
+      <label class="c2">Start time<input type="time" value="${esc(cur.t1 || '')}" onchange="im2Det('${cur.id}','t1',this.value)"></label>
+      <label class="c2">End time<input type="time" value="${esc(cur.t2 || '')}" onchange="im2Det('${cur.id}','t2',this.value)"></label>
+      <label class="c3">Venue<input list="im2Ven" value="${esc(cur.venue || '')}" placeholder="e.g. Meeting Room 1" onchange="im2Det('${cur.id}','venue',this.value)"><datalist id="im2Ven">${venues.map(v => `<option value="${esc(v)}">`).join('')}</datalist></label>
+      <label class="c3">Location<select onchange="im2Det('${cur.id}','loc',this.value)"><option value="">— choose —</option>${IM_LOC.map(l => `<option ${cur.loc === l ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label></div>`
+    : `<div class="small">${fmtD(cur.date)} · ${esc(cur.t1 || '—')}${cur.t2 ? ' – ' + esc(cur.t2) : ''} · ${esc(cur.venue || '—')} · ${esc(cur.loc || '—')}</div>`}</div>`;
+  const att = `<div class="imAg"><div class="imAgH"><span class="imNo">⚑</span><b>Attendees</b><span class="muted small">${imAttList(cur).length + (imAttX(cur).trim() ? ' + others' : '')}</span></div>${imAttBlock(cur, ed)}</div>`;
+  /* 1.1 */
+  const by = {}; (cur.gn || []).forEach((g, i) => (by[g.uid || g.name] = by[g.uid || g.name] || { name: g.name, role: g.role, xs: [] }).xs.push([g, i]));
+  const attIds = new Set(imAttList(cur).map(x => x.id)), us = imUsers(), usO = us.filter(u => attIds.has(u.id)).concat(us.filter(u => !attIds.has(u.id)));
+  const gn = `<div class="im2Gn">${Object.values(by).map(p => `<div class="im2GnP"><h4>${esc(p.name)} ${p.role ? `<span class="b mute">${esc(RK[p.role] || p.role)}</span>` : ''}<span class="b good">${p.xs.length} good news</span></h4><ul>${p.xs.map(([g, i]) => `<li>${esc(g.t)}${ed ? ` <button type="button" title="Remove" onclick="im2GnDel('${cur.id}',${i})">×</button>` : ''}</li>`).join('')}</ul></div>`).join('') || '<div class="small muted">No good news recorded yet.</div>'}</div>
+    ${ed ? `<div class="im2Add"><label class="a3">Person<select id="im2GnU"><option value="">— choose —</option>${usO.map(u => `<option value="${esc(u.id)}">${esc(u.name)}${attIds.has(u.id) ? '' : ' (not attending)'}</option>`).join('')}</select></label><label class="a7">Good news<input id="im2GnT" placeholder="e.g. Hydrotest passed first time with zero punch items"></label><label class="a2"><button class="btn pri" type="button" onclick="im2GnAdd('${cur.id}')">+ Add good news</button></label></div>` : ''}`;
+  const head = (a, extra) => `<div class="imAgH"><span class="imNo">${a[0]}</span><b>${esc(a[1])}</b><span class="muted small">~${a[2]} min</span>${extra || ''}</div>${ed ? `<div class="small muted imHint">${esc(a[3])}</div>` : ''}`;
+  const ref = g => g === '1.3' ? `<details style="margin-top:8px"><summary class="small" style="cursor:pointer">Reference · issues posted in the Update Log that week (${D.issues.length})</summary>${imIssList(D)}</details>`
+    : g === '1.5' ? `<details style="margin-top:8px"><summary class="small" style="cursor:pointer">Reference · activity by workstream (Update Log, week to ${fmtD(cur.date)})</summary>${imWsTbl(D)}</details>` : '';
+  const ags = IM_AG2.slice(1, 5).map(a => `<div class="imAg">${head(a)}${a[0] === '1.2' ? imKpiStrip(D.kpi) : ''}${im2Std(cur, R, a[0], ed)}${ref(a[0])}</div>`).join('');
+  /* 1.6 */
+  const A = im2Acts(R), rb = frozen && cur.frz2 ? cur.frz2.rb || {} : cur.rb || {}, sumTx = im2SumGet(cur, R);
+  const L = {}; A.forEach(r => { const o = L[r.lead] = L[r.lead] || { n: 0, c: 0, l: 0, s: 0 }; r.cf ? o.c++ : o.n++; if (r.late) o.l++; else if (r.st !== 'Closed' && r.due && days(CFG.TODAY, r.due) <= 7) o.s++; });
+  const s16 = `<div class="imAg">${head(IM_AG2[5])}
+    <div class="im2Sum"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px"><b style="color:var(--brand-ink)">Summary</b>${ed ? `<span class="small muted">${cur.sumEd ? 'edited by hand · ' : 'written automatically · '}<a href="javascript:void(0)" onclick="im2SumRe('${cur.id}')">↻ regenerate from the actions</a></span>` : ''}</div>
+      ${ed ? `<textarea rows="${Math.max(4, im2SumLines(sumTx).length + 1)}" onchange="im2Sum('${cur.id}',this.value)" aria-label="Summary">${esc(sumTx)}</textarea>` : `<ul>${im2SumLines(sumTx).map(l => `<li>${esc(l)}</li>`).join('')}</ul>`}</div>
+    <div class="imKpi"><span><b>${A.filter(r => !r.cf).length}</b> new</span><span><b>${A.filter(r => r.cf).length}</b> carried forward</span><span class="${A.some(r => r.late) ? 'bad' : ''}"><b>${A.filter(r => r.late).length}</b> overdue</span><span><b>${IM_STD.reduce((t, g) => t + (R[g] || []).filter(r => r.type === 'Decision').length, 0)}</b> decisions</span><span><b>${A.filter(r => rb[r.id]).length} / ${A.length}</b> read back</span></div>
+    <div class="im2Two"><div class="tw"><table class="t"><thead><tr><th>ID</th><th></th><th>Action</th><th>Linked to</th><th>Lead</th><th>Due</th><th>Status</th><th style="text-align:center">Read back</th></tr></thead><tbody>${IM_STD.map(g => { const rs = A.filter(r => r.ag === g); return rs.length ? `<tr class="grp"><td colspan="8" style="background:var(--surface-2);font-weight:700;font-size:12px">${g} · ${esc(imAgName(g))} — ${rs.length}</td></tr>` + rs.map(r => `<tr><td class="mono small">${r.id}</td><td>${r.cf ? '<span class="b mute">c/f</span>' : '<span class="b good">new</span>'}</td><td>${esc(r.act)}</td><td>${r.lpid ? `<span class="iaPrj">${esc(r.link)}</span>` : wsTag(r.link)}</td><td class="small">${esc(r.lead)}</td><td class="small" style="white-space:nowrap">${fmtD(r.due)}${r.late ? ' <span class="b bad">late</span>' : ''}</td><td><span class="b ${r.st === 'Closed' ? 'good' : r.st === 'In Progress' ? 'info' : 'mute'}">${r.st}</span></td><td style="text-align:center">${ed ? `<input type="checkbox" ${rb[r.id] ? 'checked' : ''} onchange="im2Rb('${cur.id}','${r.id}',this.checked)" aria-label="Read back ${r.id}">` : (rb[r.id] ? '✓' : '<span class="muted small">not confirmed</span>')}</td></tr>`).join('') : ''; }).join('') || '<tr><td colspan="8" class="muted small">No action.</td></tr>'}</tbody></table></div>
+    <div class="tw"><table class="t"><thead><tr><th>Lead</th><th class="n">New</th><th class="n">C/f</th><th class="n">Overdue</th><th class="n">Due ≤ 7 d</th></tr></thead><tbody>${Object.keys(L).sort().map(k => `<tr><td><b>${esc(k)}</b></td><td class="n">${L[k].n}</td><td class="n">${L[k].c}</td><td class="n" style="${L[k].l ? 'color:var(--bad-ink);font-weight:700' : ''}">${L[k].l}</td><td class="n">${L[k].s}</td></tr>`).join('') || '<tr><td colspan="5" class="muted small">—</td></tr>'}</tbody></table></div></div></div>`;
+  const notes = ed || (cur.notes || '').trim() ? `<div class="imAg"><div class="imAgH"><span class="imNo">+</span><b>Other notes</b><span class="muted small">optional</span></div>${ed ? `<div class="actbox"><textarea onchange="imSet('${cur.id}','notes',this.value)" placeholder="Anything not covered by the agenda">${esc(cur.notes || '')}</textarea></div>` : `<div class="small imTxt">${esc(cur.notes)}</div>`}</div>` : '';
+  const btns = `<div class="btnrow">${cur.st === 'Draft' ? (INT_ISSUE.includes(role()) ? `<button class="btn pri" onclick="im2Issue('${cur.id}')">Issue MOM</button>` : '<span class="small muted">Draft · the <b>PM, HOD, CPO, Project Control, Project Engineer or Project Services Coordinator</b> issues the MOM.</span>') : `<span class="small muted">Issued ${fmtD(cur.issued)}${cur.issuedBy ? ' by ' + esc(cur.issuedBy) : ''} · ${(cur.snap || {}).raised || 0} new · ${(cur.snap || {}).reviewed || 0} carried forward.</span>`}<button class="btn" onclick="imPrint('${cur.id}')" title="Opens the print dialog — choose “Save as PDF”">⎙ Print / PDF</button>${delBtn('imeet', cur)}</div>`;
+  const detail = card(`${cur.id} · ${esc(cur.type)}`, `<div class="small muted" style="margin-bottom:6px">Prepared by <b>${esc(cur.by || '—')}</b> · ${cur.st}${cur.issued ? ' ' + fmtD(cur.issued) : ''}</div>${frozen ? '<div class="small muted" style="margin:6px 0">Agenda, actions and summary are as they stood when the MOM was issued.</div>' : ''}
+    ${det}${att}<div class="imAg">${head(IM_AG2[0])}${gn}</div>${ags}${s16}${notes}${btns}`, { note: cur.st });
+  const hd = intHead('Internal', 'Weekly Meeting', 'The department\'s weekly meeting — agenda 1.1 to 1.6. Points in 1.2 – 1.5 are recorded in one standard action table and linked to a workstream or project; actions run in the Action Tracker; 1.6 summarises them. The PM / HOD / CPO / Project Control / Project Engineer / Project Services Coordinator issues the MOM and it is printed as a PDF.');
+  return `${hd}${IM_GUIDE2}${list}<div class="mt">${detail}</div>`;
+}
+(function () {
+  const __old = ROUTES.imeet;   /* already wrapped by intShell — serves the issued v1 MOMs */
+  ROUTES.imeet = function () {
+    DB.imeet.forEach(im2Up);
+    const M = DB.imeet.slice().sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id)), cur = M.find(m => m.id === S.imOpen) || M[0];
+    if (!cur || !imV2(cur)) return __old.apply(this, arguments);
+    const canR = INT_RAISE.includes(role());
+    const list = card('Department weekly meetings', `${canR ? `<div class="btnrow" style="margin:0 0 8px"><button class="btn pri" onclick="imNew()">+ Open this week's meeting</button></div>` : ''}<div class="tw"><table class="t"><thead><tr><th>MOM</th><th>Date</th><th>Venue</th><th>Status</th><th class="n">New</th><th class="n">Carried fwd</th><th class="n">Overdue c/f</th></tr></thead><tbody>${M.map(m => `<tr class="cl ${cur.id === m.id ? 'sel' : ''}" onclick="S.imOpen='${m.id}';planRender()"><td class="mono">${m.id}</td><td>${fmtD(m.date)}</td><td class="small">${esc(m.venue || '—')}</td><td><span class="b ${m.st === 'Issued' ? 'good' : 'warn'}">${m.st}</span></td><td class="n">${DB.iact.filter(a => a.src && a.src.ref === m.id).length}</td><td class="n">${m.snap && m.v === 2 ? m.snap.reviewed : '—'}</td><td class="n">${m.snap ? m.snap.late : '—'}</td></tr>`).join('')}</tbody></table></div>`, { note: `${M.length} meeting${M.length === 1 ? '' : 's'}` });
+    return intShell('imeet', im2Page(cur, list));
+  };
+  const __new = imNew;
+  imNew = function () { const n = DB.imeet.length; __new.apply(this, arguments); if (DB.imeet.length > n) { const m = DB.imeet[DB.imeet.length - 1]; m.v = 2; m.gn = []; m.items = []; m.upd = {}; m.rb = {}; m.t1 = ''; m.t2 = ''; m.loc = ''; const pv = DB.imeet.filter(x => x !== m && x.venue).sort((a, b) => b.date.localeCompare(a.date))[0]; m.venue = pv ? pv.venue : ''; m.loc = pv ? pv.loc || '' : ''; if (pv) { m.t1 = pv.t1 || ''; m.t2 = pv.t2 || ''; } persist(); planRender(); } };
+})();
+
+/* ---------- print / PDF (v2) ---------- */
+function im2PrintHtml(m) {
+  const R = im2Rows(m), A = im2Acts(R), att = imAttList(m), X = m.st === 'Issued' ? (m.attXs != null ? m.attXs : imAttX(m)).trim() : imAttX(m).trim(), rb = m.st === 'Issued' && m.frz2 ? m.frz2.rb || {} : m.rb || {}, D = imData(m);
+  const tx = t => esc(String(t || '').trim().replace(/\.$/, ''));
+  const ol = (no, items) => items.length ? `<table class="np">${items.map((h, i) => `<tr><td class="nn">${no}.${i + 1}</td><td>${h}</td></tr>`).join('')}</table>` : '<span class="nil">Nil.</span>';
+  const gnI = (m.gn || []).map(g => `<b>${esc(g.name)}</b> — ${tx(g.t)}.`);
+  const itx = r => { const lk = r.link && r.link !== 'Department' ? `<b>${esc(r.link)}</b> — ` : '';
+    if (r.type === 'Info') return `${lk}${tx(r.topic)}.`;
+    if (r.type === 'Decision') return `${lk}${tx(r.topic)}. <i>Decision recorded.</i>`;
+    return `${lk}${r.topic ? tx(r.topic) + '. ' : ''}${r.cf && r.upd ? tx(r.upd) + '. ' : ''}<span class="ref">${r.cf ? 'Action' : 'New action'} ${esc(r.id)}: ${tx(r.act)}.</span>`; };
+  const items = g => { let rs = (R[g] || []).slice(); if (g === '1.3') rs.sort((a, b) => String(a.link).localeCompare(String(b.link), undefined, { numeric: true })); return rs.map(itx); };
+  const k = D.kpi;
+  return `<div class="mpHd"><div class="mpCo">LENOG SDN BHD · PROJECT DEPARTMENT</div><h1>MINUTES OF MEETING — DEPARTMENT WEEKLY MEETING</h1></div>
+  <table class="mpMeta"><tr><td><b>MOM no.</b></td><td>${esc(m.id)}</td><td><b>Date</b></td><td>${fmtD(m.date)}</td></tr><tr><td><b>Time</b></td><td>${esc(m.t1 || '—')}${m.t2 ? ' – ' + esc(m.t2) : ''}</td><td><b>Venue</b></td><td>${esc(m.venue || '—')}</td></tr><tr><td><b>Location</b></td><td>${esc(m.loc || '—')}</td><td><b>Prepared by</b></td><td>${esc(m.by || '')}</td></tr><tr><td><b>Status</b></td><td colspan="3">${m.st === 'Issued' ? 'Issued ' + fmtD(m.issued) + (m.issuedBy ? ' by ' + esc(m.issuedBy) : '') : 'DRAFT — not yet issued'}</td></tr></table>
+  <h2>Attendees</h2><table class="mpAt" style="width:auto!important;min-width:55%;max-width:100%"><thead><tr><th class="c" style="width:36px">No.</th><th style="padding-right:28px">Name</th><th style="padding-right:28px">Role</th></tr></thead><tbody>${att.map((x, i) => `<tr><td class="c">${i + 1}</td><td>${esc(x.name)}</td><td>${esc(x.role || '')}</td></tr>`).join('')}${X ? `<tr><td class="c">${att.length + 1}</td><td colspan="2">${esc(X)} (others)</td></tr>` : ''}${!att.length && !X ? '<tr><td colspan="3" class="nil">—</td></tr>' : ''}</tbody></table>
+  <h2>1. AGENDA</h2><table class="mpAg"><colgroup><col style="width:36px"><col style="width:11%"><col></colgroup><thead><tr><th class="c">No.</th><th>Agenda</th><th>Discussion</th></tr></thead><tbody>
+  <tr><td class="c">1.1</td><td class="ag">${esc(IM_AG2[0][1])}</td><td>${ol('1.1', gnI)}</td></tr>
+  ${IM_AG2.slice(1, 5).map(a => `<tr><td class="c">${a[0]}</td><td class="ag">${esc(a[1])}</td><td>${a[0] === '1.2' ? `<div class="kl">KPI: ${k.open} open · ${k.late} overdue · ${k.closed} closed in the week · ${k.upd} update-log entries · ${fx1(k.mh)} man-hours.</div>` : ''}${ol(a[0], items(a[0]))}</td></tr>`).join('')}
+  <tr><td class="c">1.6</td><td class="ag">${esc(IM_AG2[5][1])}</td><td><ul class="sumL">${im2SumLines(im2SumGet(m, R)).map(l => `<li>${esc(l)}</li>`).join('')}</ul></td></tr>
+  ${(m.notes || '').trim() ? `<tr><td class="c">+</td><td class="ag">Other notes</td><td>${esc(m.notes).replace(/\n/g, '<br>')}</td></tr>` : ''}</tbody></table>
+  <h2>2. ACTION ITEM SUMMARY</h2><table class="mpAc"><colgroup><col style="width:9%"><col style="width:6%"><col><col style="width:10%"><col style="width:19%"><col style="width:10%"><col style="width:10%"><col style="width:8%"></colgroup><thead><tr><th>ID</th><th>Ref.</th><th>Action</th><th>Linked</th><th>Lead</th><th class="c">Due</th><th class="c">Status</th><th class="c">Read back</th></tr></thead><tbody>
+  ${IM_STD.map(g => { const rs = A.filter(r => r.ag === g); return rs.length ? `<tr class="sub"><td colspan="8">${g} ${esc(imAgName(g))}</td></tr>` + rs.map(r => `<tr><td class="c">${esc(r.id)}</td><td class="c">${r.cf ? 'c/f' : 'new'}</td><td>${tx(r.act)}</td><td>${esc(r.link)}</td><td>${esc(r.lead)}</td><td class="c">${fmtD(r.due)}</td><td class="c">${esc(r.st)}${r.late ? ' (late)' : ''}</td><td class="c">${rb[r.id] ? '✓' : '—'}</td></tr>`).join('') : ''; }).join('') || '<tr><td colspan="8" class="nil">None</td></tr>'}</tbody></table>
+  <div class="mpFt">Printed ${fmtD(CFG.TODAY)} from LENOG Project Hub · ${esc(m.id)}${m.st === 'Issued' ? '' : ' · DRAFT'}</div>`;
+}
+(function () { const __p = imPrintHtml; imPrintHtml = function (m) { return imV2(m) ? im2PrintHtml(m) : __p.apply(this, arguments); }; })();
+
+/* ---------- Project / Contract Action Tracker: department actions linked to it (read-only) ---------- */
+(function () {
+  const __m = ROUTES.meetings;
+  ROUTES.meetings = function (id, tab) {
+    const html = __m.apply(this, arguments);
+    const pid = +(id || (S.pid !== 'all' ? S.pid : 0)), tb = S.atTab || 'tracker';
+    if (!pid || (tb !== 'tracker' && tb !== 'new')) return html;
+    const X = DB.iact.filter(a => a.lpid === pid).sort((a, b) => (a.st === 'Closed') - (b.st === 'Closed') || iaLate(b) - iaLate(a) || String(a.due).localeCompare(String(b.due)));
+    if (!X.length) return html;
+    const t = `<div class="small muted" style="margin-bottom:8px">Raised in the department weekly meeting (Internal) and linked to this ${(pById(pid) || {}).kind === 'Contract' ? 'contract' : 'project'}. Read-only here — the Lead updates them in Internal → Update Log.</div><div class="tw"><table class="t"><thead><tr><th>ID</th><th>Action</th><th>Lead</th><th>Due</th><th>Status</th></tr></thead><tbody>${X.map(a => `<tr><td class="mono small">${a.id}</td><td>${esc(a.t)}<div class="small muted">${a.src && a.src.type === 'Weekly meeting' ? 'Department meeting ' + esc(a.src.ref) + (a.src.ag ? ' · ' + a.src.ag + ' ' + esc(imAgName(a.src.ag)) : '') : 'Internal action'}</div></td><td class="small">${esc(leadLabel(a))}</td><td class="small" style="white-space:nowrap">${fmtD(a.due)}${iaLate(a) ? ` <span class="b bad">${days(a.due, CFG.TODAY)} d late</span>` : ''}</td><td><span class="b ${a.st === 'Closed' ? 'good' : a.st === 'In Progress' ? 'info' : 'mute'}">${a.st}</span></td></tr>`).join('')}</tbody></table></div>`;
+    return html + `<div class="mt">${card('Department actions linked to this ' + ((pById(pid) || {}).kind === 'Contract' ? 'contract' : 'project'), t, { note: `${X.filter(a => a.st !== 'Closed').length} open · <a href="#/iact">Internal Action Tracker →</a>` })}</div>`;
+  };
+})();
+</script>
 
 <script>
 /* BM dictionary: English phrase (numbers as #) -> Bahasa Malaysia. Machine-written; edit values freely. */
@@ -20175,6 +20499,35 @@ const BM = {"\"#\" added — it is now in every discipline dropdown":"\"#\" dita
 "Open vacancy already in the plan":"Kekosongan terbuka yang sudah dalam pelan",
 "FTE per person – whole year (Jan–Dec #)":"FTE setiap orang – setahun penuh (Jan–Dis #)",
 "The Project Services Coordinator, HOD, CPO and Project Control add and edit people. The Project Manager, Project Engineer and HSE Officer can look but not change anything, and see I/C numbers masked. Nobody else sees this page.":"Project Services Coordinator, HOD, CPO dan Project Control menambah dan menyunting orang. Project Manager, Project Engineer dan HSE Officer boleh melihat tetapi tidak mengubah apa-apa, dan melihat nombor I/C yang disembunyikan. Tiada orang lain melihat halaman ini.",
+"Meeting details":"Butiran mesyuarat",
+"Start time":"Masa mula",
+"End time":"Masa tamat",
+"Venue":"Tempat",
+"Linked to":"Dipautkan kepada",
+"Topic / discussion":"Topik / perbincangan",
+"Action required":"Tindakan diperlukan",
+"Lead / support":"Ketua / sokongan",
+"This week's update":"Kemas kini minggu ini",
+"Action Item Summary":"Ringkasan Item Tindakan",
+"Good news":"Berita baik",
+"+ Add good news":"+ Tambah berita baik",
+"Read back":"Dibaca semula",
+"Decision":"Keputusan",
+"Info":"Maklumat",
+"MOM record only":"Rekod MOM sahaja",
+"raised today":"dibangkitkan hari ini",
+"Carried forward — #":"Dibawa ke hadapan — #",
+"New this meeting — #":"Baharu mesyuarat ini — #",
+"Other notes":"Nota lain",
+"Post":"Hantar",
+"Department actions linked to this project":"Tindakan jabatan yang dipautkan kepada projek ini",
+"Department actions linked to this contract":"Tindakan jabatan yang dipautkan kepada kontrak ini",
+"All agendas":"Semua agenda",
+"Not from a meeting agenda":"Bukan daripada agenda mesyuarat",
+"Linked to: anything":"Dipautkan kepada: apa-apa",
+"Projects & contracts only":"Projek & kontrak sahaja",
+"Projects &amp; contracts only":"Projek &amp; kontrak sahaja",
+"Weekly meeting locations":"Lokasi mesyuarat mingguan",
 "Viewing as Project Manager":"Melihat sebagai Project Manager",
 "Viewing as Project Engineer":"Melihat sebagai Project Engineer",
 "Viewing as Project Supervisor":"Melihat sebagai Project Supervisor",
