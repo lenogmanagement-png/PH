@@ -75,8 +75,8 @@ html{background:var(--bg)}
 .pcal th.tdy{box-shadow:inset 0 -2px 0 var(--ink-2)}
 .pkbox b.sm{font-size:13px;line-height:1.35}
 /* 23a — Phase Calendar: compact chart beside the month grid */
-.pcalRow{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(280px,.8fr);gap:16px;align-items:start}
-.pcalRow .pcw{margin-top:0}.pcalRow .pcal{min-width:560px}.pcalRow .lbx{max-width:190px}
+.pcalRow{display:grid;grid-template-columns:minmax(0,2.1fr) minmax(260px,.9fr);gap:16px;align-items:start}
+.pcalRow .pcw{margin-top:0}.pcalRow .pcal{min-width:600px;table-layout:fixed}.pcalRow .pcal th:first-child,.pcalRow .pcal td.lb{width:232px}.pcalRow .lbx{max-width:224px}
 @media (max-width:1100px){.pcalRow{grid-template-columns:minmax(0,1fr)}}
 
 .pkbox{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:12px}
@@ -486,7 +486,7 @@ const CFG = {
      overdue alerts, update cadence, the S-curve as-of point, document ageing,
      the LAP week and every watch list — so it must be the real date, in Labuan
      time, not the machine's UTC date and not a frozen prototype constant. */
-  BUILD: '2026-10-23c',      /* shown in Setup and on the as-of badge — check this after a republish */
+  BUILD: '2026-10-23e',      /* shown in Setup and on the as-of badge — check this after a republish */
   TODAY: (() => {
     try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur' }).format(new Date()); }
     catch (e) { return new Date(Date.now() + 288e5).toISOString().slice(0, 10); }   /* UTC+8, no DST in Malaysia */
@@ -1077,9 +1077,15 @@ function dashProjects() {
   const inV = f6.map(k => sum(VOa.filter(v => inWin(voDue(v)) === k), voNet));
   const awardK = months(ymAdd(Tm, -10), ymAdd(Tm, -1)); const awarded = awardK.map(k => sum(M.filter(x => x.p.awarded && ym(x.p.awarded) === k), x => x.p.baseValue));
   const regions = [...new Set(M.map(x => x.p.site))];
-  const hseK = months(ymAdd(Tm, -6), ymAdd(Tm, -1));
-  const hseMh = hseK.map(k => sum(DB.mh.filter(r => r.m === k && P.some(p => p.id === r.pid)), r => r.mh));
-  const hseUa = hseK.map(k => sum(DB.mh.filter(r => r.m === k && P.some(p => p.id === r.pid)), r => r.uauc));
+  /* 23d: HSE & Quality shows a whole calendar year (Jan–Dec) with a year switch — default = the current year; months after today stay empty */
+  const hseCur = +CFG.TODAY.slice(0, 4), inP = r => P.some(p => p.id === r.pid);
+  const hseYrs = [...new Set([hseCur, ...DB.mh.filter(inP).map(r => +String(r.m).slice(0, 4)), ...DB.inc.filter(inP).map(r => +String(r.date).slice(0, 4)), ...DB.ncr.filter(inP).map(r => +String(r.date).slice(0, 4)), ...P.flatMap(p => [p.start, p.end].map(d => +String(d || '').slice(0, 4)))].filter(y => y > 2000 && y <= hseCur + 1))].sort();
+  if (!hseYrs.includes(S.hseY)) S.hseY = hseCur;
+  const hseY = S.hseY, hseK = months(hseY + '-01', hseY + '-12'), hseFut = k => k > ym(CFG.TODAY);
+  const hseMh = hseK.map(k => hseFut(k) ? null : sum(DB.mh.filter(r => r.m === k && inP(r)), r => r.mh));
+  const hseUa = hseK.map(k => hseFut(k) ? null : sum(DB.mh.filter(r => r.m === k && inP(r)), r => r.uauc));
+  const inY = d => String(d || '').slice(0, 4) === String(hseY), hseSub = hseY === hseCur ? 'YTD' : String(hseY);
+  const hseSel = `<span class="ysel" role="group" aria-label="Year">${hseYrs.map(y => `<button type="button" class="${y === hseY ? 'on' : ''}" onclick="S.hseY=${y};planRender()">${y}</button>`).join('')}</span>`;
   const fmtM = (v, full) => full ? RM(v) : v >= 1e6 ? (v / 1e6).toFixed(1) + 'M' : (v / 1e3).toFixed(0) + 'k';
   const open = DB.issues.filter(i => i.st !== 'Closed' && P.some(p => p.id === i.pid));
   const appr = sum(base, x => x.m.approved || x.m.budget);
@@ -1109,9 +1115,9 @@ function dashProjects() {
       ${card('Financial Timeline', legend([{ n: 'Planned (baseline)', c: 'var(--c1)' }, { n: 'Actual (approved)', c: 'var(--brand-2)' }, { n: 'Cumulative planned', c: 'var(--c1)', line: 1 }, { n: 'Cumulative actual', c: 'var(--c2)', line: 1 }]) + combo({ labels: ks.map(ymLabel), bars: [{ n: 'Planned', c: 'var(--c1)', v: planM }, { n: 'Actual', c: 'var(--brand-2)', v: actM }], lines: [{ n: 'Cum. planned', c: 'var(--c1)', v: cumP, dash: 1 }, { n: 'Cum. actual', c: 'var(--c2)', v: cumA }], rightLines: true, fmtL: fmtM, h: 240, todayIdx: ti }), { fin: 1, src: 'baseline monthly plan · cost ledger incl. MISC (fixes current MISC omission)' })}
       ${card('Portfolio Cash Flow Forecast', legend([{ n: 'Planned outflow', c: 'var(--c2)' }, { n: 'Claim cash-in (claim schedule)', c: 'var(--c3)' }, { n: 'VO cash-in (approved)', c: 'var(--c4)' }, { n: 'Net (cumulative)', c: 'var(--ink-2)', line: 1 }]) + combo({ labels: f6.map(ymLabel), bars: [{ n: 'Outflow', c: 'var(--c2)', v: outF }, { n: 'Claim cash-in', c: 'var(--c3)', v: inF }, { n: 'VO cash-in', c: 'var(--c4)', v: inV }], lines: [{ n: 'Net (cumulative)', c: 'var(--ink-2)', v: f6.map((_, i) => { let s = 0; for (let j = 0; j <= i; j++) s += inF[j] + inV[j] - outF[j]; return s; }) }], fmtL: fmtM, h: 240, neg: true }) + `<div class="small muted" style="margin-top:6px">${lateIn ? `Includes <b>${RMc(lateIn)}</b> already past due, shown in ${ymLabel(Tm)}. ` : ''}${pendVO ? `${RMc(pendVO)} pending VO not counted.` : ''}</div>`, { fin: 1, src: 'baseline cost plan · claim schedule phased by real claim status (certificate / submission / baseline date + terms − retention) · approved, unpaid VOs by VO Tracker stage · pending VOs excluded' })}
     </div>
-    <div class="grid g2 mt">
-      ${card('HSE &amp; Quality Statistics', legend([{ n: 'Manhours', c: 'var(--brand-2)' }, { n: 'UA/UC reported', c: 'var(--c2)', line: 1 }]) + combo({ labels: hseK.map(ymLabel), bars: [{ n: 'Manhours', c: 'var(--brand-2)', v: hseMh }], lines: [{ n: 'UA/UC', c: 'var(--c2)', v: hseUa }], rightLines: true, fmtL: (v) => (v / 1e3).toFixed(1) + 'k', fmtR: v => Math.round(v), h: 170 }) +
-        `<div class="kpis" style="grid-template-columns:repeat(4,minmax(0,1fr));margin-top:10px">${kpi('LTI', lti, 'derived', lti ? 'bad' : 'good')}${kpi('Near miss', DB.inc.filter(i => i.type === 'Near miss' && P.some(p => p.id === i.pid)).length, 'YTD')}${kpi('NCR open', DB.ncr.filter(n => n.st !== 'Closed' && P.some(p => p.id === n.pid)).length, 'of ' + DB.ncr.filter(n => P.some(p => p.id === n.pid)).length, 'warn')}${kpi('UA/UC', sum(hseUa), '6 months')}</div>`, { src: 'incident register · manhour register · NCR log (LTI no longer a stored field)' })}
+    <div class="grid g2 mt" style="align-items:start">
+      ${card('HSE &amp; Quality Statistics', legend([{ n: 'Manhours', c: 'var(--brand-2)' }, { n: 'UA/UC reported', c: 'var(--c2)', line: 1 }]) + combo({ labels: hseK.map(k => ymLabel(k).slice(0, 3)), bars: [{ n: 'Manhours', c: 'var(--brand-2)', v: hseMh }], lines: [{ n: 'UA/UC', c: 'var(--c2)', v: hseUa }], rightLines: true, fmtL: (v) => (v / 1e3).toFixed(1) + 'k', fmtR: v => Number.isInteger(v) ? v : '', h: 170 }) +
+        `<div class="kpis" style="grid-template-columns:repeat(4,minmax(0,1fr));margin-top:10px">${kpi('LTI', DB.inc.filter(i => i.type === 'LTI' && inP(i) && inY(i.date)).length, hseSub, DB.inc.some(i => i.type === 'LTI' && inP(i) && inY(i.date)) ? 'bad' : 'good')}${kpi('Near miss', DB.inc.filter(i => i.type === 'Near miss' && inP(i) && inY(i.date)).length, hseSub)}${kpi('NCR open', DB.ncr.filter(n => n.st !== 'Closed' && inP(n) && inY(n.date)).length, 'of ' + DB.ncr.filter(n => inP(n) && inY(n.date)).length + ' · ' + hseY, 'warn')}${kpi('UA/UC', sum(hseUa.map(v => v || 0)), hseSub)}</div>`, { right: hseSel, note: 'calendar year · Jan–Dec', src: 'incident register · manhour register · NCR log · UA/UC from the manhour register (LTI no longer a stored field)' })}
       ${disciplineCard()}
     </div>
     <div class="grid g-32 mt">${card('Issue Register', `<div class="tw"><table class="t"><thead><tr><th>ID</th><th>Project</th><th>Issue</th><th>Severity</th><th>Owner</th><th>Raised</th><th>Age</th><th>Status</th></tr></thead><tbody>${open.map(i => `<tr class="cl" onclick="go('#/cockpit/${i.pid}')"><td class="mono">${i.id}</td><td>${pcode(i.pid)}</td><td>${esc(i.t)}</td><td><span class="b ${i.sev === 'Critical' ? 'bad' : i.sev === 'High' ? 'warn' : 'mute'}">${i.sev}</span></td><td>${i.owner}</td><td>${fmtD(i.raised)}</td><td class="n">${days(i.raised, CFG.TODAY)} d</td><td>${i.st}</td></tr>`).join('')}</tbody></table></div>`, { np: true, src: 'issues (project-linked)' })}
@@ -20148,6 +20154,11 @@ const BM = {"\"#\" added — it is now in every discipline dropdown":"\"#\" dita
 "progress (green on plan · amber behind · red well behind)":"kemajuan (hijau menurut pelan · kuning ketinggalan · merah jauh ketinggalan)",
 "+RM # over":"+RM # melebihi",
 "approved budget = baseline + contingency ·":"bajet diluluskan = garis dasar + kontingensi ·",
+"calendar year · Jan–Dec":"tahun kalendar · Jan–Dis",
+"calendar year":"tahun kalendar",
+"Jan–Dec":"Jan–Dis",
+"incident register · manhour register · NCR log · UA/UC from the manhour register (LTI no longer a stored field)":"daftar insiden · daftar jam-orang · log NCR · UA/UC daripada daftar jam-orang (LTI bukan lagi medan tersimpan)",
+"of # · #":"daripada # · #",
 "Viewing as Project Manager":"Melihat sebagai Project Manager",
 "Viewing as Project Engineer":"Melihat sebagai Project Engineer",
 "Viewing as Project Supervisor":"Melihat sebagai Project Supervisor",
