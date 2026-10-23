@@ -486,7 +486,7 @@ const CFG = {
      overdue alerts, update cadence, the S-curve as-of point, document ageing,
      the LAP week and every watch list — so it must be the real date, in Labuan
      time, not the machine's UTC date and not a frozen prototype constant. */
-  BUILD: '2026-10-23j',      /* shown in Setup and on the as-of badge — check this after a republish */
+  BUILD: '2026-10-23l',      /* shown in Setup and on the as-of badge — check this after a republish */
   TODAY: (() => {
     try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur' }).format(new Date()); }
     catch (e) { return new Date(Date.now() + 288e5).toISOString().slice(0, 10); }   /* UTC+8, no DST in Malaysia */
@@ -528,6 +528,15 @@ const PCE_PARTS = ['Project Control', 'Project Engineer'];
   Object.defineProperty(Array.prototype, '__pce', { value: true });
 })();
 const isRoleOf = (r, name) => r === name || (r === ROLE_PCE && PCE_PARTS.indexOf(name) >= 0);
+/* 23k — EXECUTIVE ROLES: CEO · COO · CCO · CFO · Finance Manager · Finance Exec. · Finance Non-Exec.
+   Same access and control as the CPO, exactly. They are ACCOUNT (system) roles only — not view-as roles, not RASCI columns,
+   not in ROLES. An executive account signs in VIEWING AS CPO, so role() === 'CPO' and every permission check in the Hub
+   (=== 'CPO', includes(role()), alert roles, WF transitions) applies to them unchanged — no per-check edits, nothing to drift.
+   Compare an ACCOUNT role (u.role / ME.role) with a permission list through permRole(), never directly.
+   Not self-registrable (like CPO): a CPO or executive assigns them in Account Settings. Server mirror: auth.js EXEC_ROLES. */
+const EXEC_ROLES = ['CEO', 'COO', 'CCO', 'CFO', 'Finance Manager', 'Finance Exec.', 'Finance Non-Exec.'];
+const permRole = r => EXEC_ROLES.indexOf(r) >= 0 ? 'CPO' : r;
+Object.assign(RK, { 'CEO': 'CEO', 'COO': 'COO', 'CCO': 'CCO', 'CFO': 'CFO', 'Finance Manager': 'FM', 'Finance Exec.': 'FE', 'Finance Non-Exec.': 'FNE' });
 /* 22b — person names are DISPLAYED in capitals (ax6_names.js) while older stored values (project PM, record authors) keep the case they were typed in: compare names with this, never ===. */
 const sameName = (a, b) => a != null && b != null && String(a).trim() !== '' && String(a).trim().toLocaleUpperCase('en') === String(b).trim().toLocaleUpperCase('en');
 const SECTION = { 'Project Control': 'Project Control Section', 'Project Engineer': 'Project Delivery Section', 'Project Services Coordinator': 'Project Services Section' };
@@ -8159,9 +8168,9 @@ MOD.docrepo = { g: 'Overview', ic: '▤', t: 'Document Repository', m: 7, built:
    authenticates through Clerk, which stores no password here.
    ================================================================ */
 (function () { const i = ROLES.indexOf('Client (View Only)'); if (i >= 0) { ROLES.splice(i, 1); RASCI.forEach(r => { if (r.length === ROLES.length + 3) r.splice(i + 2, 1); }); } })();
-const VIEW_ANY = ['CPO', 'HOD'];            /* may use the View-as selector */
-const VIEW_ALL = ['CPO'];                   /* only the CPO may view as EVERY role — the HOD may view as any role except CPO */
-const ADMIN_ROLES = ['CPO', 'HOD'];
+const VIEW_ANY = ['CPO', 'HOD'].concat(EXEC_ROLES);            /* may use the View-as selector */
+const VIEW_ALL = ['CPO'].concat(EXEC_ROLES);   /* 23k: executives = CPO */                   /* only the CPO may view as EVERY role — the HOD may view as any role except CPO */
+const ADMIN_ROLES = ['CPO', 'HOD'].concat(EXEC_ROLES);
 DB.users = DB.users || []; PERSIST.push('users');
 const pwHash = s => { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) >>> 0; return 'h' + h.toString(36); };
 const pwScore = s => { let n = 0; if (s.length >= 8) n++; if (s.length >= 12) n++; if (/[A-Z]/.test(s) && /[a-z]/.test(s)) n++; if (/\d/.test(s)) n++; if (/[^A-Za-z0-9]/.test(s)) n++; return Math.min(4, n); };
@@ -8176,10 +8185,10 @@ const initials = n => (n || '?').split(/\s+/).map(x => x[0]).join('').slice(0, 2
 function acRoles() { const u = me(); if (!u) return [ROLES[0]]; if (VIEW_ALL.includes(u.role)) return ROLES.slice(); if (VIEW_ANY.includes(u.role)) return ROLES.filter(r => r !== 'CPO'); return [u.role]; }
 function acSyncRole(keep) {
   const sel = $('#roleSel'); if (!sel) return;
-  const opts = acRoles(), cur = keep && opts.includes(sel.value) ? sel.value : (me() ? me().role : opts[0]);
+  const opts = acRoles(), cur = keep && opts.includes(sel.value) ? sel.value : (me() ? permRole(me().role) : opts[0]);   /* 23k: an executive lands on CPO */
   sel.innerHTML = opts.map(r => `<option ${r === cur ? 'selected' : ''}>${r}</option>`).join('');
   sel.disabled = opts.length < 2;
-  const lbl = sel.closest('.fld'); if (lbl) lbl.title = opts.length < 2 ? 'Your account is registered as ' + cur + ' — only CPO and HOD may view as another role' : (VIEW_ALL.includes((me() || {}).role) ? 'CPO may view the hub as any role' : 'HOD may view the hub as any role except CPO');
+  const lbl = sel.closest('.fld'); if (lbl) lbl.title = opts.length < 2 ? 'Your account is registered as ' + cur + ' — only CPO and HOD may view as another role' : (VIEW_ALL.includes((me() || {}).role) ? ((me() || {}).role === 'CPO' ? 'CPO' : (me() || {}).role + ' (CPO-level access)') + ' may view the hub as any role' : 'HOD may view the hub as any role except CPO');
 }
 function acFoot() {
   const el = $('#acctFoot'); if (!el) return; const u = me();
@@ -8246,20 +8255,20 @@ ROUTES.account = () => {
       <label class="s3"><span>Email</span><input id="acMail" value="${esc(u ? u.email : '')}"></label>
       <label class="s2"><span>Phone</span><input id="acPhone" value="${esc(u ? u.phone : '')}"></label>
       <label class="s2"><span>Job title</span><input id="acTitle" value="${esc(u ? u.title : '')}"><span class="hint">title is free text; the system role below drives access</span></label>
-      <label class="s2"><span>System role</span><input value="${esc(u ? u.role : '')}" readonly><span class="hint">${VIEW_ALL.includes(u ? u.role : '') ? 'may view the hub as any role' : VIEW_ANY.includes(u ? u.role : '') ? 'may view the hub as any role except CPO' : 'only a CPO or HOD can change this'}</span></label>
+      <label class="s2"><span>System role</span><input value="${esc(u ? u.role : '')}" readonly><span class="hint">${EXEC_ROLES.includes(u ? u.role : '') ? 'executive role — same access and control as the CPO; may view the hub as any role' : VIEW_ALL.includes(u ? u.role : '') ? 'may view the hub as any role' : VIEW_ANY.includes(u ? u.role : '') ? 'may view the hub as any role except CPO' : 'only a CPO or HOD can change this'}</span></label>
       <div class="s6"><button class="btn" onclick="acSave()">Save profile</button></div></div>`;
   const switcher = `<div class="small muted" style="margin-bottom:8px">Prototype convenience — sign in as another registered user to see the hub through their access.</div>
     <div class="tw"><table class="t usT"><tbody>${DB.users.filter(x => x.st === 'Active').map(x => `<tr><td><b>${esc(x.name)}</b><div class="small muted">${esc(x.role)}</div></td><td class="small">${esc(x.email)}</td><td style="width:1%">${x.id === (u || {}).id ? '<span class="b good">signed in</span>' : `<button class="btn sm" onclick="acSwitch('${x.id}')">Sign in</button>`}</td></tr>`).join('')}</tbody></table></div>`;
   const adminCard = admin ? card('User administration', `${pend.length ? `<div class="note-box" style="margin-bottom:10px"><b>${pend.length} registration(s) awaiting approval.</b></div>` : ''}
     <div class="tw"><table class="t usT"><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Registered</th><th>Status</th><th></th></tr></thead><tbody>
       ${DB.users.map(x => `<tr><td><b>${esc(x.name)}</b>${x.title && x.title !== x.role ? `<div class="small muted">${esc(x.title)}</div>` : ''}</td><td class="small">${esc(x.email)}</td>
-        <td><select onchange="acAdmin('${x.id}','role',this.value)">${ROLES.map(r => `<option ${r === x.role ? 'selected' : ''}>${r}</option>`).join('')}</select></td>
+        <td><select onchange="acAdmin('${x.id}','role',this.value)">${ROLES.flatMap(r => r === 'CPO' ? ['CPO'].concat(EXEC_ROLES) : [r]).map(r => `<option value="${esc(r)}" ${r === x.role ? 'selected' : ''}>${EXEC_ROLES.includes(r) ? esc(r) + ' — CPO access' : esc(r)}</option>`).join('')}</select></td>
         <td class="small">${x.on ? fmtD(x.on) : '—'}</td>
         <td><span class="b ${x.st === 'Active' ? 'good' : x.st === 'Pending' ? 'warn' : 'mute'}">${x.st}</span></td>
         <td style="white-space:nowrap">${x.st === 'Pending' ? `<button class="btn sm pri" onclick="acAdmin('${x.id}','approve')">Approve</button> <button class="btn sm warnb" onclick="acAdmin('${x.id}','reject')">Reject</button>`
           : x.st === 'Active' ? `<button class="btn sm" onclick="acAdmin('${x.id}','reset')">Reset password</button> <button class="btn sm danger" onclick="acAdmin('${x.id}','disable')">Disable</button>`
           : `<button class="btn sm" onclick="acAdmin('${x.id}','enable')">Re-enable</button>`}</td></tr>`).join('')}
-    </tbody></table></div>`, { np: true, note: 'CPO / HOD only', src: 'every change is written to the history log' }) : '';
+    </tbody></table></div>`, { np: true, note: 'CPO / Executive / HOD only', src: 'every change is written to the history log' }) : '';
   return `<div class="ph"><div><div class="crumb">Account</div><h1>Account Settings</h1><div class="sub">Your profile, your password, and — for CPO and HOD — who may use the hub.</div></div><div class="sp"></div><a class="btn" href="#/signup">+ Register a new user</a></div>
     <div class="acPage"><div class="grid g2">
       ${card('Profile', prof, { note: esc(u ? u.role : '') })}
@@ -8270,6 +8279,7 @@ ROUTES.account = () => {
     ${adminCard ? `<div class="mt">${adminCard}</div>` : ''}
     <div class="mt">${card('Access rules', `<div class="tw"><table class="t"><thead><tr><th>Role</th><th>May view the hub as</th><th>Commercial data</th></tr></thead><tbody>
       ${ROLES.map(r => `<tr><td><b>${RK[r]}</b> ${esc(r)}</td><td class="small">${VIEW_ALL.includes(r) ? '<b>any role</b> — full oversight' : VIEW_ANY.includes(r) ? '<b>any role except CPO</b>' : 'their own role only'}</td><td class="small">${typeof accOf === 'function' && accOf(r, 'commercial') === 'H' ? '<span class="b bad">Hidden</span>' : '<span class="b good">Visible</span>'}</td></tr>`).join('')}
+    <tr><td><b>EXEC</b> ${EXEC_ROLES.map(esc).join(' · ')}</td><td class="small"><b>any role</b> — same access and control as the CPO</td><td class="small"><span class="b good">Visible</span></td></tr>
     </tbody></table></div><div class="small muted mt">Client access has been removed from the hub — external parties receive reports, not logins.</div>`, { np: true, src: 'Setup → Roles, RASCI & Access' })}</div></div><div class="info-box mt">Sign-in is handled inside the Hub for now. It will be replaced by the <b>LENOG master account</b> that already carries the other department systems, so one sign-in reaches the Hub, LGIS and POS. Until that changeover, treat a Hub password as a Hub password — do not reuse a company password here.</div>`;
 };
 ROUTES.signup = () => {
@@ -8326,7 +8336,7 @@ MOD.signup = { g: 'Setup', t: 'Register', hide: true, built: true };
   const __nav = renderNav; renderNav = function () { __nav(); acFoot(); };
   const boot = () => { acSyncRole(true); acFoot(); };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(boot, 0)); else setTimeout(boot, 0);
-  const sel = $('#roleSel'); if (sel) sel.addEventListener('change', () => { const u = me(); if (!u) return; if (!VIEW_ANY.includes(u.role) && sel.value !== u.role) { sel.value = u.role; toast('Your account is registered as ' + u.role); route(); } else if (VIEW_ANY.includes(u.role) && !acRoles().includes(sel.value)) { sel.value = u.role; toast('Blocked: only the CPO can view the hub as CPO'); route(); } });
+  const sel = $('#roleSel'); if (sel) sel.addEventListener('change', () => { const u = me(); if (!u) return; if (!VIEW_ANY.includes(u.role) && sel.value !== permRole(u.role)) { sel.value = permRole(u.role); toast('Your account is registered as ' + u.role); route(); } else if (VIEW_ANY.includes(u.role) && !acRoles().includes(sel.value)) { sel.value = permRole(u.role); toast('Blocked: only the CPO can view the hub as CPO'); route(); } });
 })();
 </script>
 <style>
@@ -10254,7 +10264,7 @@ const FIN_FIELDS = ['budget', 'approved', 'spent', 'pending', 'committed', 'erp'
      still use role(); this only changes the audit trail. */
   actor = () => {
     const r = (typeof role === 'function' ? role() : ME.role);
-    return r === ME.role ? ME.name : `${ME.name} (as ${r})`;
+    return (r === ME.role || r === permRole(ME.role)) ? ME.name : `${ME.name} (as ${r})`;   /* 23k: CEO working as CPO = own seat */
   };
 
   async function call(path, body) {
@@ -12539,7 +12549,7 @@ function iaFilters(board) {
     <input class="ti" style="width:150px" placeholder="Search…" value="${esc(F.q || '')}" onchange="iaFSet('q',this.value)" aria-label="Search actions">
     ${board ? '' : `<select class="ti" style="width:auto" onchange="iaFSet('st',this.value)">${[['open', 'Open + in progress'], ['late', 'Overdue'], ['closed', 'Closed'], ['all', 'All']].map(([v, l]) => `<option value="${v}" ${F.st === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`}
     <select class="ti" style="width:auto" onchange="iaFSet('ws',this.value)">${intOpt(intWs().concat(DB.iact.some(a => a.ws === 'Project') ? ['Project'] : []), F.ws, 'All workstreams')}</select>
-    ${typeof IM_AG2 === 'function' || typeof IM_AG2 === 'object' ? `<select class="ti" style="width:auto" onchange="iaFSet('ag',this.value)" aria-label="Agenda"><option value="">All agendas</option>${IM_AG2.slice(1, 5).map(a => `<option value="${a[0]}" ${F.ag === a[0] ? 'selected' : ''}>${a[0]} ${esc(a[1])}</option>`).join('')}<option value="none" ${F.ag === 'none' ? 'selected' : ''}>Not from a meeting agenda</option></select>
+    ${typeof IM_AG2 === 'function' || typeof IM_AG2 === 'object' ? `<select class="ti" style="width:auto;max-width:100%" onchange="iaFSet('ag',this.value)" aria-label="Agenda"><option value="">All agendas</option>${IM_AG2.slice(1, 5).map(a => `<option value="${a[0]}" ${F.ag === a[0] ? 'selected' : ''}>${a[0]} ${esc(a[1])}</option>`).join('')}<option value="none" ${F.ag === 'none' ? 'selected' : ''}>Not from a meeting agenda</option></select>
     <select class="ti" style="width:auto" onchange="iaFSet('lk',this.value)" aria-label="Linked project"><option value="">Linked to: anything</option><option value="prj" ${F.lk === 'prj' ? 'selected' : ''}>Projects &amp; contracts only</option>${[...new Set(DB.iact.filter(a => a.lpid).map(a => a.lpid))].map(id => `<option value="${id}" ${String(F.lk) === String(id) ? 'selected' : ''}>${esc((pById(id) || {}).code || id)}</option>`).join('')}</select>` : ''}
     <select class="ti" style="width:auto" onchange="iaFSet('own',this.value)">${intOpt(ROLES.slice(), F.own, 'All action parties')}</select>
     <label class="small" style="display:flex;gap:4px;align-items:center"><input type="checkbox" ${F.mine ? 'checked' : ''} onchange="iaFSet('mine',this.checked)"> mine only (${esc(role())}${meUid() ? ' · me' : ''})</label></div>`;

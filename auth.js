@@ -34,6 +34,11 @@ const ROLES = [
   'Project Control + Engineer',
 ];
 
+/* 23k — executive roles. Same access and control as the CPO (the Hub signs them in viewing as CPO — b_core.js
+   EXEC_ROLES / permRole). Like CPO they are NOT self-registrable: a CPO or an executive assigns them. */
+const EXEC_ROLES = ['CEO', 'COO', 'CCO', 'CFO', 'Finance Manager', 'Finance Exec.', 'Finance Non-Exec.'];
+const CPO_TIER = ['CPO'].concat(EXEC_ROLES);
+
 /* ---------- schema ---------- */
 async function init(pool) {
   await pool.query(`
@@ -259,7 +264,7 @@ function attach(app, pool, opts) {
     try {
       const me = await current(req);
       if (!me) return bad(res, 401, 'Sign in first.');
-      if (!['CPO', 'HOD'].includes(me.role)) return bad(res, 403, 'Only the CPO or HOD manage accounts.');
+      if (!CPO_TIER.concat('HOD').includes(me.role)) return bad(res, 403, 'Only the CPO, an executive or the HOD manage accounts.');
       const b = req.body || {}, em = email(b.email), act = clean(b.action);
       if (em === me.email && ['disable', 'reject'].includes(act)) return bad(res, 400, 'You cannot disable your own account.');
       const { rows } = await pool.query('SELECT * FROM hub_auth WHERE email = $1', [em]);
@@ -269,8 +274,8 @@ function attach(app, pool, opts) {
       else if (act === 'reject' || act === 'disable') await pool.query("UPDATE hub_auth SET status = 'Disabled' WHERE email = $1", [em]);
       else if (act === 'role') {
         const r = clean(b.role);
-        if (!ROLES.concat('CPO').includes(r)) return bad(res, 400, 'Unknown role.');
-        if (me.role === 'HOD' && r === 'CPO') return bad(res, 403, 'Only a CPO may make someone a CPO.');
+        if (!ROLES.concat(CPO_TIER).includes(r)) return bad(res, 400, 'Unknown role.');
+        if (me.role === 'HOD' && CPO_TIER.includes(r)) return bad(res, 403, 'Only a CPO or an executive may assign the ' + r + ' role.');
         await pool.query('UPDATE hub_auth SET role = $1 WHERE email = $2', [r, em]);
       } else if (act === 'reset') {
         const temp = crypto.randomBytes(6).toString('base64url');
@@ -352,4 +357,4 @@ function attach(app, pool, opts) {
   return { guard, current, directory, count, renew };
 }
 
-module.exports = { attach, init, ROLES };
+module.exports = { attach, init, ROLES, EXEC_ROLES };
