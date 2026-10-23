@@ -486,7 +486,7 @@ const CFG = {
      overdue alerts, update cadence, the S-curve as-of point, document ageing,
      the LAP week and every watch list — so it must be the real date, in Labuan
      time, not the machine's UTC date and not a frozen prototype constant. */
-  BUILD: '2026-10-23e',      /* shown in Setup and on the as-of badge — check this after a republish */
+  BUILD: '2026-10-23f',      /* shown in Setup and on the as-of badge — check this after a republish */
   TODAY: (() => {
     try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur' }).format(new Date()); }
     catch (e) { return new Date(Date.now() + 288e5).toISOString().slice(0, 10); }   /* UTC+8, no DST in Malaysia */
@@ -20159,6 +20159,21 @@ const BM = {"\"#\" added — it is now in every discipline dropdown":"\"#\" dita
 "Jan–Dec":"Jan–Dis",
 "incident register · manhour register · NCR log · UA/UC from the manhour register (LTI no longer a stored field)":"daftar insiden · daftar jam-orang · log NCR · UA/UC daripada daftar jam-orang (LTI bukan lagi medan tersimpan)",
 "of # · #":"daripada # · #",
+"Reporting month + 6":"Bulan laporan + 6",
+"Whole year":"Setahun penuh",
+"Positions to strengthen — where overload sits":"Jawatan perlu diperkukuh — di mana beban berlebihan",
+"from the reporting month to December":"dari bulan laporan hingga Disember",
+"Within limits":"Dalam had",
+"12 bars per person = Jan → Dec":"12 bar setiap orang = Jan → Dis",
+"Persons over limit":"Orang melebihi had",
+"Excess FTE at peak":"FTE berlebihan pada puncak",
+"Open vacancy (peak)":"Kekosongan terbuka (puncak)",
+"Heads needed":"Bilangan diperlukan",
+"Advice":"Nasihat",
+"Rebalance workload":"Seimbangkan semula beban kerja",
+"Fill the planned vacancy":"Isi kekosongan yang dirancang",
+"Open vacancy already in the plan":"Kekosongan terbuka yang sudah dalam pelan",
+"FTE per person – whole year (Jan–Dec #)":"FTE setiap orang – setahun penuh (Jan–Dis #)",
 "Viewing as Project Manager":"Melihat sebagai Project Manager",
 "Viewing as Project Engineer":"Melihat sebagai Project Engineer",
 "Viewing as Project Supervisor":"Melihat sebagai Project Supervisor",
@@ -23201,8 +23216,8 @@ td.fx-att.part{box-shadow:inset 0 -3px 0 var(--brand-2,var(--brand));background-
   /* ---------- per-viewer view settings (not shared) ---------- */
   const UIK = 'ph2-fte-ui';
   const UI = (function () { let u = {}; try { u = JSON.parse(localStorage.getItem(UIK) || '{}') || {}; } catch (e) { } const t = (CFG.TODAY || new Date().toISOString().slice(0, 10)).slice(0, 7);
-    return Object.assign({ rpt: t, basis: 8, view: 'calc', col: {}, x: {} }, u, { col: {}, x: {} }); })();
-  const saveUI = () => { try { localStorage.setItem(UIK, JSON.stringify({ rpt: UI.rpt, basis: UI.basis })); } catch (e) { } };
+    return Object.assign({ rpt: t, basis: 8, view: 'calc', scope: 'rpt', col: {}, x: {} }, u, { col: {}, x: {} }); })();
+  const saveUI = () => { try { localStorage.setItem(UIK, JSON.stringify({ rpt: UI.rpt, basis: UI.basis, scope: UI.scope })); } catch (e) { } };
   const year = () => UI.rpt.slice(0, 4);
 
   /* ---------- helpers ---------- */
@@ -23278,7 +23293,7 @@ td.fx-att.part{box-shadow:inset 0 -3px 0 var(--brand-2,var(--brand));background-
   function calc() {
     const M = mons(), B = UI.basis, ri = M.indexOf(UI.rpt), PP = people(), ov = C().over, un = underT();
     const per = {}, vacant = new Array(NM).fill(0), perPos = Object.fromEntries(POS.map(r => [r, { m: new Array(NM).fill(0), vac: new Array(NM).fill(0) }]));
-    const ensure = (name) => { const k = nk(name); if (!per[k]) { const r = PP.byK[k]; per[k] = { name: r ? r.name : name.trim(), role: r ? r.role : '', reg: !!r, m: new Array(NM).fill(0), locs: new Map(), asg: new Set(), assigned: false }; } return per[k]; };
+    const ensure = (name) => { const k = nk(name); if (!per[k]) { const r = PP.byK[k]; per[k] = { name: r ? r.name : name.trim(), role: r ? r.role : '', reg: !!r, m: new Array(NM).fill(0), pm: {}, locs: new Map(), asg: new Set(), assigned: false }; } return per[k]; };
     PP.reg.forEach(u => { if ((ROLE_POS[u.role] || []).length || STAFF_ONLY.includes(u.role)) ensure(u.name); });
     P_().filter(p => !p.hidden).forEach(p => {
       const seen = {};
@@ -23296,6 +23311,7 @@ td.fx-att.part{box-shadow:inset 0 -3px 0 var(--brand-2,var(--brand));background-
         if (!p.id) return;
         const ps = ensure(nm); ps.assigned = true; if (a.pos) ps.asg.add(a.pos);
         fte.forEach((v, i) => ps.m[i] += v);
+        if (a.pos) { const pa = ps.pm[a.pos] = ps.pm[a.pos] || new Array(NM).fill(0); fte.forEach((v, i) => pa[i] += v); }
         if (ri >= 0 && fte[ri] > 0) { const loc = String(p.region || '').trim(); if (loc && mCodes(p, M[ri]).some(c => PH[c] && PH[c].exec)) ps.locs.set(nk(loc), loc); }
       });
     });
@@ -23309,12 +23325,22 @@ td.fx-att.part{box-shadow:inset 0 -3px 0 var(--brand-2,var(--brand));background-
       if (first >= 0) flags.push(['Overload from ' + mLbl(M[first]), '']);
       if (xrOn && s.locs.size >= 2) flags.push(['Cross-location: ' + [...s.locs.values()].join(' / '), '']);
       if (!s.assigned) flags.push(['Not assigned', 'w']);
-      return { name: s.name, pos: posL, reg: s.reg, m: s.m, now, peak, first, st, flags, w6: first >= 0 && first <= ri + 6 };
+      return { name: s.name, pos: posL, reg: s.reg, m: s.m, pm: s.pm, now, peak, first, st, flags, w6: first >= 0 && first <= ri + 6 };
     }).sort((a, b) => (b.reg - a.reg) || a.pos.localeCompare(b.pos) || a.name.localeCompare(b.name));
     const hc = Object.fromEntries(POS.map(r => [r, 0]));
     Object.values(per).forEach(s => { const pl = s.reg ? (ROLE_POS[s.role] || []) : [...s.asg].slice(0, 1); pl.forEach(p => hc[p] = (hc[p] || 0) + 1); });
     const soHC = Object.values(per).filter(s => s.reg && STAFF_ONLY.includes(s.role)).length;
-    R = { M, ri, staff, vacant, perPos, ov, un, hc, soHC, PP,
+    /* 23f — which POSITIONS need more people: each overloaded person's excess above the limit is split over the positions they are carrying
+       (pro-rata to the FTE each position contributes that month). From the reporting month to December. One extra head absorbs up to `ov` FTE. */
+    const from = ri >= 0 ? ri : 0;
+    const adv = POS.map(r => {
+      const ex = new Array(NM).fill(0), who = new Map();
+      staff.forEach(st => { const pa = st.pm && st.pm[r]; if (!pa) return; for (let i = from; i < NM; i++) { const v = st.m[i]; if (v > ov + 1e-9 && pa[i] > 0) { ex[i] += (v - ov) * pa[i] / v; who.set(st.name, Math.max(who.get(st.name) || 0, v)); } } });
+      let pi = -1, pk = 0, fi = -1; for (let i = from; i < NM; i++) { if (ex[i] > 1e-9 && fi < 0) fi = i; if (ex[i] > pk + 1e-9) { pk = ex[i]; pi = i; } }
+      const vacAt = pi >= 0 ? perPos[r].vac[pi] : 0, heads = pk > 1e-9 ? Math.ceil(pk / ov - 1e-9) : 0, net = Math.max(0, Math.ceil((pk - vacAt) / ov - 1e-9));
+      return { pos: r, ex, pk, pi, fi, heads, net, vacAt, who: [...who.entries()].sort((a, b) => b[1] - a[1]), hc: hc[r] || 0, act: pk >= 0.5 * ov - 1e-9 ? 'add' : 'rebalance' };
+    }).filter(x => x.pk > 1e-9).sort((a, b) => b.pk - a.pk);
+    R = { M, ri, staff, vacant, perPos, ov, un, hc, soHC, PP, adv,
       overBy: M.map((_, i) => staff.filter(s => s.m[i] > ov + 1e-9).length), underBy: M.map((_, i) => staff.filter(s => s.m[i] > 0 && s.m[i] < un - 1e-9).length) };
     return R;
   }
@@ -23423,8 +23449,13 @@ td.fx-att.part{box-shadow:inset 0 -3px 0 var(--brand-2,var(--brand));background-
     const { M, ri, staff, vacant, perPos, ov, un, hc, soHC } = R, B = UI.basis;
     const n = (f) => staff.filter(f).length;
     const kp = `<div class="kpis" style="margin-bottom:14px">${kpi('Reporting month', ri >= 0 ? mLbl(M[ri]) : '-', '')}${kpi('Persons', staff.length, 'registered + typed names')}${kpi('Overloaded now', n(s => s.st === 'Overloaded'), '> ' + ov.toFixed(2) + ' FTE', n(s => s.st === 'Overloaded') ? 'bad' : 'good')}${kpi('Overloaded within 6 months', n(s => s.w6), 'within ' + year(), n(s => s.w6) ? 'bad' : 'good')}${kpi('Under-utilised now', n(s => s.st === 'Under-utilised'), '< ' + un.toFixed(2) + ' FTE', n(s => s.st === 'Under-utilised') ? 'warn' : 'good')}${kpi('Vacant FTE now', ri >= 0 ? vacant[ri].toFixed(2) : '-', 'unfilled positions', ri >= 0 && vacant[ri] > 0 ? 'warn' : 'good')}${kpi('Cross-location flags', n(s => s.flags.some(f => f[0].startsWith('Cross'))), 'execution in 2+ locations', n(s => s.flags.some(f => f[0].startsWith('Cross'))) ? 'warn' : 'good')}</div>`;
+    const scope = UI.scope === 'year' ? 'year' : 'rpt';
+    const scopeTog = `<span class="vtog" role="group" aria-label="Chart range"><button type="button" class="${scope === 'rpt' ? 'on' : ''}" data-fx="scope" data-v="rpt">Reporting month + 6</button><button type="button" class="${scope === 'year' ? 'on' : ''}" data-fx="scope" data-v="year">Whole year</button></span>`;
+    const c1title = scope === 'year' ? 'FTE per person – whole year (Jan–Dec ' + year() + ')' : 'FTE per person – reporting month vs peak (next 6 months)';
     const charts = `<div class="fx-charts">
-      ${card('FTE per person – reporting month vs peak (next 6 months)', `<div id="fxC1"></div><div class="fx-lg"><span><i style="background:var(--c1)"></i>FTE (reporting month)</span><span><i style="background:var(--c2)"></i>Peak FTE (next 6 months, within ${year()})</span><span><i class="ln" style="background:var(--bad)"></i>Overload limit ${ov.toFixed(2)}</span><span><i class="dash"></i>Under-utilised ${un.toFixed(2)}</span></div>`, { note: B + '-hr basis' }).replace('class="card ', 'class="card wide ')}
+      ${card(c1title, `<div id="fxC1"></div><div class="small muted" id="fxC1n" style="margin-top:4px"></div>` + (scope === 'year'
+        ? `<div class="fx-lg"><span><i style="background:var(--good)"></i>Within limits</span><span><i style="background:var(--bad)"></i>Overloaded (&gt; ${ov.toFixed(2)})</span><span><i style="background:var(--warn)"></i>Under-utilised (&lt; ${un.toFixed(2)})</span><span><i style="background:transparent;outline:2px solid var(--ink)"></i>Reporting month</span><span><i class="ln" style="background:var(--bad)"></i>Overload limit ${ov.toFixed(2)}</span><span><i class="dash"></i>Under-utilised ${un.toFixed(2)}</span><span class="muted">12 bars per person = Jan → Dec</span></div>`
+        : `<div class="fx-lg"><span><i style="background:var(--c1)"></i>FTE (reporting month)</span><span><i style="background:var(--c2)"></i>Peak FTE (next 6 months, within ${year()})</span><span><i class="ln" style="background:var(--bad)"></i>Overload limit ${ov.toFixed(2)}</span><span><i class="dash"></i>Under-utilised ${un.toFixed(2)}</span></div>`), { note: B + '-hr basis', right: scopeTog }).replace('class="card ', 'class="card wide ')}
       ${card('Persons overloaded / under-utilised by month', `<div id="fxC2"></div><div class="fx-lg"><span><i style="background:var(--bad)"></i>Overloaded</span><span><i style="background:var(--warn)"></i>Under-utilised (with some load)</span><span><i style="background:#e08a4a;opacity:.4"></i>Reporting month</span></div>`)}
       ${card('Required FTE by position vs headcount', `<div id="fxC3"></div><div class="fx-lg">${GROUPS.map(g => `<span data-tip="${esc(g[1].join(', '))}"><i style="background:${g[2]}"></i>${g[0]}</span>`).join('')}<span><i class="ln" style="background:var(--bad)"></i>Total headcount</span></div>`)}</div>`;
     const mh = M.map((m, i) => `<th class="fx-m${i === ri ? ' rpt' : ''}">${mLbl(m)}</th>`).join('');
@@ -23442,8 +23473,15 @@ td.fx-att.part{box-shadow:inset 0 -3px 0 var(--brand-2,var(--brand));background-
           perPos[r].m.map((x, i) => `<td class="fx-m${i === ri ? ' rpt' : ''} ${x > hc[r] + 1e-9 ? 'fx-o' : ''}">${f2(x)}</td>`).join('') + '</tr>'; }).join('') +
       `<tr><td class="s1">HOD / CPO (staff-only)</td><td class="n">${soHC}</td><td colspan="4" class="small muted">Their load shows where they are tied to a position (e.g. Project Manager)</td>${M.map((_, i) => `<td class="fx-m${i === ri ? ' rpt' : ''}"></td>`).join('')}</tr>` +
       `<tr class="fx-tot"><td class="s1">Total required</td><td class="n">${totHC}</td><td class="n">${ri >= 0 ? f2(req[ri]) : '-'}</td><td colspan="3"></td>${req.map((v, i) => `<td class="fx-m${i === ri ? ' rpt' : ''}">${f2(v)}</td>`).join('')}</tr></tbody></table></div>`;
+    const adv = R.adv, mn = i => i >= 0 ? mLbl(M[i]) : '—';
+    const advBadge = x => x.act !== 'add' ? '<span class="b warn">Rebalance workload</span>' : x.net > 0 ? `<span class="b bad">Add ${x.net}</span>${x.vacAt > 1e-9 ? ` <span class="small muted">(after the ${f2(x.vacAt)} FTE vacancy already planned)</span>` : ''}` : '<span class="b warn">Fill the planned vacancy</span>';
+    const advT = adv.length ? `<div class="tw"><table class="t fxT"><thead><tr><th class="s1">Position</th><th class="n">Headcount</th><th>Persons over limit</th><th>Overload from</th><th>Peak month</th><th class="n">Excess FTE at peak</th><th class="n">Open vacancy (peak)</th><th class="n">Heads needed</th><th>Advice</th></tr></thead><tbody>` +
+      adv.map(x => `<tr><td class="s1"><i class="fx-sw" style="background:${GROUP_OF[x.pos][2]}"></i>${esc(x.pos)}</td><td class="n">${x.hc}</td><td class="small">${x.who.slice(0, 4).map(([n, v]) => `${esc(n)} <b>${f2(v)}</b>`).join(' · ')}${x.who.length > 4 ? ' · +' + (x.who.length - 4) + ' more' : ''}</td><td>${mn(x.fi)}</td><td>${mn(x.pi)}</td><td class="n"><b>${f2(x.pk)}</b></td><td class="n">${f2(x.vacAt)}</td><td class="n"><b>${x.heads}</b></td><td>${advBadge(x)}</td></tr>`).join('') + '</tbody></table></div>'
+      : '<div class="small muted" style="padding:10px 0">No position is carrying an overloaded person from ' + mn(ri >= 0 ? ri : 0) + ' to December — no extra headcount is needed on workload grounds.</div>';
+    const posCard = card('Positions to strengthen — where overload sits', `<div id="fxC4"></div><div class="fx-lg"><span><i style="background:var(--bad)"></i>Peak excess FTE above the ${ov.toFixed(2)} limit (from ${mn(ri >= 0 ? ri : 0)})</span><span><i style="background:var(--c6)"></i>Open vacancy already in the plan</span></div>` + advT +
+      '<div class="small muted" style="margin-top:8px">How it is worked out: each overloaded person\'s FTE above ' + ov.toFixed(2) + ' is split over the positions they carry that month (pro-rata to the FTE each position adds). Heads needed = peak excess ÷ ' + ov.toFixed(2) + ', rounded up — one extra person takes up to ' + ov.toFixed(2) + ' FTE. Under 0.5 FTE of excess is advised as a workload rebalance, not a new head. A planned vacancy in the same position at the peak month is netted off.</div>', { note: 'from the reporting month to December', right: '<button class="btn sm" data-fx="csvAdv">Download CSV</button>' }).replace('class="card ', 'class="card wide ');
     setTimeout(() => drawCharts(req, totHC), 0);
-    return kp + charts + card('FTE per person by month', heat, { note: 'total of all projects · same name = one person', right: `<button class="btn sm" data-fx="csv">Download CSV</button>` }) + '<div style="height:14px"></div>' + card('Required FTE by position vs headcount', posT, { note: 'headcount = registered persons by role + typed names' });
+    return kp + charts + `<div class="fx-charts" style="margin-top:0">${posCard}</div>` + card('FTE per person by month', heat, { note: 'total of all projects · same name = one person', right: `<button class="btn sm" data-fx="csv">Download CSV</button>` }) + '<div style="height:14px"></div>' + card('Required FTE by position vs headcount', posT, { note: 'headcount = registered persons by role + typed names' });
   }
 
   /* ---------- charts (inline SVG, Hub tooltips via data-tip) ---------- */
@@ -23453,16 +23491,33 @@ td.fx-att.part{box-shadow:inset 0 -3px 0 var(--brand-2,var(--brand));background-
     if (!R) return; const { M, ri, staff, ov, un, overBy, underBy, perPos } = R, B = UI.basis;
     const cw = id => { const e = document.getElementById(id); return e ? Math.max(480, Math.round(e.clientWidth || 600)) : 0; };
     let W = cw('fxC1');
-    if (W) { const n = staff.length, H = 320, pad = { l: 42, r: 12, t: 14, b: 90 }; W = Math.max(W, 60 + n * 40);
-      const mx = niceMax(Math.max(ov * 1.15, ...staff.map(s => Math.max(s.now, s.peak)))), iw = W - pad.l - pad.r, ih = H - pad.t - pad.b, gw = n ? iw / n : iw, bw = Math.min(16, gw * .32), y = v => H - pad.b - ih * v / mx;
+    if (W) {
+      const yr = UI.scope === 'year', inScope = st => yr ? st.m.some(v => v > 1e-9) : (st.now > 1e-9 || st.peak > 1e-9);
+      const all = staff, sh = all.filter(inScope), hid = all.length - sh.length, n = sh.length;
+      const nt = document.getElementById('fxC1n'); if (nt) nt.textContent = hid ? hid + ' person' + (hid > 1 ? 's' : '') + ' with no loading ' + (yr ? 'in ' + year() : 'in this period') + ' not shown (they stay in the table below).' : '';
+      const H = 320, pad = { l: 42, r: 12, t: 14, b: 90 }, gwMin = yr ? 106 : 40;
+      W = Math.max(W, 60 + n * gwMin);
+      const mx = niceMax(Math.max(ov * 1.15, ...sh.map(s => yr ? Math.max(...s.m) : Math.max(s.now, s.peak)))), iw = W - pad.l - pad.r, ih = H - pad.t - pad.b, gw = n ? iw / n : iw, y = v => H - pad.b - ih * v / mx;
       let s = yAxis(W, H, pad, mx, 5, v => v.toFixed(2));
-      staff.forEach((st, i) => { const cx = pad.l + gw * i + gw / 2;
-        [[st.now, 'var(--c1)', 'FTE (reporting month)'], [st.peak, 'var(--c2)', 'Peak FTE (next 6 months)']].forEach(([v, c, l], j) => { const x = cx + (j ? 1 : -bw - 1), tip = esc(`<b>${esc(st.name)}</b>${l}: ${v.toFixed(2)} FTE (${(v * B).toFixed(1)} hrs/day)`);
-          s += `<rect x="${x}" y="${y(v)}" width="${bw}" height="${Math.max(0, H - pad.b - y(v))}" rx="3" style="fill:${c}"/><rect x="${x - 2}" y="${pad.t}" width="${bw + 4}" height="${ih}" fill="transparent" data-tip="${tip}"/>`; });
-        const m = Math.max(st.now, st.peak); if (m > ov + 1e-9) s += `<text x="${cx}" y="${y(m) - 5}" text-anchor="middle" font-size="11" font-weight="700" style="fill:var(--bad-ink)">${m.toFixed(2)}</text>`;
-        s += `<text transform="translate(${cx},${H - pad.b + 10}) rotate(-40)" text-anchor="end" font-size="11" style="fill:var(--ink-2)">${esc(st.name)}</text>`; });
+      if (yr) {
+        const bw = Math.min(7, (gw - 14) / NM - 1);
+        sh.forEach((st, i) => { const x0 = pad.l + gw * i + (gw - NM * (bw + 1)) / 2, cx = pad.l + gw * i + gw / 2;
+          st.m.forEach((v, j) => { const x = x0 + j * (bw + 1), c = v > ov + 1e-9 ? 'var(--bad)' : v < un - 1e-9 ? 'var(--warn)' : 'var(--good)', tip = esc(`<b>${esc(st.name)}</b>${mLbl(M[j])}: ${v.toFixed(2)} FTE (${(v * B).toFixed(1)} hrs/day)`);
+            if (v > 1e-9) s += `<rect x="${x}" y="${y(v)}" width="${bw}" height="${Math.max(0, H - pad.b - y(v))}" rx="1.5" style="fill:${c}"${j === ri ? ' stroke="var(--ink)" stroke-width="1.5"' : ''}/>`;
+            s += `<rect x="${x - .5}" y="${pad.t}" width="${bw + 1}" height="${ih}" fill="transparent" data-tip="${tip}"/>`; });
+          const m = Math.max(...st.m); if (m > ov + 1e-9) s += `<text x="${cx}" y="${y(m) - 5}" text-anchor="middle" font-size="11" font-weight="700" style="fill:var(--bad-ink)">${m.toFixed(2)}</text>`;
+          s += `<text transform="translate(${cx},${H - pad.b + 10}) rotate(-40)" text-anchor="end" font-size="11" style="fill:var(--ink-2)">${esc(st.name)}</text>`; });
+      } else {
+        const bw = Math.min(16, gw * .32);
+        sh.forEach((st, i) => { const cx = pad.l + gw * i + gw / 2;
+          [[st.now, 'var(--c1)', 'FTE (reporting month)'], [st.peak, 'var(--c2)', 'Peak FTE (next 6 months)']].forEach(([v, c, l], j) => { const x = cx + (j ? 1 : -bw - 1), tip = esc(`<b>${esc(st.name)}</b>${l}: ${v.toFixed(2)} FTE (${(v * B).toFixed(1)} hrs/day)`);
+            s += `<rect x="${x}" y="${y(v)}" width="${bw}" height="${Math.max(0, H - pad.b - y(v))}" rx="3" style="fill:${c}"/><rect x="${x - 2}" y="${pad.t}" width="${bw + 4}" height="${ih}" fill="transparent" data-tip="${tip}"/>`; });
+          const m = Math.max(st.now, st.peak); if (m > ov + 1e-9) s += `<text x="${cx}" y="${y(m) - 5}" text-anchor="middle" font-size="11" font-weight="700" style="fill:var(--bad-ink)">${m.toFixed(2)}</text>`;
+          s += `<text transform="translate(${cx},${H - pad.b + 10}) rotate(-40)" text-anchor="end" font-size="11" style="fill:var(--ink-2)">${esc(st.name)}</text>`; });
+      }
       s += `<line x1="${pad.l}" x2="${W - pad.r}" y1="${y(ov)}" y2="${y(ov)}" style="stroke:var(--bad)" stroke-width="2" pointer-events="none"/><line x1="${pad.l}" x2="${W - pad.r}" y1="${y(un)}" y2="${y(un)}" style="stroke:#b07d00" stroke-width="2" stroke-dasharray="6 4" pointer-events="none"/><line x1="${pad.l}" x2="${W - pad.r}" y1="${H - pad.b}" y2="${H - pad.b}" style="stroke:var(--line)"/>`;
-      document.getElementById('fxC1').innerHTML = n ? `<div class="tw"><svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="FTE per person">${s}</svg></div>` : '<div class="empty">No persons yet.</div>'; }
+      document.getElementById('fxC1').innerHTML = n ? `<div class="tw"><svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="FTE per person">${s}</svg></div>` : '<div class="empty">No person has any loading in this period.</div>';
+    }
     W = cw('fxC2');
     if (W) { const H = 270, pad = { l: 34, r: 10, t: 12, b: 36 }, raw = Math.max(2, ...overBy, ...underBy), stp = Math.max(1, Math.ceil(raw / 5)), mx = stp * Math.ceil(raw / stp);
       const iw = W - pad.l - pad.r, ih = H - pad.t - pad.b, gw = iw / NM, bw = Math.min(12, gw * .34), y = v => H - pad.b - ih * v / mx;
@@ -23483,6 +23538,19 @@ td.fx-att.part{box-shadow:inset 0 -3px 0 var(--brand-2,var(--brand));background-
         s += `<rect x="${pad.l + gw * i}" y="${pad.t}" width="${gw}" height="${ih}" fill="transparent" data-tip="${esc(`<b>${mLbl(m)} · required ${req[i].toFixed(2)} vs headcount ${totHC}</b>` + (GROUPS.map((g, k) => gv[k] > 0 ? `${g[0]}: ${gv[k].toFixed(2)}` : '').filter(Boolean).join('<br>') || 'No load'))}"/><text x="${cx}" y="${H - pad.b + 14}" text-anchor="middle" font-size="10.5" style="fill:var(--ink-3)">${M3[i]}</text>`; });
       s += `<line x1="${pad.l}" x2="${W - pad.r}" y1="${y(totHC)}" y2="${y(totHC)}" style="stroke:var(--bad)" stroke-width="2"/><text x="${pad.l + 4}" y="${y(totHC) - 5}" font-size="11" font-weight="700" style="fill:var(--bad-ink)">Headcount ${totHC}</text><line x1="${pad.l}" x2="${W - pad.r}" y1="${H - pad.b}" y2="${H - pad.b}" style="stroke:var(--line)"/>`;
       document.getElementById('fxC3').innerHTML = `<svg width="100%" viewBox="0 0 ${W} ${H}" role="img" aria-label="Required FTE by position vs headcount">${s}</svg>`; }
+    W = cw('fxC4');
+    if (W) { const adv = R.adv, n = adv.length;
+      if (!n) { document.getElementById('fxC4').innerHTML = ''; }
+      else { const rh = 34, pad = { l: 200, r: 150, t: 8, b: 26 }, H = pad.t + pad.b + n * rh, mx = niceMax(Math.max(...adv.map(x => x.pk + x.vacAt)) * 1.05), iw = W - pad.l - pad.r, x = v => pad.l + iw * v / mx;
+        let s = ''; for (let i = 0; i <= 4; i++) { const v = mx * i / 4, xx = x(v); s += `<line x1="${xx}" x2="${xx}" y1="${pad.t}" y2="${H - pad.b}" style="stroke:var(--line-2)"/><text x="${xx}" y="${H - pad.b + 15}" text-anchor="middle" font-size="11" style="fill:var(--ink-3)">${v.toFixed(2)}</text>`; }
+        adv.forEach((a, i) => { const yy = pad.t + i * rh, cy = yy + rh / 2, tip = esc(`<b>${esc(a.pos)}</b>Peak excess ${a.pk.toFixed(2)} FTE in ${a.pi >= 0 ? mLbl(M[a.pi]) : '—'}<br>${a.who.length} person(s) over the limit<br>Open vacancy at peak: ${a.vacAt.toFixed(2)} FTE<br>Heads needed: ${a.heads} · to add after vacancy: ${a.net}`);
+          s += `<text x="${pad.l - 8}" y="${cy + 4}" text-anchor="end" font-size="12" style="fill:var(--ink)">${esc(a.pos)}</text>`
+            + `<rect x="${pad.l}" y="${cy - 9}" width="${Math.max(2, x(a.pk) - pad.l)}" height="18" rx="3" style="fill:var(--bad)"/>`
+            + (a.vacAt > 1e-9 ? `<rect x="${x(a.pk)}" y="${cy - 9}" width="${Math.max(2, x(a.vacAt) - pad.l)}" height="18" rx="3" style="fill:var(--c6);opacity:.55"/>` : '')
+            + `<text x="${x(a.pk + a.vacAt) + 8}" y="${cy + 4}" font-size="12" font-weight="700" style="fill:${a.act === 'add' ? 'var(--bad-ink)' : 'var(--warn)'}">${a.act !== 'add' ? 'rebalance' : a.net > 0 ? '+' + a.net + ' head' + (a.net > 1 ? 's' : '') : 'fill vacancy'} · ${a.pk.toFixed(2)} FTE</text>`
+            + `<rect x="0" y="${yy}" width="${W}" height="${rh}" fill="transparent" data-tip="${tip}"/>`; });
+        s += `<line x1="${pad.l}" x2="${pad.l}" y1="${pad.t}" y2="${H - pad.b}" style="stroke:var(--line)"/>`;
+        document.getElementById('fxC4').innerHTML = `<svg width="100%" viewBox="0 0 ${W} ${H}" role="img" aria-label="Positions to strengthen">${s}</svg>`; } }
   }
 
   /* ---------- auto-pull: registered projects & contracts → FTE projects, phases mapped from each schedule ---------- */
@@ -23686,9 +23754,11 @@ td.fx-att.part{box-shadow:inset 0 -3px 0 var(--brand-2,var(--brand));background-
     const el = e.target.closest('[data-fx]'); if (!el || el.tagName === 'SELECT' || el.tagName === 'INPUT') return; const d = el.dataset, f = d.fx;
     if (f === 'view') { UI.view = d.v; location.hash = '#/fte' + (d.v === 'analysis' ? '/analysis' : ''); return; }
     if (f === 'basis') { UI.basis = +d.v; saveUI(); return planRender(); }
+    if (f === 'scope') { UI.scope = d.v === 'year' ? 'year' : 'rpt'; saveUI(); return planRender(); }
     if (f === 'xm') { const k = d.p + '|' + d.m; UI.x[k] = !UI.x[k]; return planRender(); }
     if (f === 'col') { UI.col[d.p] = !UI.col[d.p]; return planRender(); }
     if (f === 'csv') return csv();
+    if (f === 'csvAdv') return csvAdv();
     if (f === 'cfgReset') { if (!canSet()) return toast('Blocked'); if (confirm('Reset all FTE settings (hours table, rules, multipliers and thresholds) to the agreed values?')) { DB.fteCfg = defCfg(); persist(); planRender(); toast('FTE settings reset to the agreed values'); } return; }
     if (!canEd()) return toast('Blocked: view access only');
     if (f === 'addp') { P_().push(newProj()); return save(); }
@@ -23714,6 +23784,10 @@ td.fx-att.part{box-shadow:inset 0 -3px 0 var(--brand-2,var(--brand));background-
     staff.forEach(s => rows.push([s.name, s.pos, s.now.toFixed(2), s.st, s.peak.toFixed(2), s.flags.map(f => f[0]).join('; '), ...s.m.map(v => v.toFixed(2))]));
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([rows.map(r => r.map(x => `"${String(x).replace(/"/g, '""')}"`).join(',')).join('\r\n')], { type: 'text/csv' }));
     a.download = `FTE_${UI.rpt}_${UI.basis}hr.csv`; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500); }
+  function csvAdv() { calc(); const { M, adv } = R, rows = [['Position', 'Headcount', 'Persons over limit', 'Overload from', 'Peak month', 'Excess FTE at peak', 'Open vacancy at peak', 'Heads needed', 'Advice', ...M.map(mLbl)]];
+    adv.forEach(x => rows.push([x.pos, x.hc, x.who.map(w => w[0] + ' ' + w[1].toFixed(2)).join('; '), x.fi >= 0 ? mLbl(M[x.fi]) : '', x.pi >= 0 ? mLbl(M[x.pi]) : '', x.pk.toFixed(2), x.vacAt.toFixed(2), x.heads, x.act !== 'add' ? 'Rebalance workload' : x.net > 0 ? 'Add ' + x.net : 'Fill planned vacancy', ...x.ex.map(v => v.toFixed(2))]));
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([rows.map(r => r.map(q => `"${String(q).replace(/"/g, '""')}"`).join(',')).join('\r\n')], { type: 'text/csv' }));
+    a.download = `FTE_positions_to_strengthen_${UI.rpt}_${UI.basis}hr.csv`; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500); }
   document.addEventListener('change', onChange);
   document.addEventListener('click', onClick);
   window.addEventListener('resize', () => { if ((location.hash || '').startsWith('#/fte') && UI.view === 'analysis' && R) { clearTimeout(window.__fxR); window.__fxR = setTimeout(() => drawCharts(R.M.map((_, i) => POS.reduce((t, r) => t + R.perPos[r].m[i], 0)), POS.reduce((t, r) => t + R.hc[r], 0) + R.soHC), 150); } });
