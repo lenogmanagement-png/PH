@@ -486,7 +486,7 @@ const CFG = {
      overdue alerts, update cadence, the S-curve as-of point, document ageing,
      the LAP week and every watch list — so it must be the real date, in Labuan
      time, not the machine's UTC date and not a frozen prototype constant. */
-  BUILD: '2026-10-23i',      /* shown in Setup and on the as-of badge — check this after a republish */
+  BUILD: '2026-10-23j',      /* shown in Setup and on the as-of badge — check this after a republish */
   TODAY: (() => {
     try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur' }).format(new Date()); }
     catch (e) { return new Date(Date.now() + 288e5).toISOString().slice(0, 10); }   /* UTC+8, no DST in Malaysia */
@@ -14628,12 +14628,20 @@ function im2A(a, m, cf, it) {
   const P = partiesOf(a), sup = P.filter(x => !x.lead).map(partyLabel).join(', ');
   return { kind: 'a', key: (it && it.k) || a.id, type: 'Action', id: a.id, topic: (it && it.topic) || a.desc || '', act: a.t, link: iaLinkLbl(a), lpid: a.lpid || 0, ws: a.ws, lead: leadLabel(a), sup, due: a.due, st: a.st, late: iaLate(a), cf: cf ? ((a.src && a.src.ref) || 'raised directly') : '', upd: (m.upd || {})[a.id] || '' };
 }
+/* where a carried-forward action is reviewed: the agenda it was raised in; otherwise by what it is linked to —
+   Workshop → 1.5 Department Improvements, a project / contract → 1.3 Project Updates, anything else → 1.2 */
+function im2AgOf(a) {
+  if (a.src && IM_STD.includes(a.src.ag)) return a.src.ag;
+  if (a.ws === 'Workshop') return '1.5';
+  if (a.lpid) return '1.3';
+  return '1.2';
+}
 function im2Rows(m) {
   if (m.st === 'Issued' && m.frz2) return m.frz2.rows;
   const out = {}; IM_STD.forEach(g => out[g] = []);
   DB.iact.filter(a => !(a.src && a.src.ref === m.id) && a.raised < m.date && (a.st !== 'Closed' || (a.closed && a.closed >= m.date)))
     .sort((a, b) => iaLate(b) - iaLate(a) || String(a.due).localeCompare(String(b.due)))
-    .forEach(a => { const g = a.src && IM_STD.includes(a.src.ag) ? a.src.ag : '1.2'; out[g].push(im2A(a, m, true)); });
+    .forEach(a => { out[im2AgOf(a)].push(im2A(a, m, true)); });
   (m.items || []).forEach(it => {
     if (!out[it.ag]) return;
     if (it.aid) { const a = iaById(it.aid); if (a) out[it.ag].push(im2A(a, m, false, it)); return; }
@@ -14711,7 +14719,7 @@ function im2Std(m, R, g, ed) {
   const form = ed ? `<div class="im2Add">
       <label class="a1">Type<select id="im2_${n}_type">${IM_TYPES.map(t => `<option>${t}</option>`).join('')}</select></label>
       <label class="a3">Topic / discussion<input id="im2_${n}_topic" placeholder="What was discussed"></label>
-      <label class="a3">Linked to<select id="im2_${n}_link">${imLinkOpts(g === '1.3' ? '' : 'ws:' + (intWs()[0] || ''), g === '1.3' ? '— choose the project —' : '')}</select></label>
+      <label class="a3">Linked to<select id="im2_${n}_link">${imLinkOpts(g === '1.3' ? '' : 'ws:' + (g === '1.5' && intWs().includes('Workshop') ? 'Workshop' : (intWs()[0] || '')), g === '1.3' ? '— choose the project —' : '')}</select></label>
       <label class="a5">Action required <span class="muted" style="font-weight:400">(Action only)</span><input id="im2_${n}_act" placeholder="What must be done"></label>
       <label class="a3">Lead<select id="im2_${n}_lead">${leadOpt}</select></label>
       <label class="a3">Support <span class="muted" style="font-weight:400">(optional)</span><select id="im2_${n}_sup">${leadOpt.replace('— choose —', '—')}</select></label>
