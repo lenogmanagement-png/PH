@@ -486,7 +486,7 @@ const CFG = {
      overdue alerts, update cadence, the S-curve as-of point, document ageing,
      the LAP week and every watch list — so it must be the real date, in Labuan
      time, not the machine's UTC date and not a frozen prototype constant. */
-  BUILD: '2026-11-02a',      /* shown in Setup and on the as-of badge — check this after a republish */
+  BUILD: '2026-11-02b',      /* shown in Setup and on the as-of badge — check this after a republish */
   TODAY: (() => {
     try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur' }).format(new Date()); }
     catch (e) { return new Date(Date.now() + 288e5).toISOString().slice(0, 10); }   /* UTC+8, no DST in Malaysia */
@@ -3221,37 +3221,47 @@ const __mCurves = ROUTES.master; ROUTES.master = (...a) => __mCurves(...a).repla
    ================================================================ */
 MDRL_CAT.splice(0, MDRL_CAT.length, 'PROJECT MANAGEMENT', 'JOB METHOD STATEMENT', 'HSE / SAFETY', 'JOB HAZARD ANALYSIS', 'ENGINEERING & DESIGN', 'PROCUREMENT', 'QA/QC', 'FINAL DOCUMENTATION');
 const MD_FTYPE = ['Procedure', 'Report', 'Drawing', 'Specification', 'Datasheet', 'Information', 'Schedule', 'Certification'];
-const MD_ACK = ['Completed', 'In-Progress', 'Not Start Yet', 'Not Required'];
-const MD_ST = ['IFR', 'IFA', 'IFC', 'AFC', 'As Built', 'INF'];
+const MD_ACK = ['Completed', 'In-Progress', 'Not Started', 'Not Required'];
+const MD_ST = ['INF', 'IFI', 'IFR', 'IFA', 'IFC', 'AFC', 'As Built'];
 const MD_CLS = ['Z', 'X', 'O', 'I'];
-const MD_CODE = ['CODE 1', 'CODE 2', 'CODE 3', 'CODE 4', 'Not Approved Yet'];
-const CODE_TXT = { 'CODE 1': 'Approved', 'CODE 2': 'Approved with comments', 'CODE 3': 'Rejected — revise & resubmit', 'CODE 4': 'For information / reviewed', 'Not Approved Yet': 'Not approved yet' };
+const MD_CODE = ['CODE 1', 'CODE 2', 'CODE 3', 'CODE 4', 'To Resubmit', 'Not Approved Yet'];
+const CODE_TXT = { 'CODE 1': 'Approved', 'CODE 2': 'Approved with comments', 'CODE 3': 'Rejected — revise & resubmit', 'CODE 4': 'For information / reviewed', 'To Resubmit': 'To resubmit — revise & resubmit', 'Not Approved Yet': 'Not approved yet' };
 Object.assign(CFG, { resubmitDays: 7 });
 LISTS.push(
   { k: 'mdFtype', g: 'Plan · MDRL', t: 'MDRL file types', arr: MD_FTYPE, where: 'MDRL file type (template column D)', use: v => DB.mdrl.filter(d => d.ftype === v).length, ren: (o, n) => DB.mdrl.forEach(d => d.ftype === o && (d.ftype = n)) },
   { k: 'mdAck', g: 'Execute · Document Control', t: 'Acknowledgement status', arr: MD_ACK, lock: MD_ACK.slice(), where: 'Document Control (template column E)', use: v => DB.mdrl.filter(d => d.ack === v).length, ren: () => { } },
   { k: 'mdSt', g: 'Execute · Document Control', t: 'Document status', arr: MD_ST, where: 'Document Control (template column G)', use: v => DB.mdrl.filter(d => d.st === v).length, ren: (o, n) => DB.mdrl.forEach(d => d.st === o && (d.st = n)) },
   { k: 'mdCls', g: 'Execute · Document Control', t: 'Classification codes', arr: MD_CLS, where: 'MDRL / Document Control (template column H)', use: v => DB.mdrl.filter(d => d.cls === v).length, ren: (o, n) => DB.mdrl.forEach(d => d.cls === o && (d.cls = n)) },
-  { k: 'mdCode', g: 'Execute · Document Control', t: 'Client approval codes', arr: MD_CODE, lock: MD_CODE.slice(), where: 'Issue cycles — Approved Code (template columns L, P, T, X, AB)', use: v => DB.mdrl.filter(d => (d.iss || []).some(c => c.code === v)).length, ren: () => { } });
+  { k: 'mdCode', g: 'Execute · Document Control', t: 'Client approval codes', arr: MD_CODE, lock: MD_CODE.slice(), where: 'Issue cycles — Approved Code (template: 4th column of every issue)', use: v => DB.mdrl.filter(d => (d.iss || []).some(c => c.code === v)).length, ren: () => { } });
 LISTS.find(l => l.k === 'mdrlCat').where = 'MDRL category (template section header rows, e.g. "1 PROJECT MANAGEMENT")';
 MOD.docs = Object.assign(MOD.docs || {}, { g: 'Execute', ic: '▢', t: 'Document Control', m: 4, built: true });
 (function () { const t = Object.assign({}, MOD); const order = Object.keys(t).filter(k => k !== 'docs'); const i = order.indexOf('procurement'); order.splice(i + 1, 0, 'docs'); Object.keys(MOD).forEach(k => delete MOD[k]); order.forEach(k => MOD[k] = t[k]); })();
 
 /* ---------- record helpers ---------- */
-const blankIss = () => [0, 1, 2, 3, 4].map(() => ({ sch: '', act: '', ret: '', code: '' }));
-function syncDoc(d) { d.iss = d.iss && d.iss.length === 5 ? d.iss : blankIss().map((c, i) => Object.assign(c, (d.iss || [])[i] || {})); if (d.ifr && !d.iss[0].sch) d.iss[0].sch = d.ifr; if (d.afc && !d.finish) d.finish = d.afc; d.ifr = d.iss[0].sch; d.afc = d.finish || ''; d.ftype = d.ftype || 'Procedure'; d.ack = d.ack || 'Not Start Yet'; d.cls = d.cls || ''; d.st = d.st || ''; d.rev = d.rev ?? ''; d.remarks = d.remarks || ''; if (!MDRL_CAT.includes(d.cat)) d.cat = { 'Management plan': 'PROJECT MANAGEMENT', 'Engineering': 'ENGINEERING & DESIGN', 'Procedure / method statement': 'JOB METHOD STATEMENT', 'QA / QC': 'QA/QC', 'HSE': 'HSE / SAFETY', 'Vendor data (MRB)': 'PROCUREMENT', 'Handover / as-built': 'FINAL DOCUMENTATION' }[d.cat] || d.cat || 'PROJECT MANAGEMENT'; return d; }
-function renumber(pid) { const D = DB.mdrl.filter(d => d.pid === pid); mdCats(pid).forEach((c, ci) => { let k = 0; D.filter(d => d.cat === c).sort((a, b) => (a.ord ?? 0) - (b.ord ?? 0)).forEach(d => d.sn = `${ci + 1}.${++k}`); }); }
-const catNo = (pid, c) => { const cats = mdCats(pid); return cats.indexOf(c) + 1; };
+const blankIss = (n = 5) => Array.from({ length: n }, () => ({ sch: '', act: '', ret: '', code: '' }));
+/* 02a — issue cycles are no longer fixed at 5: each project keeps its own count (p.plan.mdrl.nIss, template default 8). Never shrinks a record. */
+const MD_NISS = 8;
+const mdN = pid => { const p = pById(pid), m = p && p.plan && p.plan.mdrl; return Math.max(1, (m && m.nIss) || MD_NISS); };
+const ordL = i => { const n = i + 1, t = n % 100; return n + (t > 10 && t < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'); };
+const isResub = c => c === 'CODE 3' || c === 'To Resubmit';
+function syncDoc(d) { const nI = Math.max(mdN(d.pid), (d.iss || []).length); d.iss = blankIss(nI).map((c, i) => Object.assign(c, (d.iss || [])[i] || {})); if (d.ack === 'Not Start Yet') d.ack = 'Not Started'; if (d.ifr && !d.iss[0].sch) d.iss[0].sch = d.ifr; if (d.afc && !d.finish) d.finish = d.afc; d.ifr = d.iss[0].sch; d.afc = d.finish || ''; d.ftype = d.ftype == null ? 'Procedure' : d.ftype; d.ack = d.ack || 'Not Started'; d.cls = d.cls || ''; d.st = d.st || ''; d.rev = d.rev ?? ''; d.remarks = d.remarks || ''; if (!MDRL_CAT.includes(d.cat)) d.cat = { 'Management plan': 'PROJECT MANAGEMENT', 'Engineering': 'ENGINEERING & DESIGN', 'Procedure / method statement': 'JOB METHOD STATEMENT', 'QA / QC': 'QA/QC', 'HSE': 'HSE / SAFETY', 'Vendor data (MRB)': 'PROCUREMENT', 'Handover / as-built': 'FINAL DOCUMENTATION' }[d.cat] || d.cat || 'PROJECT MANAGEMENT'; return d; }
+/* 02a — category numbers follow the template: "5.1 PROCESS SAFETY …" → 5.1.x; a number on the category row (9 FINAL DOCUMENTATION) is kept
+   in d.catN; a heading with no number (COMMISSIONING REPORT) continues the numbering of the heading above it. Projects with no numbered
+   categories keep the old 1, 2, 3 … by position. */
+const mdCatBase = pid => { const D = DB.mdrl.filter(d => d.pid === pid), cats = mdCats(pid), num = c => { const d = D.find(x => x.cat === c && x.catN != null && x.catN !== ''); if (d) return String(d.catN).replace(/\.0+$/, ''); const m = String(c).match(/^(\d+(?:\.\d+)*)[\s.]/); return m ? m[1].replace(/\.0+$/, '') : null; };
+  const any = cats.some(num), out = {}; let prev = null; cats.forEach((c, ci) => { const n = num(c); out[c] = n ? { b: n, own: true } : any && prev ? { b: prev, own: false } : { b: String(ci + 1), own: true }; prev = out[c].b; }); return out; };
+function renumber(pid) { const D = DB.mdrl.filter(d => d.pid === pid), B = mdCatBase(pid), k = {}; mdCats(pid).forEach(c => { const b = B[c].b; D.filter(d => d.cat === c).sort((a, b2) => (a.ord ?? 0) - (b2.ord ?? 0)).forEach(d => d.sn = `${b}.${k[b] = (k[b] || 0) + 1}`); }); }
+const catNo = (pid, c) => { const x = mdCatBase(pid)[c]; return x && x.own ? x.b : ''; };
 const mdCats = pid => { const D = DB.mdrl.filter(d => d.pid === pid), first = c => Math.min(...D.filter(d => d.cat === c).map(d => d.ord ?? 1e9)); return [...new Set(D.map(d => d.cat))].sort((a, b) => first(a) - first(b) || MDRL_CAT.indexOf(a) - MDRL_CAT.indexOf(b)); };
 function docNow(d) {
-  const T = CFG.TODAY, I = d.iss || [], lastA = [4, 3, 2, 1, 0].find(i => I[i] && I[i].act);
+  const T = CFG.TODAY, I = d.iss || [], lastA = (() => { for (let i = I.length - 1; i >= 0; i--) if (I[i] && I[i].act) return i; return null; })();
   if (d.ack === 'Not Required') return { k: 'mute', t: 'Not required', n: null };
   if (lastA == null) { const s = I[0] && I[0].sch; return s && s < T ? { k: 'late', t: `Issue overdue ${days(s, T)} d`, n: 0, late: 'issue' } : { k: 'mute', t: s ? `1st issue ${fmtD(s)}` : 'Not scheduled', n: 0 }; }
   const c = I[lastA], n = lastA + 1;
   if (!c.ret) { const dd = days(c.act, T); return dd > CFG.docReturnDays ? { k: 'late', t: `With client ${dd} d`, n, late: 'client' } : { k: 'wait', t: `With client ${dd} d`, n }; }
   if (c.code === 'CODE 1' || c.code === 'CODE 2') return { k: 'ok', t: c.code === 'CODE 1' ? 'Approved' : 'Approved w/ comments', n, done: true };
   if (c.code === 'CODE 4') return { k: 'ok', t: 'For information', n, done: true };
-  if (c.code === 'CODE 3') { const nx = I[lastA + 1]; const due = (nx && nx.sch) || addDays(c.ret, CFG.resubmitDays); return due < T ? { k: 'late', t: `Resubmit overdue (${fmtD(due)})`, n, late: 'resubmit' } : { k: 'warn', t: `Resubmit by ${fmtD(due)}`, n }; }
+  if (isResub(c.code)) { const nx = I[lastA + 1]; const due = (nx && nx.sch) || addDays(c.ret, CFG.resubmitDays); return due < T ? { k: 'late', t: `Resubmit overdue (${fmtD(due)})`, n, late: 'resubmit' } : { k: 'warn', t: `Resubmit by ${fmtD(due)}`, n }; }
   return { k: 'warn', t: 'Returned — no code', n };
 }
 function mdKpi(pid) { const D = mdrlOf(pid).filter(d => d.ack !== 'Not Required'), S = D.map(docNow); return { n: D.length, issued: D.filter(d => d.iss.some(c => c.act)).length, done: S.filter(s => s.done).length, client: S.filter(s => /With client/.test(s.t)).length, late: S.filter(s => s.k === 'late').length, resub: S.filter(s => /Resubmit/.test(s.t)).length }; }
@@ -3260,7 +3270,7 @@ function mdKpi(pid) { const D = mdrlOf(pid).filter(d => d.ack !== 'Not Required'
 mdrlChecks = function (p) { if (mdrlSkipped(p)) return [{ ok: true, t: 'MDRL not required for this project', d: p.plan.mdrl.skip.why }]; const D = mdrlOf(p.id), ms = blMs(p.id), C = [];
   C.push({ ok: D.length > 0, t: 'MDRL has deliverables', d: D.length + ' documents' });
   const nos = D.map(d => (d.no || '').trim().toUpperCase()), dup = nos.filter((x, i) => x && nos.indexOf(x) !== i); C.push({ ok: D.every(d => d.no) && !dup.length, t: 'Every document has a unique P-EDMS doc no.', d: dup.length ? 'duplicate ' + [...new Set(dup)].join(', ') : D.filter(d => !d.no).length ? D.filter(d => !d.no).length + ' without no.' : 'ok' });
-  const bad = D.filter(d => !d.ftype || !d.ms || !d.iss[0].sch || !d.finish || d.finish < d.iss[0].sch); C.push({ ok: !bad.length, t: 'Every document has file type, milestone, 1st-issue SCH and finish date', d: bad.length ? bad.map(d => d.sn).slice(0, 6).join(', ') + (bad.length > 6 ? '…' : '') + ' incomplete' : 'ok' });
+  const bad = D.filter(d => !d.ms || !d.iss[0].sch || !d.finish || d.finish < d.iss[0].sch); C.push({ ok: !bad.length, t: 'Every document has milestone, 1st-issue SCH and finish date', d: bad.length ? bad.map(d => d.sn).slice(0, 6).join(', ') + (bad.length > 6 ? '…' : '') + ' incomplete' : 'ok' });
   const late = D.filter(d => { const m = ms.find(x => x.id === d.ms); return m && d.finish > m.e; }); C.push({ ok: !late.length, t: 'Finish date is on or before its milestone finish', d: late.length ? late.length + ' after milestone' : 'ok' });
   const ev = blCl(p.id).filter(c => /JCT|ITP|MRR/.test(c.ev) && c.ms && !D.some(d => d.ms === c.ms)); C.push({ ok: !ev.length, t: 'Each claim needing document evidence has a deliverable on its milestone', d: ev.length ? ev.map(c => c.no).join(', ') + ' uncovered' : 'ok' });
   return C; };
@@ -3304,7 +3314,7 @@ ROUTES.docs = (id) => {
   const show = D.filter(d => (f.cat === 'All' || d.cat === f.cat) && (!q || (d.no + ' ' + d.title).toLowerCase().includes(q)) && (f.st === 'All' || (f.st === 'late' ? docNow(d).k === 'late' : f.st === 'client' ? /With client/.test(docNow(d).t) : f.st === 'done' ? docNow(d).done : f.st === 'resub' ? /Resubmit/.test(docNow(d).t) : f.st === 'notissued' ? !d.iss.some(x => x.act) : true)));
   const sel = (id, arr, v, fn, blank) => `<select class="ti" id="${id}" onchange="${fn}">${blank ? `<option value="">${blank}</option>` : ''}${arr.map(x => `<option ${x === v ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>`;
   const ks = months(p.start, p.end), cumBy = fn => { let a = 0; return ks.map(k => (a += D.filter(d => { const v = fn(d); return v && ym(v) === k; }).length)); };
-  const planned = cumBy(d => d.base ? d.base.sch : d.iss[0].sch), issued = cumBy(d => d.iss[0].act), approved = cumBy(d => { const i = [4, 3, 2, 1, 0].find(i => d.iss[i].ret && ['CODE 1', 'CODE 2', 'CODE 4'].includes(d.iss[i].code)); return i == null ? null : d.iss[i].ret; });
+  const planned = cumBy(d => d.base ? d.base.sch : d.iss[0].sch), issued = cumBy(d => d.iss[0].act), approved = cumBy(d => { const c = d.iss.slice().reverse().find(c => c.ret && ['CODE 1', 'CODE 2', 'CODE 4'].includes(c.code)); return c ? c.ret : null; });
   const ti = ks.indexOf(ym(CFG.TODAY)), cut = a => a.map((v, i) => ti >= 0 && i > ti ? null : v);
   const row = d => { const s = docNow(d), I = d.iss, cur = Math.max(0, (s.n || 1) - 1), cy = I[cur] || {}, open = S.dcOpen === d.id;
     return `<tr class="cl" onclick="if(event.target.closest('select,input,button'))return;S.dcOpen=${open ? 'null' : d.id};planRender()"><td class="mono">${d.sn}</td><td class="mono small" style="white-space:nowrap">${esc(d.no)}</td><td style="min-width:220px">${esc(d.title)}<div class="small muted">${esc(d.ftype)}${d.added ? ' · <span class="tag x">added after baseline</span>' : ''}</div></td>
@@ -3315,10 +3325,10 @@ ROUTES.docs = (id) => {
       <td class="n">${s.n || '—'}</td><td class="small" style="white-space:nowrap">${fmtD(cy.sch)}</td><td class="small" style="white-space:nowrap">${fmtD(cy.act)}</td><td class="small" style="white-space:nowrap">${fmtD(cy.ret)}</td><td class="small" style="white-space:nowrap">${cy.code ? `<span title="${esc(CODE_TXT[cy.code] || '')}">${esc(cy.code)}</span>` : '—'}</td>
       <td><span class="dst ${s.k}">${esc(s.t)}</span></td><td class="small">${fmtD(d.finish)}${d.base && d.finish !== d.base.finish ? `<div class="muted">base ${fmtD(d.base.finish)}</div>` : ''}</td><td>${open ? '▴' : '▾'}</td></tr>` +
       (open ? `<tr class="docx"><td></td><td colspan="14"><div class="cyc"><span></span><span class="h">SCH</span><span class="h">Actual (issued)</span><span class="h">Returned date</span><span class="h">Approved code</span>
-        ${I.map((c, i) => `<b>${['1st', '2nd', '3rd', '4th', '5th'][i]} issue</b>${['sch', 'act', 'ret'].map(k => ed ? `<input type="date" id="dc_${d.id}_${i}_${k}" value="${c[k] || ''}" onchange="dcIss(${d.id},${i},'${k}',this.value)" aria-label="${k} ${i + 1}">` : `<span>${fmtD(c[k])}</span>`).join('')}${ed ? `<select id="dc_${d.id}_${i}_code" onchange="dcIss(${d.id},${i},'code',this.value)" aria-label="Code ${i + 1}"><option value="">—</option>${MD_CODE.map(x => `<option ${x === c.code ? 'selected' : ''}>${x}</option>`).join('')}</select>` : `<span>${esc(c.code || '—')}</span>`}`).join('')}</div>
+        ${I.map((c, i) => `<b>${ordL(i)} issue</b>${['sch', 'act', 'ret'].map(k => ed ? `<input type="date" id="dc_${d.id}_${i}_${k}" value="${c[k] || ''}" onchange="dcIss(${d.id},${i},'${k}',this.value)" aria-label="${k} ${i + 1}">` : `<span>${fmtD(c[k])}</span>`).join('')}${ed ? `<select id="dc_${d.id}_${i}_code" onchange="dcIss(${d.id},${i},'code',this.value)" aria-label="Code ${i + 1}"><option value="">—</option>${MD_CODE.map(x => `<option ${x === c.code ? 'selected' : ''}>${x}</option>`).join('')}</select>` : `<span>${esc(c.code || '—')}</span>`}`).join('')}</div>
         <div style="display:grid;grid-template-columns:160px minmax(0,1fr);gap:8px;margin-top:10px;align-items:center;font-size:12px"><b>Finish date</b>${ed ? `<input class="ti" type="date" id="dc_${d.id}_finish" value="${d.finish || ''}" onchange="dcSet(${d.id},'finish',this.value)" style="max-width:170px">` : fmtD(d.finish)}<b>Remarks</b>${ed ? `<input class="ti" id="dc_${d.id}_remarks" value="${esc(d.remarks)}" onchange="dcSet(${d.id},'remarks',this.value)">` : esc(d.remarks || '—')}</div>
         <div class="small muted" style="margin-top:6px">A CODE 3 return schedules the next issue ${CFG.resubmitDays} days later automatically. CODE 1 / CODE 4 set acknowledgement to Completed.</div></td></tr>` : ''); };
-  return `<div class="ph"><div><div class="crumb">Execute · Project Services</div><h1>MDRL Tracking</h1><div class="sub">Baseline MDRL approved (client ref ${esc(o.clientRef || '—')} · Rev ${o.rev || 0}). <b>Project Services</b> tracks each document against the baseline: <b>submission</b> date (Actual), <b>kick-back</b> from the client (Returned with CODE 3) and <b>acceptance</b> (Returned with CODE 1 / 2 / 4), plus acknowledgement, latest revision, status and classification. Click a document to open its five issue cycles. Planned dates come from the approved baseline.</div></div><div class="sp"></div>${ed ? `<button class="btn" onclick="mdImportOpen(${p.id},'exec')">Import status update (template)</button>` : ''}</div>${headerStrip(p)}
+  return `<div class="ph"><div><div class="crumb">Execute · Project Services</div><h1>MDRL Tracking</h1><div class="sub">Baseline MDRL approved (client ref ${esc(o.clientRef || '—')} · Rev ${o.rev || 0}). <b>Project Services</b> tracks each document against the baseline: <b>submission</b> date (Actual), <b>kick-back</b> from the client (Returned with CODE 3) and <b>acceptance</b> (Returned with CODE 1 / 2 / 4), plus acknowledgement, latest revision, status and classification. Click a document to open its issue cycles. Planned dates come from the approved baseline.</div></div><div class="sp"></div>${ed ? `<button class="btn" onclick="mdImportOpen(${p.id},'exec')">Import status update (template)</button>` : ''}</div>${headerStrip(p)}
     <div class="kpis">${kpi('Documents', K.n, `${cats.length} categories`)}${kpi('Issued', `${K.issued} / ${K.n}`, 'at least one issue')}${kpi('Approved / closed', K.done, `${pct(K.n ? K.done / K.n * 100 : 0, 0)} of register`, 'good')}${kpi('With client', K.client, `return target ${CFG.docReturnDays} d`)}${kpi('Resubmit (CODE 3)', K.resub, '', K.resub ? 'warn' : '')}${kpi('Overdue', K.late, 'issue / client return / resubmit', K.late ? 'bad' : 'good')}</div>
     <div class="grid g-32 mt">${card('Document progress — cumulative', legend([{ n: 'Planned 1st issue (baseline)', c: 'var(--c1)', line: 1 }, { n: 'Issued', c: 'var(--c4)', line: 1 }, { n: 'Approved / closed', c: 'var(--c3)', line: 1 }]) + combo({ labels: ks.map(ymLabel), lines: [{ n: 'Planned', c: 'var(--c1)', v: planned, dash: 1 }, { n: 'Issued', c: 'var(--c4)', v: cut(issued) }, { n: 'Approved', c: 'var(--c3)', v: cut(approved) }], fmtL: v => Math.round(v), h: 210, todayIdx: ti >= 0 ? ti : null }), { src: 'baseline 1st-issue SCH · actual issue dates · returned with CODE 1 / 2 / 4' })}
       ${card('Approval code legend', `<table class="t"><tbody>${MD_CODE.map(x => `<tr><td class="mono"><b>${x}</b></td><td class="small">${CODE_TXT[x] || ''}</td><td class="n">${D.filter(d => d.iss.some(c => c.code === x)).length}</td></tr>`).join('')}</tbody></table>`, { np: true })}</div>
@@ -3332,12 +3342,12 @@ ROUTES.docs = (id) => {
 };
 function dcSet(id, k, v) { const d = DB.mdrl.find(x => x.id === id); const old = d[k]; d[k] = v; syncDoc(d); hist(d.pid, `Document Control: ${d.no} ${k === 'ack' ? 'acknowledgement' : k === 'rev' ? 'latest revision' : k === 'st' ? 'status' : k === 'cls' ? 'classification' : k} ${old || '—'} → ${v || '—'}`); persist(); planRender(); }
 function dcIss(id, i, k, v) {
-  const d = DB.mdrl.find(x => x.id === id), c = d.iss[i]; c[k] = v; const lbl = ['1st', '2nd', '3rd', '4th', '5th'][i];
-  if (k === 'act' && v && d.ack === 'Not Start Yet') d.ack = 'In-Progress';
-  if (k === 'code' && v === 'CODE 3' && i < 4 && !d.iss[i + 1].sch && c.ret) d.iss[i + 1].sch = addDays(c.ret, CFG.resubmitDays);
+  const d = DB.mdrl.find(x => x.id === id), c = d.iss[i]; c[k] = v; const lbl = ordL(i);
+  if (k === 'act' && v && d.ack === 'Not Started') d.ack = 'In-Progress';
+  if (k === 'code' && isResub(v) && i < d.iss.length - 1 && !d.iss[i + 1].sch && c.ret) d.iss[i + 1].sch = addDays(c.ret, CFG.resubmitDays);
   if (k === 'code' && ['CODE 1', 'CODE 4'].includes(v)) d.ack = 'Completed';
   if (k === 'ret' && v && c.act && v < c.act) { c.ret = ''; toast('Blocked: returned date cannot be before the issue date'); return planRender(); }
-  if (k === 'act' && v && i > 0 && !d.iss[i - 1].ret) toast(`Note: the ${['1st', '2nd', '3rd', '4th'][i - 1]} issue has no returned date yet`);
+  if (k === 'act' && v && i > 0 && !d.iss[i - 1].ret) toast(`Note: the ${ordL(i - 1)} issue has no returned date yet`);
   syncDoc(d); hist(d.pid, `Document Control: ${d.no} ${lbl} issue ${{ sch: 'SCH', act: 'actual', ret: 'returned', code: 'code' }[k]} → ${v ? (k === 'code' ? v : fmtD(v)) : 'cleared'}`); persist(); planRender();
 }
 
@@ -3363,7 +3373,7 @@ function parseMdrl(rows) {
     if (!no && desc) { cat = desc.replace(/\s+/g, ' ').trim().toUpperCase(); continue; }
     if (!cat) { cat = 'UNCATEGORISED'; W.push('Documents found before any category row — placed under UNCATEGORISED'); }
     const iss = [0, 1, 2, 3, 4].map(k => ({ sch: xDate(r[8 + k * 4]), act: xDate(r[9 + k * 4]), ret: xDate(r[10 + k * 4]), code: normIn(r[11 + k * 4], MD_CODE) }));
-    const d = { row: i + 1, fileSn: a, cat, ord: ++ord, no, title: desc, ftype: normIn(r[3], MD_FTYPE), ack: normIn(r[4], MD_ACK) || 'Not Start Yet', rev: r[5] == null ? '' : String(r[5]).trim(), st: normIn(r[6], MD_ST), cls: normIn(r[7], MD_CLS), iss, finish: xDate(r[28]), remarks: String(r[29] ?? '').trim() };
+    const d = { row: i + 1, fileSn: a, cat, ord: ++ord, no, title: desc, ftype: normIn(r[3], MD_FTYPE), ack: normIn(r[4], MD_ACK) || 'Not Started', rev: r[5] == null ? '' : String(r[5]).trim(), st: normIn(r[6], MD_ST), cls: normIn(r[7], MD_CLS), iss, finish: xDate(r[28]), remarks: String(r[29] ?? '').trim() };
     [['ftype', 'File type'], ['ack', 'Acknowledgement'], ['st', 'Status'], ['cls', 'Classification']].forEach(([k, l]) => { if (String(d[k]).startsWith('?')) { bad.push(`Row ${d.row}: ${l} "${d[k].slice(1)}" is not in the dropdown list`); d[k] = ''; } });
     d.iss.forEach((c, k) => { ['sch', 'act', 'ret'].forEach(f => { if (String(c[f]).startsWith('?')) { bad.push(`Row ${d.row}: ${['1st', '2nd', '3rd', '4th', '5th'][k]} issue ${f} "${c[f].slice(1)}" is not a date`); c[f] = ''; } }); if (String(c.code).startsWith('?')) { bad.push(`Row ${d.row}: code "${c.code.slice(1)}" is not a valid approval code`); c.code = ''; } if (c.ret && c.act && c.ret < c.act) bad.push(`Row ${d.row}: ${['1st', '2nd', '3rd', '4th', '5th'][k]} issue returned before it was issued`); });
     if (String(d.finish).startsWith('?')) { bad.push(`Row ${d.row}: finish date "${d.finish.slice(1)}" is not a date`); d.finish = ''; }
@@ -3390,9 +3400,9 @@ function mdImportPreview() {
   const metaWarn = []; if (r.meta.client && p.client && !p.client.toLowerCase().split(/[\s(]/).some(w => w.length > 4 && r.meta.client.toLowerCase().includes(w))) metaWarn.push(`File client "${r.meta.client}" does not look like ${p.client}`);
   MDI.plan = { upd, add, miss };
   body.innerHTML = `<div class="small muted" style="margin-bottom:8px">${esc(MDI.file)}${r.meta.title ? ` · <b>${esc(r.meta.title)}</b>` : ''}${r.meta.contract ? ` · ${esc(r.meta.contract)}` : ''}</div>
-    <div class="kpis">${kpi('Categories', r.cats.length, newCats.length ? newCats.length + ' new → added to Setup' : 'all known')}${kpi('Documents', r.docs.length, '')}${MDI.mode === 'exec' ? kpi('Update', upd.length, 'matched by doc no.') + kpi('Added after baseline', add.length, add.length ? 'need MDRL revision' : '', add.length ? 'warn' : '') + kpi('Not in file', miss.length, 'kept unchanged') : kpi('Replaces', cur.length, 'current draft documents', cur.length ? 'warn' : '')}${kpi('Rows with issues', r.bad.length, 'value cleared, rest imported', r.bad.length ? 'warn' : 'good')}</div>
+    <div class="kpis">${kpi('Categories', r.cats.length, newCats.length ? newCats.length + ' new → added to Setup' : 'all known')}${kpi('Documents', r.docs.length, '')}${MDI.mode === 'exec' ? kpi('Update', upd.length, 'matched by doc no.') + kpi('Added after baseline', add.length, add.length ? 'need MDRL revision' : '', add.length ? 'warn' : '') + kpi('Not in file', miss.length, 'kept unchanged') : kpi('Replaces', cur.length, 'current draft documents', cur.length ? 'warn' : '')}${kpi('Rows with issues', r.bad.length, 'moved to Remarks, rest imported', r.bad.length ? 'warn' : 'good')}</div>
     ${metaWarn.concat(r.W).map(w => `<div class="warnline">${esc(w)}</div>`).join('')}
-    ${r.bad.length ? `<details style="margin-top:10px"><summary class="small"><b>${r.bad.length} value(s) not accepted</b> — they will be left blank</summary><ul class="small">${r.bad.slice(0, 40).map(b => `<li>${esc(b)}</li>`).join('')}</ul></details>` : ''}
+    ${r.bad.length ? `<details style="margin-top:10px"><summary class="small"><b>${r.bad.length} value(s) not accepted</b> — free text is moved to Remarks, the cell is left blank</summary><ul class="small">${r.bad.slice(0, 40).map(b => `<li>${esc(b)}</li>`).join('')}</ul></details>` : ''}
     <div class="tw" style="margin-top:10px;max-height:300px"><table class="t"><thead><tr><th>S/No</th><th>Doc no.</th><th>Description</th><th>File type</th><th>Ack.</th><th>1st SCH</th><th>1st actual</th><th>Code</th></tr></thead><tbody>${r.cats.map(c => `<tr class="catrow"><td>${r.cats.indexOf(c) + 1}</td><td colspan="7">${esc(c)}${newCats.includes(c) ? ' <span class="tag">new</span>' : ''}</td></tr>` + r.docs.filter(d => d.cat === c).map(d => `<tr><td class="mono">${d.sn}</td><td class="mono small" style="white-space:nowrap">${esc(d.no)}${MDI.mode === 'exec' && add.includes(d) ? ' <span class="tag x">new</span>' : ''}</td><td class="small">${esc(d.title)}</td><td class="small">${esc(d.ftype || '—')}</td><td class="small">${esc(d.ack)}</td><td class="small">${fmtD(d.iss[0].sch)}</td><td class="small">${fmtD(d.iss[0].act)}</td><td class="small">${esc(d.iss.map(x => x.code).filter(Boolean).pop() || '—')}</td></tr>`).join('')).join('')}</tbody></table></div>
     ${MDI.mode === 'plan' ? `<div class="info-box" style="margin-top:10px">After import, link each document to a baseline milestone and set the finish date (the template does not carry milestones). Checks on the MDRL page show what is missing.</div>` : ''}`;
   $('#mdiGo').disabled = false; $('#mdiGo').textContent = MDI.mode === 'plan' ? `Import ${r.docs.length} documents` : `Apply ${upd.length} updates${add.length ? ` + ${add.length} additions` : ''}`;
@@ -3454,7 +3464,7 @@ function seedMdrl() {
     ['2026-12-11', '', '', '']];
   T.forEach(([cat, items]) => items.forEach(([cd, title, ftype], j) => { const h = hist5[n] || []; n++; const iss = blankIss(); [0, 1].forEach(c => Object.assign(iss[c], { sch: h[c * 4] || '', act: h[c * 4 + 1] || '', ret: h[c * 4 + 2] || '', code: h[c * 4 + 3] || '' }));
     const last = [1, 0].find(c => iss[c].act), lc = last != null ? iss[last] : null, m = msFor(cat);
-    const d = syncDoc({ id: ++id, pid: P, cat, ord: n, no: `LEN-A020-${cd}-${String(j + 1).padStart(4, '0')}`, title, ftype, ack: !lc ? 'Not Start Yet' : ['CODE 1', 'CODE 4'].includes(lc.code) ? 'Completed' : 'In-Progress', rev: lc ? (last === 1 ? 'B' : 'A') + (lc.code === 'CODE 1' ? '' : '') : '', st: !lc ? '' : lc.code === 'CODE 1' ? (ftype === 'Drawing' ? 'AFC' : 'IFC') : lc.code === 'CODE 4' ? 'INF' : 'IFR', cls: ftype === 'Drawing' ? 'X' : 'Z', iss, finish: m.e < (iss[0].sch || m.e) ? iss[0].sch : m.e, remarks: '', ms: m.id, resp: 'Project Engineer' });
+    const d = syncDoc({ id: ++id, pid: P, cat, ord: n, no: `LEN-A020-${cd}-${String(j + 1).padStart(4, '0')}`, title, ftype, ack: !lc ? 'Not Started' : ['CODE 1', 'CODE 4'].includes(lc.code) ? 'Completed' : 'In-Progress', rev: lc ? (last === 1 ? 'B' : 'A') + (lc.code === 'CODE 1' ? '' : '') : '', st: !lc ? '' : lc.code === 'CODE 1' ? (ftype === 'Drawing' ? 'AFC' : 'IFC') : lc.code === 'CODE 4' ? 'INF' : 'IFR', cls: ftype === 'Drawing' ? 'X' : 'Z', iss, finish: m.e < (iss[0].sch || m.e) ? iss[0].sch : m.e, remarks: '', ms: m.id, resp: 'Project Engineer' });
     d.base = { sch: d.iss[0].sch, finish: d.finish }; DB.mdrl.push(d); }));
   renumber(P);
   const p1 = pById(P); p1.plan = p1.plan || {}; p1.plan.mdrl = { status: 'Client Approved', rev: 0, clientRef: 'PCMSB/P1/MDRL/0021', date: '2026-02-16' };
@@ -14967,6 +14977,249 @@ function pmPrint(id) {
 })();
 </script>
 
+<style>
+/* 02a — MDRL register in the LENOG template layout */
+.mdbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 16px 0}
+.mdcols{position:relative}
+.mdcols>summary{list-style:none;cursor:pointer}.mdcols>summary::-webkit-details-marker{display:none}
+.mdpop{position:absolute;z-index:40;top:calc(100% + 6px);left:0;width:min(560px,86vw);background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow,0 6px 24px rgba(0,0,0,.18));padding:12px 14px}
+.mdpop h4{margin:0 0 6px;font-size:11px;text-transform:uppercase;letter-spacing:.5px;color:var(--ink-3)}
+.mdpop .g{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:4px 12px;margin-bottom:10px}
+.mdpop label{display:flex;gap:6px;align-items:center;font-size:12.5px;cursor:pointer}
+.mdT2{border-collapse:separate;border-spacing:0}
+.mdT2 th{white-space:nowrap;font-size:11.5px}
+.tw > table.mdT2 > thead > tr:nth-child(2) > th{top:var(--mdh1,33px)}
+.tw > table.t.mdT2 > thead > tr:nth-child(2) > th:first-child{left:auto;z-index:3}
+.mdT2 th.grp{text-align:center;border-left:2px solid var(--line);background:var(--surface-2)}
+.mdT2 th.gs,.mdT2 td.gs{border-left:2px solid var(--line)}
+.mdT2 th.grp button,.mdT2 th.col button{border:0;background:none;color:var(--brand);cursor:pointer;font-weight:700;padding:0 2px;font:inherit}
+.mdT2 th.col{background:var(--surface-2);border-left:2px solid var(--line);vertical-align:middle;text-align:center}
+.mdT2 td.cz{font-size:11px;color:var(--ink-2);white-space:nowrap;text-align:center;border-left:2px solid var(--line);background:var(--surface-2)}
+.mdT2 input.ti[type=date]{width:128px}
+.mdT2 select.ti{min-width:72px}
+.mdT2 td.ack select.ti{min-width:116px}
+.mdT2 td.st select.ti{min-width:96px}.mdT2 td.cls select.ti{min-width:64px}
+.mdT2 td.ms select.ti{min-width:170px}
+.mdT2 input.rev{width:56px}
+.mdT2 input.rem{min-width:160px}
+.mdT2 .k{font-size:11px;font-weight:600}
+@media (min-width:900px){
+  .mdT2 .s0,.mdT2 .s1,.mdT2 .s2{position:sticky;z-index:2;background:var(--surface)}
+  .mdT2 thead .s0,.mdT2 thead .s1,.mdT2 thead .s2,.mdT2 .catrow .s0,.mdT2 .catrow .s1{background:var(--surface-2)}
+  .tw > table.mdT2 > thead > tr > th.s0,.tw > table.mdT2 > thead > tr > th.s1,.tw > table.mdT2 > thead > tr > th.s2{z-index:6!important;background:var(--surface-2)}
+  .mdT2 .s0{left:0;min-width:64px;max-width:64px}
+  .mdT2 .s1{left:64px;min-width:300px;max-width:300px}
+  .mdT2 .s2{left:364px;min-width:280px;max-width:280px;box-shadow:2px 0 0 var(--line)}
+  .mdT2 .catrow .s1{box-shadow:2px 0 0 var(--line)}
+}
+.mdT2 .s1 input{width:100%}.mdT2 .s2 input{width:100%}
+</style>
+<script>
+/* ================================================================
+   MDRL REGISTER — LENOG MDRL template columns          build 2026-11-02b
+   ----------------------------------------------------------------
+   Columns follow the client template (CP-…-PMG-MDR-0001):
+     Serial No. · P-EDMS DWG./DOC. NO. · Description · Acknowledgement Status · Latest Revision · Status ·
+     Classification Code · 1st…Nth Issue (SCH · Actual · Returned Date · Approved Code) · Remarks
+   Hub links kept beside them (needed by the checks, baseline and claims): Milestone · Finish date · File type.
+   · Columns: show / hide any column, whole issue, or one sub-column across every issue (per viewer, per project).
+   · Collapse: Document group, each issue, Hub links — a collapsed group shows a one-cell summary.
+   · Issue count: per project (p.plan.mdrl.nIss, default 8 like the template); "+ Issue column" adds the next one,
+     "− Remove" drops the last one only when it is empty on every document.
+   · Import reads the template by its HEADER NAMES, so the client layout (no File type / Finish date, 8 issues) and
+     the older LENOG layout (File type, 5 issues, Finish date) both import.
+   ================================================================ */
+const MDC_KEY = 'lenog.mdrlCols.v1';
+const MD_INFO = [['ack', 'Acknowledgement Status'], ['rev', 'Latest Revision'], ['st', 'Status'], ['cls', 'Classification Code']];
+const MD_SUB = [['sch', 'SCH'], ['act', 'Actual'], ['ret', 'Returned Date'], ['code', 'Approved Code']];
+const MD_HUB = [['ms', 'Milestone'], ['fin', 'Finish date'], ['ft', 'File type']];
+S.mdc = S.mdc || {}; S.mdcPop = false;
+function mdcStore(pid, v) { try { const j = JSON.parse(localStorage.getItem(MDC_KEY) || '{}'); if (v) j[pid] = v; return j[pid] || null; } catch (e) { return null; } }
+function mdcSave(pid) { try { const j = JSON.parse(localStorage.getItem(MDC_KEY) || '{}'); j[pid] = S.mdc[pid]; localStorage.setItem(MDC_KEY, JSON.stringify(j)); } catch (e) { } }
+function mdcOf(p) {
+  if (!S.mdc[p.id]) S.mdc[p.id] = mdcStore(p.id) || { hide: { ft: true }, col: null };
+  const c = S.mdc[p.id]; c.hide = c.hide || {};
+  if (!c.col) { const D = mdrlOf(p.id); c.col = {}; for (let i = 1; i < mdN(p.id); i++) if (!D.some(d => { const x = d.iss[i] || {}; return x.sch || x.act || x.ret || x.code; })) c.col['i' + i] = true; }
+  return c; }
+function mdcHide(pid, k, v) { const c = S.mdc[pid]; c.hide[k] = v; if (!v) delete c.hide[k]; mdcSave(pid); planRender(); }
+function mdcCol(pid, k) { const c = S.mdc[pid]; c.col[k] = !c.col[k]; mdcSave(pid); planRender(); }
+function mdcAll(pid, on) { const c = S.mdc[pid]; for (let i = 0; i < mdN(pid); i++) c.col['i' + i] = on; c.col.info = false; c.col.hub = false; mdcSave(pid); planRender(); }
+function mdcReset(pid) { S.mdc[pid] = { hide: { ft: true }, col: null }; mdcSave(pid); planRender(); }
+
+function mdIssAdd(pid) {
+  if (!canEdit(['Project Engineer', 'Project Services Coordinator'])) return toast('Blocked: the Project Engineer or Project Services maintains the MDRL');
+  const p = pById(pid), o = wfObj('mdrl', p), n = mdN(pid); o.nIss = n + 1; mdrlOf(pid).forEach(syncDoc);
+  if (S.mdc[pid] && S.mdc[pid].col) S.mdc[pid].col['i' + n] = false;
+  hist(pid, `MDRL: ${ordL(n)} issue column added (${n + 1} issue cycles)`); persist(); planRender(); toast(`${ordL(n)} Issue added`); }
+function mdIssDel(pid) {
+  if (!canEdit(['Project Engineer', 'Project Services Coordinator'])) return toast('Blocked: the Project Engineer or Project Services maintains the MDRL');
+  const p = pById(pid), o = wfObj('mdrl', p), n = mdN(pid), i = n - 1; if (n <= 1) return;
+  const used = mdrlOf(pid).filter(d => { const x = d.iss[i] || {}; return x.sch || x.act || x.ret || x.code; });
+  if (used.length) return toast(`Blocked: the ${ordL(i)} issue has dates or codes on ${used.length} document(s) — clear them first`);
+  o.nIss = i; mdrlOf(pid).forEach(d => { d.iss = d.iss.slice(0, i); }); hist(pid, `MDRL: ${ordL(i)} issue column removed (${i} issue cycles)`); persist(); planRender(); }
+/* cell edits save in place — the register can hold thousands of cells, so only the checks panel is redrawn */
+function mdHdrFix() { const t = document.querySelector('.mdT2'), r = t && t.tHead && t.tHead.rows[0]; if (r) t.style.setProperty('--mdh1', r.getBoundingClientRect().height + 'px'); }
+function mdChkRefresh(pid) { const el = document.getElementById('mdChk'); if (el) el.innerHTML = chkList(mdrlChecks(pById(pid))); }
+function mdFinCls(d) { const m = blMs(d.pid).find(x => x.id === d.ms), el = document.getElementById(`md_${d.id}_finish`); if (el) el.classList.toggle('bad', !!(m && d.finish && d.finish > m.e)); }
+function mdSet3(id, k, v) { const d = DB.mdrl.find(x => x.id === id); if (!d) return; v = typeof v === 'string' && k !== 'ms' ? v.trim() : v; d[k] = k === 'ms' ? (v ? +v : null) : v; syncDoc(d); if (k === 'ms' || k === 'finish') mdFinCls(d); persist(); mdChkRefresh(d.pid); }
+function mdIss(id, i, k, v) {
+  const d = DB.mdrl.find(x => x.id === id); if (!d) return; if (!d.iss[i]) syncDoc(d); const c = d.iss[i], $i = (j, kk) => document.getElementById(`md_${id}_${j}_${kk}`), ack = () => { const e = document.getElementById(`md_${id}_ack`); if (e) e.value = d.ack; };
+  if (k === 'ret' && v && c.act && v < c.act) { const e = $i(i, 'ret'); if (e) e.value = c.ret || ''; return toast('Blocked: returned date cannot be before the issue date'); }
+  if (k === 'act' && v && c.ret && c.ret < v) { const e = $i(i, 'act'); if (e) e.value = c.act || ''; return toast('Blocked: the issue date cannot be after the returned date'); }
+  c[k] = v;
+  if (k === 'act' && v && d.ack === 'Not Started') { d.ack = 'In-Progress'; ack(); }
+  if (k === 'code' && isResub(v) && i < d.iss.length - 1 && !d.iss[i + 1].sch && c.ret) { d.iss[i + 1].sch = addDays(c.ret, CFG.resubmitDays); const e = $i(i + 1, 'sch'); if (e) e.value = d.iss[i + 1].sch; toast(`${ordL(i + 1)} issue scheduled ${fmtD(d.iss[i + 1].sch)} (${CFG.resubmitDays} days after return)`); }
+  if (k === 'code' && ['CODE 1', 'CODE 4'].includes(v)) { d.ack = 'Completed'; ack(); }
+  if (k === 'act' && v && i > 0 && !d.iss[i - 1].ret) toast(`Note: the ${ordL(i - 1)} issue has no returned date yet`);
+  syncDoc(d); hist(d.pid, `MDRL: ${d.no || d.sn} ${ordL(i)} issue ${{ sch: 'SCH', act: 'actual', ret: 'returned', code: 'code' }[k]} → ${v ? (k === 'code' ? v : fmtD(v)) : 'cleared'}`); persist(); mdChkRefresh(d.pid); }
+
+const __mdrlRoute = ROUTES.mdrl;
+ROUTES.mdrl = (id) => {
+  const c = planCtx('mdrl', id); if (!c.p) return __mdrlRoute(id);
+  const p = c.p; renumber(p.id); setTimeout(mdHdrFix, 0); mdrlOf(p.id).forEach(d => { if (!d.iss || d.iss.length < mdN(p.id)) syncDoc(d); });
+  const D = mdrlOf(p.id), ms = blMs(p.id), o = wfObj('mdrl', p), ed = editOpen('mdrl', p) && o.status !== 'CPO Approved' && !o.skip && canEdit(['Project Engineer']);
+  const canIss = !o.skip && canEdit(['Project Engineer', 'Project Services Coordinator']), N = mdN(p.id), cf = mdcOf(p), H = cf.hide, C = cf.col;
+  const cats = mdCats(p.id), q = s => String(s == null ? '' : s);
+  const sel = (idx, arr, v, fn, blank) => `<select class="ti" id="${idx}" onchange="${fn}">${blank ? `<option value="">${blank}</option>` : ''}${arr.map(x => Array.isArray(x) ? `<option value="${x[0]}" ${String(x[0]) === String(v) ? 'selected' : ''}>${esc(x[1])}</option>` : `<option ${x === v ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>`;
+  const inp = (idx, v, type, fn, cls = '') => `<input class="ti ${cls}" id="${idx}" type="${type}" value="${esc(q(v))}" onchange="${fn}">`;
+  /* visible structure */
+  const info = MD_INFO.filter(([k]) => !H[k]), subs = MD_SUB.filter(([k]) => !H['sub_' + k]), hub = MD_HUB.filter(([k]) => !H[k]);
+  const issues = [...Array(N).keys()].filter(i => !H['i' + i]);
+  const nCols = 3 + (info.length ? (C.info ? 1 : info.length) : 0) + issues.reduce((a, i) => a + (C['i' + i] || !subs.length ? 1 : subs.length), 0) + (H.rem ? 0 : 1) + (hub.length ? (C.hub ? 1 : hub.length) : 0) + (ed ? 1 : 0);
+  const nHidden = Object.keys(H).filter(k => H[k]).length;
+  const gbtn = (k, open) => `<button type="button" onclick="mdcCol(${p.id},'${k}')" title="${open ? 'Collapse' : 'Expand'}" aria-expanded="${open}">${open ? '▾' : '▸'}</button>`;
+  /* header */
+  let h1 = `<th rowspan="2" class="s0">Serial No.</th><th rowspan="2" class="s1">P-EDMS DWG./DOC. NO.</th><th rowspan="2" class="s2">Description</th>`, h2 = '';
+  if (info.length) { if (C.info) h1 += `<th rowspan="2" class="col">Document ${gbtn('info', false)}</th>`; else { h1 += `<th colspan="${info.length}" class="grp">Document ${gbtn('info', true)}</th>`; h2 += info.map(([, l], j) => `<th class="${j ? '' : 'gs'}">${l}</th>`).join(''); } }
+  issues.forEach(i => { if (C['i' + i] || !subs.length) h1 += `<th rowspan="2" class="col">${ordL(i)}<br>Issue ${subs.length ? gbtn('i' + i, false) : ''}</th>`; else { h1 += `<th colspan="${subs.length}" class="grp">${ordL(i)} Issue ${gbtn('i' + i, true)}</th>`; h2 += subs.map(([, l], j) => `<th class="${j ? '' : 'gs'}">${l}</th>`).join(''); } });
+  if (!H.rem) h1 += `<th rowspan="2" class="gs" style="min-width:160px">Remarks</th>`;
+  if (hub.length) { if (C.hub) h1 += `<th rowspan="2" class="col">Hub links ${gbtn('hub', false)}</th>`; else { h1 += `<th colspan="${hub.length}" class="grp" title="Not in the client template — used by the checks, the document baseline and claims">Hub links ${gbtn('hub', true)}</th>`; h2 += hub.map(([, l], j) => `<th class="${j ? '' : 'gs'}">${l}</th>`).join(''); } }
+  if (ed) h1 += `<th rowspan="2"></th>`;
+  /* cells */
+  const issSum = x => x.code ? `<span class="k" title="${esc(CODE_TXT[x.code] || '')}">${esc(x.code)}</span>` : x.ret ? `Ret ${fmtD(x.ret)}` : x.act ? `Iss ${fmtD(x.act)}` : x.sch ? `<span class="muted">Sch ${fmtD(x.sch)}</span>` : '<span class="muted">—</span>';
+  const issTip = (i, x) => `${ordL(i)} issue — SCH ${x.sch ? fmtD(x.sch) : '—'} · Actual ${x.act ? fmtD(x.act) : '—'} · Returned ${x.ret ? fmtD(x.ret) : '—'} · Code ${x.code || '—'}`;
+  const row = d => { const m = ms.find(x => x.id === d.ms); let r = `<td class="mono s0">${esc(d.sn || '')}</td>`;
+    r += ed ? `<td class="ed s1">${inp(`md_${d.id}_no`, d.no, 'text', `mdSet3(${d.id},'no',this.value)`, 'mono')}</td><td class="ed s2">${inp(`md_${d.id}_title`, d.title, 'text', `mdSet3(${d.id},'title',this.value)`)}</td>`
+      : `<td class="mono small s1">${esc(d.no)}</td><td class="s2">${esc(d.title)}</td>`;
+    if (info.length) { if (C.info) r += `<td class="cz" title="${esc(`Ack: ${d.ack || '—'} · Rev ${q(d.rev) || '—'} · Status ${d.st || '—'} · Class ${d.cls || '—'}`)}">${esc(d.st || '—')} · R${esc(q(d.rev) || '—')}</td>`;
+      else info.forEach(([k], j) => { const g = j ? '' : ' gs'; r += ed ? `<td class="ed ${k}${g}">${k === 'ack' ? sel(`md_${d.id}_ack`, MD_ACK, d.ack, `mdSet3(${d.id},'ack',this.value)`) : k === 'rev' ? inp(`md_${d.id}_rev`, d.rev, 'text', `mdSet3(${d.id},'rev',this.value)`, 'rev') : k === 'st' ? sel(`md_${d.id}_st`, MD_ST, d.st, `mdSet3(${d.id},'st',this.value)`, '—') : sel(`md_${d.id}_cls`, MD_CLS, d.cls, `mdSet3(${d.id},'cls',this.value)`, '—')}</td>`
+        : `<td class="small${g}">${esc(q(d[k]) || '—')}</td>`; }); }
+    issues.forEach(i => { const x = d.iss[i] || {}; if (C['i' + i] || !subs.length) { r += `<td class="cz" title="${esc(issTip(i, x))}">${issSum(x)}</td>`; return; }
+      subs.forEach(([k], j) => { const g = j ? '' : ' gs'; r += ed ? `<td class="ed${g}">${k === 'code' ? sel(`md_${d.id}_${i}_code`, MD_CODE, x.code, `mdIss(${d.id},${i},'code',this.value)`, '—') : inp(`md_${d.id}_${i}_${k}`, x[k], 'date', `mdIss(${d.id},${i},'${k}',this.value)`)}</td>`
+        : `<td class="small${g}" style="white-space:nowrap">${k === 'code' ? (x.code ? `<span class="k" title="${esc(CODE_TXT[x.code] || '')}">${esc(x.code)}</span>` : '—') : x[k] ? fmtD(x[k]) : '—'}</td>`; }); });
+    if (!H.rem) r += ed ? `<td class="ed gs">${inp(`md_${d.id}_remarks`, d.remarks, 'text', `mdSet3(${d.id},'remarks',this.value)`, 'rem')}</td>` : `<td class="small gs">${esc(d.remarks || '')}</td>`;
+    if (hub.length) { if (C.hub) r += `<td class="cz">${m ? esc(m.wbs) : '<span class="tag x">no milestone</span>'}${d.finish ? ' · ' + fmtD(d.finish) : ''}</td>`;
+      else hub.forEach(([k], j) => { const g = j ? '' : ' gs'; r += k === 'ms' ? (ed ? `<td class="ed ms${g}">${sel(`md_${d.id}_ms`, ms.map(x => [x.id, x.wbs + ' ' + x.name]), d.ms, `mdSet3(${d.id},'ms',this.value)`, '— milestone —')}</td>` : `<td class="small${g}">${m ? m.wbs + ' ' + esc(m.name) : '<span class="tag x">no milestone</span>'}</td>`)
+        : k === 'fin' ? (ed ? `<td class="ed${g}">${inp(`md_${d.id}_finish`, d.finish, 'date', `mdSet3(${d.id},'finish',this.value)`, m && d.finish > m.e ? 'bad' : '')}</td>` : `<td class="small${g}">${fmtD(d.finish)}</td>`)
+        : (ed ? `<td class="ed${g}">${sel(`md_${d.id}_ftype`, MD_FTYPE, d.ftype, `mdSet3(${d.id},'ftype',this.value)`, '—')}</td>` : `<td class="small${g}">${esc(d.ftype || '—')}</td>`); }); }
+    if (ed) r += `<td><button class="xbtn" onclick="mdOp2('del',${d.id})" aria-label="Remove document">×</button></td>`;
+    return `<tr>${r}</tr>`; };
+  /* column chooser */
+  const ck = (k, l, on) => `<label><input type="checkbox" ${on ? 'checked' : ''} onchange="mdcHide(${p.id},'${k}',!this.checked)">${esc(l)}</label>`;
+  const pop = `<details class="mdcols" ${S.mdcPop ? 'open' : ''} ontoggle="S.mdcPop=this.open"><summary class="btn sm">Columns${nHidden ? ` · ${nHidden} hidden` : ''} ▾</summary><div class="mdpop">
+      <h4>Document</h4><div class="g">${MD_INFO.map(([k, l]) => ck(k, l, !H[k])).join('')}${ck('rem', 'Remarks', !H.rem)}</div>
+      <h4>Issues</h4><div class="g">${[...Array(N).keys()].map(i => ck('i' + i, ordL(i) + ' Issue', !H['i' + i])).join('')}</div>
+      <h4>In every issue</h4><div class="g">${MD_SUB.map(([k, l]) => ck('sub_' + k, l, !H['sub_' + k])).join('')}</div>
+      <h4>Hub links (not in the client template)</h4><div class="g">${MD_HUB.map(([k, l]) => ck(k, l, !H[k])).join('')}</div>
+      <div class="btnrow" style="margin:0"><button class="btn sm" onclick="mdcReset(${p.id})">Reset to default</button><span class="sp"></span><button class="btn sm pri" onclick="S.mdcPop=false;planRender()">Done</button></div></div></details>`;
+  const last = N - 1, lastUsed = D.some(d => { const x = d.iss[last] || {}; return x.sch || x.act || x.ret || x.code; });
+  const bar = `<div class="mdbar">${pop}<button class="btn sm" onclick="mdcAll(${p.id},false)">Expand all</button><button class="btn sm" onclick="mdcAll(${p.id},true)">Collapse all issues</button><span class="small muted">${N} issue cycles · click ▾ / ▸ on a group to collapse or expand it</span><span class="sp"></span>
+      ${canIss ? `<button class="btn sm" onclick="mdIssAdd(${p.id})">+ Issue column</button>${N > 1 && !lastUsed ? `<button class="btn sm" onclick="mdIssDel(${p.id})" title="Only an issue with no dates or codes can be removed">− Remove ${ordL(last)} Issue</button>` : ''}` : ''}</div>`;
+  const catLbl = ct => { const n = catNo(p.id, ct); return n && !String(ct).startsWith(n) ? `${n}&nbsp;&nbsp;${esc(ct)}` : esc(ct); };
+  return planHead(p, 'Project Delivery → Project Services → Client', 'MDRL', `Establish the register in the <b>LENOG MDRL template</b> — key it in here or build it in Excel and <b>import</b>. Columns follow the template; use <b>Columns</b> to show or hide them and ▾ / ▸ to collapse a group. Each document is tied to a baseline milestone. After client approval the 1st-issue SCH and finish dates become the <b>document baseline</b>, and the register moves to <a href="#/docs/${p.id}">Document Control</a> for execution tracking.`, 'mdrl') +
+    `<div class="grid g-32">${card('MDRL approval', (o.skip ? '' : wfBox('mdrl', p)) + mdrlWaiveUI(p, o) + (o.status === 'Client Approved' ? `<div class="info-box" style="margin-top:8px">Baseline approved — track submissions, kick-backs and acceptance in <a href="#/docs/${p.id}">MDRL Tracking →</a></div>` : ''), { note: 'PE → PSC → client' })}${card('Checks', `<div id="mdChk">${chkList(mdrlChecks(p))}</div>`)}</div>
+    <div class="card mt"><div class="hd"><h3>Register</h3><span class="small muted">${D.length} documents · ${cats.length} categories</span><span class="sp"></span>
+      ${ed ? `<button class="btn sm pri" onclick="mdImportOpen(${p.id},'plan')">Import MDRL template (.xlsx)</button>` : ''}</div>
+      ${ed ? '' : `<div class="bd" style="padding-bottom:0"><div class="lockbar">🔒 ${canEdit(['Project Engineer']) ? 'MDRL is ' + o.status.toLowerCase() + '. Use Document Control for execution updates, or "Revise MDRL" to change the baseline.' : 'Only the Project Engineer edits the MDRL.'}</div></div>`}
+      ${bar}
+      <div class="tw" style="margin-top:10px"><table class="t mdT2"><thead><tr>${h1}</tr>${h2 ? `<tr>${h2}</tr>` : ''}</thead><tbody>
+      ${cats.map(ct => `<tr class="catrow"><td class="s0"></td><td class="s1" colspan="2">${catLbl(ct)}${ed ? ` <button class="btn sm" style="margin-left:8px" onclick="mdOp2('add',${p.id},'${esc(ct).replace(/'/g, '&#39;')}')">+ Doc</button>` : ''}</td><td colspan="${nCols - 3}"></td></tr>` + D.filter(d => d.cat === ct).map(row).join('')).join('') || `<tr><td colspan="${nCols}" class="empty">No documents yet — import the MDRL template or add a category below.</td></tr>`}
+      </tbody></table></div>
+      ${ed ? `<div class="bd"><div class="btnrow" style="margin:0"><select class="ti" id="mdNewCat" style="width:auto">${MDRL_CAT.map(c => `<option>${esc(c)}</option>`).join('')}</select><button class="btn" onclick="mdOp2('add',${p.id},$('#mdNewCat').value)">+ Document in category</button><span class="small muted" style="align-self:center">Categories and dropdowns are maintained in <a href="#/master/mdrlCat">Setup → Master Data</a>.</span></div></div>` : ''}</div>`;
+};
+/* new documents start blank on file type (the client template has none) */
+const __mdOp2 = mdOp2;
+mdOp2 = function (op, a, cat) { const before = DB.mdrl.length; __mdOp2(op, a, cat); if (op === 'add' && DB.mdrl.length > before) { const d = DB.mdrl[DB.mdrl.length - 1]; d.ftype = ''; syncDoc(d); persist(); } };
+
+/* ---------- IMPORT — read the template by header names ---------- */
+const mdBlankish = v => v == null || (typeof v === 'string' && /^\s*-*\s*$/.test(v));
+parseMdrl = function (rows) {
+  const W = [], docs = [], meta = {}, bad = [], S0 = v => String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
+  const h = rows.findIndex(r => r && r.slice(0, 4).some(x => /P-?\s*EDMS|DWG\.?\s*\/?\s*DOC|DOC(UMENT)?\.?\s*NO/i.test(S0(x))));
+  if (h < 0) return { err: 'Header row "P-EDMS DWG./DOC. NO." not found — is this the LENOG MDRL template?' };
+  const HR = rows[h] || [], col = re => HR.findIndex(x => re.test(S0(x)));
+  rows.slice(0, h).forEach(r => { const k = S0((r || [])[0]).toUpperCase(), v = S0((r || []).slice(1).find(x => x != null && x !== '')).replace(/^\s*:\s*/, ''); if (/PROJECT TITLE/.test(k)) meta.title = v; if (/^CLIENT/.test(k)) meta.client = v; if (/CONTRACT/.test(k)) meta.contract = v; });
+  const iNo = col(/P-?\s*EDMS|DWG\.?\s*\/?\s*DOC|DOC(UMENT)?\.?\s*NO/i), iSn = (() => { const c = col(/serial|s\s*\/\s*no/i); return c >= 0 ? c : 0; })(), iDesc = col(/description|title/i),
+    iFt = col(/file\s*type/i), iAck = col(/acknowledg/i), iRev = col(/latest\s*rev|^rev/i), iSt = col(/^status$/i), iCls = col(/classif/i), iRem = col(/remark/i), iFin = col(/finish/i);
+  /* issue groups: "1st Issue" … in the header row or the rows under it; sub-columns by name, else SCH · Actual · Returned · Code */
+  let G = [], hdrEnd = h;
+  for (let r = h; r <= Math.min(h + 2, rows.length - 1); r++) (rows[r] || []).forEach((x, c) => { const m = S0(x).match(/^(\d+)\s*(st|nd|rd|th)\s*issue/i); if (m) { G.push({ n: +m[1], c }); hdrEnd = Math.max(hdrEnd, r); } });
+  G = G.sort((a, b) => a.n - b.n).filter((g, i, a) => !i || a[i - 1].n !== g.n);
+  const subRow = rows[hdrEnd + 1] || [], isSub = subRow.some(x => /^(sch|actual)$/i.test(S0(x)));
+  if (isSub) hdrEnd++;
+  G.forEach((g, gi) => { const end = gi < G.length - 1 ? G[gi + 1].c : g.c + 4, pick = (re, off) => { for (let c = g.c; c < end; c++) if (re.test(S0(subRow[c]))) return c; return g.c + off; };
+    g.sch = isSub ? pick(/^sch/i, 0) : g.c; g.act = isSub ? pick(/actual|^iss/i, 1) : g.c + 1; g.ret = isSub ? pick(/return|rtn/i, 2) : g.c + 2; g.code = isSub ? pick(/code|approv/i, 3) : g.c + 3; });
+  if (!G.length) W.push('No "1st Issue … Nth Issue" columns found — only document details were imported');
+  if (iDesc < 0) return { err: 'Column "Description" not found in the header row' };
+  const has = { ft: iFt >= 0, fin: iFin >= 0 };
+  let cat = null, catN = '', ord = 0;
+  const numTxt = v => v == null || v === '' ? '' : typeof v === 'number' ? String(+v.toFixed(4)) : S0(v);
+  for (let i = hdrEnd + 1; i < rows.length; i++) { const r = rows[i] || [], no = S0(r[iNo]), desc = S0(r[iDesc]);
+    if (!no && !desc) continue;
+    if (!no && desc) { cat = desc.toUpperCase(); catN = numTxt(r[iSn]).replace(/\.0+$/, ''); if (catN && !/^\d+(\.\d+)*$/.test(catN)) catN = ''; continue; }
+    if (!cat) { cat = 'UNCATEGORISED'; W.push('Documents found before any category row — placed under UNCATEGORISED'); }
+    const notes = [], dt = (v, what) => { if (mdBlankish(v)) return ''; const x = xDate(v); if (String(x).startsWith('?')) { const t = S0(x.slice(1)); bad.push(`Row ${i + 1}: ${what} "${t}" is not a date — moved to Remarks`); if (!/^[.\s]+$/.test(t)) notes.push(`${what}: ${t}`); return ''; } return x; };
+    const iss = G.map(g => { const lb = ordL(g.n - 1) + ' issue'; let code = r[g.code]; if (code instanceof Date || typeof code === 'number') { const t = code instanceof Date ? fmtD(xDate(code)) : String(code); bad.push(`Row ${i + 1}: ${lb} approved code holds "${t}" — moved to Remarks`); notes.push(`${lb} code: ${t}`); code = ''; }
+      code = mdBlankish(code) ? '' : normIn(code, MD_CODE); if (String(code).startsWith('?')) { bad.push(`Row ${i + 1}: ${lb} code "${code.slice(1)}" is not a valid approval code — moved to Remarks`); notes.push(`${lb} code: ${code.slice(1)}`); code = ''; }
+      const c = { sch: dt(r[g.sch], lb + ' SCH'), act: dt(r[g.act], lb + ' actual'), ret: dt(r[g.ret], lb + ' returned'), code }; if (c.ret && c.act && c.ret < c.act) bad.push(`Row ${i + 1}: ${lb} returned before it was issued`); return c; });
+    const nIss = G.length ? Math.max(...G.map(g => g.n)) : 0, full = blankIss(nIss); G.forEach((g, k) => full[g.n - 1] = iss[k]);
+    const v = (ix, arr) => ix < 0 || mdBlankish(r[ix]) ? '' : arr ? normIn(r[ix], arr) : S0(r[ix]);
+    const d = { row: i + 1, fileSn: r[iSn], cat, catN, ord: ++ord, no, title: desc, ftype: v(iFt, MD_FTYPE), ack: v(iAck, MD_ACK) || 'Not Started', rev: iRev < 0 || r[iRev] == null ? '' : S0(r[iRev]), st: v(iSt, MD_ST), cls: v(iCls, MD_CLS), iss: full, finish: iFin >= 0 ? dt(r[iFin], 'finish date') : '', remarks: v(iRem) };
+    [['ftype', 'File type'], ['ack', 'Acknowledgement'], ['st', 'Status'], ['cls', 'Classification']].forEach(([k, l]) => { if (String(d[k]).startsWith('?')) { bad.push(`Row ${d.row}: ${l} "${d[k].slice(1)}" is not in the dropdown list — moved to Remarks`); notes.push(`${l}: ${d[k].slice(1)}`); d[k] = k === 'ack' ? 'Not Started' : ''; } });
+    if (notes.length) d.remarks = [d.remarks].concat(notes.map(n => `[${n}]`)).filter(Boolean).join(' ');
+    docs.push(d); }
+  const seen = {}; docs.forEach(d => { const k = d.no.toUpperCase(); if (seen[k]) bad.push(`Row ${d.row}: doc no. ${d.no} duplicates row ${seen[k]}`); else seen[k] = d.row; });
+  const cats = [...new Set(docs.map(d => d.cat))];
+  /* preview numbering — same rule as renumber() */
+  const num = c => { const d = docs.find(x => x.cat === c && x.catN); if (d) return d.catN; const m = c.match(/^(\d+(?:\.\d+)*)[\s.]/); return m ? m[1].replace(/\.0+$/, '') : null; }, any = cats.some(num), k = {}; let prev = null;
+  cats.forEach((c, ci) => { const b = num(c) || (any && prev) || String(ci + 1); prev = b; docs.filter(d => d.cat === c).forEach(d => d.sn = `${b}.${k[b] = (k[b] || 0) + 1}`); });
+  const ren = docs.filter(d => d.fileSn != null && d.fileSn !== '' && String(d.fileSn) !== d.sn && Number(d.fileSn) !== Number(d.sn)).length;
+  if (ren) W.push(`Serial No. set by position under each heading for ${ren} row(s) (Excel stores 3.30 as 3.3, and the file has gaps)`);
+  if (!has.ft) W.push('The file has no File type column — existing file types are kept, new documents are left blank');
+  if (!has.fin) W.push('The file has no Finish date column — existing finish dates are kept; set the rest on the MDRL page');
+  return { meta, docs, cats, W, bad, nIss: G.length ? Math.max(...G.map(g => g.n)) : 0, has };
+};
+const __mdImportOpen = mdImportOpen;
+mdImportOpen = function (pid, mode) { __mdImportOpen(pid, mode); const t = $('#mdiDrop .small.muted'); if (t) t.textContent = 'Sheet "MDRL" · columns are found by their header names: Serial No. | P-EDMS DWG./DOC. NO. | Description | Acknowledgement Status | Latest Revision | Status | Classification Code | 1st … Nth Issue (SCH, Actual, Returned Date, Approved Code) | Remarks. File type, Milestone and Finish date are optional. Any number of issues is read.'; };
+mdImportApply = function () {
+  const p = pById(MDI.pid), r = MDI.res; if (!r || r.err) return;
+  const o = wfObj('mdrl', p); if (r.nIss > mdN(p.id)) o.nIss = r.nIss;
+  r.cats.filter(c => !MDRL_CAT.includes(c)).forEach(c => { MDRL_CAT.push(c); DB.hist.push({ pid: 0, d: CFG.TODAY, by: actor(), a: `MDRL document categories: added "${c}" (from ${MDI.file})` }); });
+  const old = Object.fromEntries(mdrlOf(p.id).map(d => [d.no.toUpperCase(), d]));
+  let nid = Math.max(0, ...DB.mdrl.map(x => x.id));
+  const mk = d => { const was = old[d.no.toUpperCase()] || {}; return syncDoc({ id: ++nid, pid: p.id, cat: d.cat, catN: d.catN, ord: d.ord, sn: d.sn, no: d.no, title: d.title, ftype: r.has.ft ? d.ftype : (was.ftype || ''), ack: d.ack, rev: d.rev, st: d.st, cls: d.cls, iss: d.iss, finish: r.has.fin ? d.finish : (was.finish || ''), remarks: d.remarks, ms: was.ms || null, resp: 'Project Engineer' }); };
+  if (MDI.mode === 'plan') {
+    DB.mdrl = DB.mdrl.filter(d => d.pid !== p.id); r.docs.forEach(d => DB.mdrl.push(mk(d)));
+    hist(p.id, `MDRL: imported ${r.docs.length} documents in ${r.cats.length} categories, ${mdN(p.id)} issue cycles, from ${MDI.file}${r.bad.length ? ` (${r.bad.length} values cleared)` : ''}`); toast(`${r.docs.length} documents imported — link milestones${r.has.fin ? '' : ' and finish dates'} next`);
+  } else {
+    let n = 0; MDI.plan.upd.forEach(src => { const d = mdrlOf(p.id).find(x => x.no.toUpperCase() === src.no.toUpperCase()); syncDoc(d); ['ack', 'rev', 'st', 'cls', 'remarks'].forEach(k => { if (src[k] !== '' && src[k] != null) d[k] = src[k]; }); if (r.has.ft && src.ftype) d.ftype = src.ftype; if (r.has.fin && src.finish) d.finish = src.finish; if (src.catN && !d.catN) d.catN = src.catN; src.iss.forEach((c, i) => { if (!d.iss[i]) return; ['sch', 'act', 'ret', 'code'].forEach(k => { if (c[k]) d.iss[i][k] = c[k]; }); }); syncDoc(d); n++; });
+    MDI.plan.add.forEach(d => { const x = mk(d); x.added = true; x.ord = 1000 + x.id; DB.mdrl.push(x); });
+    hist(p.id, `Document Control: status update imported from ${MDI.file} — ${n} updated${MDI.plan.add.length ? `, ${MDI.plan.add.length} added after baseline` : ''}`); toast(`${n} documents updated${MDI.plan.add.length ? ` · ${MDI.plan.add.length} flagged as added after baseline` : ''}`);
+  }
+  if (S.mdc[p.id]) S.mdc[p.id].col = null;
+  renumber(p.id); persist(); closeModal(); MDI = null; planRender();
+};
+/* Document Control keeps its numbering in step too */
+const __docsRoute = ROUTES.docs;
+ROUTES.docs = (id) => { const c = planCtx('docs', id); if (c.p) { renumber(c.p.id); mdrlOf(c.p.id).forEach(d => { if (!d.iss || d.iss.length < mdN(c.p.id)) syncDoc(d); }); } return __docsRoute(id); };
+</script>
+
+
+
+
+
+
+
 <script>
 /* BM dictionary: English phrase (numbers as #) -> Bahasa Malaysia. Machine-written; edit values freely. */
 const BM = {"\"#\" added — it is now in every discipline dropdown":"\"#\" ditambah — kini ada dalam setiap senarai juntai bawah disiplin",
@@ -20691,6 +20944,47 @@ const BM = {"\"#\" added — it is now in every discipline dropdown":"\"#\" dita
 "🔒 Only the Project Services Coordinator, Project Control, Project Engineer and HSE Officer edit personnel. IC numbers are masked.":"🔒 Hanya Project Services Coordinator, Project Control, Project Engineer dan HSE Officer menyunting kakitangan. Nombor IC disembunyikan.",
 "Only the Project Services Coordinator, Project Control, Project Engineer and HSE Officer edit personnel. IC numbers are masked.":"Hanya Project Services Coordinator, Project Control, Project Engineer dan HSE Officer menyunting kakitangan. Nombor IC disembunyikan.",
 "Schedule, cost ledger, SOR pricing, progress updates, CFS and ERP imports. Also holds every Project Services Coordinator permission (POs, MDRL, milestones, documents, manpower readiness).":"Jadual, lejer kos, harga SOR, kemas kini kemajuan, import CFS dan ERP. Juga memegang semua kebenaran Project Services Coordinator (PO, MDRL, pencapaian, dokumen, kesediaan tenaga kerja).",
+"Serial No.":"No. Siri",
+"P-EDMS DWG./DOC. NO.":"NO. LUKISAN/DOK. P-EDMS",
+"Acknowledgement Status":"Status Perakuan Penerimaan",
+"Latest Revision":"Semakan Terkini",
+"Classification Code":"Kod Pengelasan",
+"Returned Date":"Tarikh Dikembalikan",
+"Approved Code":"Kod Diluluskan",
+"Hub links":"Pautan Hub",
+"#st Issue":"Isu ke-#",
+"#nd Issue":"Isu ke-#",
+"#rd Issue":"Isu ke-#",
+"#th Issue":"Isu ke-#",
+"#st":"Ke-#",
+"#nd":"Ke-#",
+"#rd":"Ke-#",
+"#th":"Ke-#",
+"Issue":"Isu",
+"Collapse all issues":"Runtuhkan semua isu",
+"+ Issue column":"+ Lajur isu",
+"Done":"Selesai",
+"Issues":"Isu",
+"In every issue":"Dalam setiap isu",
+"Hub links (not in the client template)":"Pautan Hub (tiada dalam templat klien)",
+"# issue cycles · click ▾ / ▸ on a group to collapse or expand it":"# kitaran isu · klik ▾ / ▸ pada kumpulan untuk meruntuhkan atau mengembangkannya",
+"Columns · # hidden ▾":"Lajur · # tersembunyi ▾",
+"Columns ▾":"Lajur ▾",
+"− Remove #st Issue":"− Buang Isu ke-#",
+"− Remove #nd Issue":"− Buang Isu ke-#",
+"− Remove #rd Issue":"− Buang Isu ke-#",
+"− Remove #th Issue":"− Buang Isu ke-#",
+"Only an issue with no dates or codes can be removed":"Hanya isu tanpa tarikh atau kod boleh dibuang",
+"Not in the client template — used by the checks, the document baseline and claims":"Tiada dalam templat klien — digunakan oleh semakan, garis dasar dokumen dan tuntutan",
+"Every document has milestone, 1st-issue SCH and finish date":"Setiap dokumen mempunyai pencapaian, SCH isu pertama dan tarikh siap",
+"Not Started":"Belum Bermula",
+"To Resubmit":"Untuk Dihantar Semula",
+"To resubmit — revise & resubmit":"Untuk dihantar semula — semak & hantar semula",
+"moved to Remarks, rest imported":"dipindahkan ke Catatan, selebihnya diimport",
+"The file has no File type column — existing file types are kept, new documents are left blank":"Fail tiada lajur Jenis fail — jenis fail sedia ada dikekalkan, dokumen baharu dibiarkan kosong",
+"The file has no Finish date column — existing finish dates are kept; set the rest on the MDRL page":"Fail tiada lajur Tarikh siap — tarikh siap sedia ada dikekalkan; tetapkan selebihnya di halaman MDRL",
+"Blocked: the Project Engineer or Project Services maintains the MDRL":"Disekat: Project Engineer atau Project Services menyelenggara MDRL",
+"Blocked: the issue date cannot be after the returned date":"Disekat: tarikh isu tidak boleh selepas tarikh dikembalikan",
 "Viewing as Project Manager":"Melihat sebagai Project Manager",
 "Viewing as Project Engineer":"Melihat sebagai Project Engineer",
 "Viewing as Project Supervisor":"Melihat sebagai Project Supervisor",
