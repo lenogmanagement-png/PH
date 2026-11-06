@@ -486,7 +486,7 @@ const CFG = {
      overdue alerts, update cadence, the S-curve as-of point, document ageing,
      the LAP week and every watch list — so it must be the real date, in Labuan
      time, not the machine's UTC date and not a frozen prototype constant. */
-  BUILD: '2026-11-02b',      /* shown in Setup and on the as-of badge — check this after a republish */
+  BUILD: '2026-11-06c',      /* shown in Setup and on the as-of badge — check this after a republish */
   TODAY: (() => {
     try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur' }).format(new Date()); }
     catch (e) { return new Date(Date.now() + 288e5).toISOString().slice(0, 10); }   /* UTC+8, no DST in Malaysia */
@@ -1221,7 +1221,7 @@ ROUTES.cockpit = (id) => {
     <div class="grid g2 mt">
       ${card('How the numbers are derived', `<div class="lin">
         <div class="row"><b>Progress</b><span class="f">Σ(weight × milestone %) ÷ Σ weight = ${ms.map(x => x.w + '×' + x.prog + '%').join(' + ') || '—'}</span><span class="r">${pct(m.actual)}</span></div>
-        <div class="row"><b>Planned</b><span class="f">Σ(weight × elapsed share of each milestone window at ${fmtD(CFG.TODAY)})</span><span class="r">${pct(m.planned)}</span></div>
+        <div class="row"><b>Planned</b><span class="f">Σ(milestone weight × planned share at ${fmtD(CFG.TODAY)}) · ${typeof planBasisTxt === 'function' ? planBasisTxt(p) : ''}</span><span class="r">${pct(m.planned)}</span></div>
         <div class="row"><b>SPI</b><span class="f">actual ÷ planned = ${pct(m.actual)} ÷ ${pct(m.planned)}</span><span class="r ${spiCls(m.spi)}">${x2(m.spi)}</span></div>
         <div class="row fin"><b>Spent</b><span class="f">ERP ${RMc(m.erp)} + Manpower ${RMc(m.mp)} + MISC ${RMc(m.misc)} (ERP Approved + HR payroll + MISC PM-approved · ${RMc(m.pending)} committed / pending excluded)</span><span class="r">${RMc(m.spent)}</span></div>
         <div class="row fin"><b>CPI</b><span class="f">${m.baselineOK ? `EV ÷ spent = (${RMc(m.budget)} × ${pct(m.actual)}) ÷ ${RMc(m.spent)}` : 'withheld — baseline not locked'}</span><span class="r ${cpiCls(m.cpi)}">${m.baselineOK ? x2(m.cpi) : '—'}</span></div>
@@ -2338,10 +2338,10 @@ ROUTES.plandash = (id) => {
   const L4 = A.filter(a => a.lvl === 4).length, rdy = schReady(p), st = rdy.ok ? 'Ready' : rdy.open + ' check(s) open', ti = sc.ti;
   const firstS = A.filter(a => a.s).map(a => a.s).sort()[0], lastE = A.filter(a => a.e).map(a => a.e).sort().pop();
   const kp = `<div class="kpis">${kpi('Schedule', st, A.length + ' activities · ' + L4 + ' at L4' + (schBl(p) ? ' · baseline set' : ' · no baseline'), rdy.ok ? 'good' : 'warn')}${kpi('Planned manhours', mh ? mh.toLocaleString() : '—', mh ? 'from L4–L6 activities' : 'not entered yet', mh ? '' : 'warn')}${kpi('Peak headcount', peak || '—', peak ? ymLabel(peakK) : 'loading not generated', peak ? '' : 'warn')}${kpi('Schedule window', firstS ? fmtD(firstS) : '—', lastE ? 'to ' + fmtD(lastE) : '')}${kpi('Equipment lines', eq.length || '—', eq.length ? 'planned' : 'none yet')}</div>`;
-  const curve = card('Plan S-curve', legend([{ n: 'Baseline plan % (milestone-weighted, locked)', c: 'var(--c1)', line: 1 }].concat(sd ? [{ n: 'Schedule plan % (loading curves, working days)', c: 'var(--brand-2)', line: 1 }] : [])) +
-    combo({ labels: sc.labels.slice(0, 120), lines: [{ n: 'Baseline plan %', c: 'var(--c1)', v: sc.planned.slice(0, 120), dash: 1 }].concat(sd ? [{ n: 'Schedule plan %', c: 'var(--brand-2)', v: sd }] : []), fmtL: v => Math.round(v) + '%', h: 250, todayIdx: ti }) +
+  const curve = card('Plan S-curve', legend([{ n: 'Planned % (used for SPI) — ' + planBasisTxt(p), c: 'var(--c1)', line: 1 }].concat(sd && !planBasis(p).all ? [{ n: 'Scheduled scope only (loading curves, working days)', c: 'var(--brand-2)', line: 1 }] : [])) +
+    combo({ labels: sc.labels.slice(0, 120), lines: [{ n: 'Planned %', c: 'var(--c1)', v: sc.planned.slice(0, 120), dash: 1 }].concat(sd && !planBasis(p).all ? [{ n: 'Scheduled scope only', c: 'var(--brand-2)', v: sd }] : []), fmtL: v => Math.round(v) + '%', h: 250, todayIdx: ti }) +
     (sd ? (() => { const M = schModel(p), cov = sum(M.A.filter(a => !(M.kids[a.id] || []).length), a => M.pw[a.id] || 0), f = plannedFn(p), now = f ? f(CFG.TODAY) : null; return `<div class="small muted" style="margin-top:6px">Planned today from the schedule: <b>${pct(now / (cov || 1) * 100, 1)}</b> of the scheduled scope${cov < 99.5 ? ` · activities cover ${pct(cov, 1)} of the project weight (milestones without L4 activities are not in this line)` : ''}. Uses ${schBl(p) ? 'baseline' : '<b>current</b> (no baseline set)'} dates, the ${schCal(p)} calendar and each activity's curve.</div>`; })() : `<div class="small muted" style="margin-top:6px">The schedule line appears once L4–L6 activities have dates and weights (Schedule tab).</div>`),
-    { note: 'planned only — actual progress is in Execute → Progress', src: 'baseline = Σ weight × elapsed share of each locked milestone · schedule = Σ leaf Proj Wt × loading-curve share of elapsed working days (L4–L6)' });
+    { note: 'planned only — actual progress is in Execute → Progress', src: 'Planned % = Σ milestone weight × planned share; a milestone with dated L4–L6 activities takes its share from the schedule (Σ leaf Proj Wt × loading-curve share of elapsed working days, baseline dates), otherwise a straight line across its window' });
   const roleLines = mp.slice().sort((a, b) => Math.max(0, ...ks.map(k => b.plan[k] || 0)) - Math.max(0, ...ks.map(k => a.plan[k] || 0)));
   const top = roleLines.slice(0, 6), rest = roleLines.slice(6);
   const bars = top.map((l, i) => ({ n: l.name, c: PD_COL[i % 6], v: ks.map(k => l.plan[k] || 0) })).concat(rest.length ? [{ n: `Other (${rest.length})`, c: 'var(--ink-3)', v: ks.map(k => sum(rest, l => l.plan[k] || 0)) }] : []);
@@ -3685,7 +3685,7 @@ ROUTES.progress = (id) => {
   const hist_ = typeof schHistRows === 'function' ? schHistRows(p, H.filter(x => x.st !== 'Draft' && !isHist(x))) : H.filter(x => x.st !== 'Draft' && !isHist(x));
   return exHead(p, 'Project Control Section', 'Progress Update', `Project Control updates progress <b>weekly</b>, and <b>daily</b> while a milestone flagged as site execution is active. There is <b>no review stage</b>: when Project Control applies the update it moves milestone progress, the S-curve and SPI immediately. A delay triggers a <a href="#/recovery/${p.id}">recovery plan</a>.`, 'progress') +
     `<div class="grid g-32">${u ? card('Status', `<div class="kpis">${kpi('Cadence', cd.cad, esc(cd.why).slice(0, 60), cd.cad === 'Daily' ? 'warn' : '')}${kpi('Next due', fmtD(due), due < T ? days(due, T) + ' d overdue' : '', due < T ? 'bad' : '')}${kpi('Last updated', lv ? fmtD(lv.date) : '—', lv ? 'by ' + lv.vBy : '')}</div>`) : upCard}
-      ${card('Progress', gauge(m.actual, m.planned, { label: 'actual · marker = planned ' + pct(m.planned, 1), cls: spiCls(m.spi) }) + `<div class="kpis" style="margin-top:6px">${kpi('Actual', pct(m.actual), typeof schActCap === 'function' ? schActCap(p) : 'verified')}${kpi('Planned', pct(m.planned), 'baseline at ' + fmtD(T))}${kpi('SPI', x2(m.spi), m.spi != null && m.spi < CFG.spi.atRisk ? 'below ' + CFG.spi.atRisk : 'threshold ' + CFG.spi.atRisk, spiCls(m.spi))}</div>${typeof schMismatch === 'function' ? schMismatch(p, m) : ''}`, { src: 'milestone progress (applied) · <code>computeMetrics()</code>' })}</div>
+      ${card('Progress', gauge(m.actual, m.planned, { label: 'actual · marker = planned ' + pct(m.planned, 1), cls: spiCls(m.spi) }) + `<div class="kpis" style="margin-top:6px">${kpi('Actual', pct(m.actual), typeof schActCap === 'function' ? schActCap(p) : 'verified')}${kpi('Planned', pct(m.planned), (typeof planBasis === 'function' && !planBasis(p).none ? 'schedule at ' : 'baseline at ') + fmtD(T))}${kpi('SPI', x2(m.spi), m.spi != null && m.spi < CFG.spi.atRisk ? 'below ' + CFG.spi.atRisk : 'threshold ' + CFG.spi.atRisk, spiCls(m.spi))}</div>${typeof schMismatch === 'function' ? schMismatch(p, m) : ''}`, { src: 'milestone progress (applied) · <code>computeMetrics()</code>' })}</div>
     ${u ? `<div class="mt">${upCard}</div>` : ''}
     ${typeof schBatchBox === 'function' ? schBatchBox(p) : ''}
     <div class="mt">${card('S-curve — planned vs actual', `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px"><div class="vtog"><button class="${S.scGran === 'month' ? 'on' : ''}" onclick="S.scGran='month';planRender()">Monthly</button><button class="${S.scGran === 'week' ? 'on' : ''}" onclick="S.scGran='week';planRender()">Weekly</button><button class="${S.scGran === 'day' ? 'on' : ''}" onclick="S.scGran='day';planRender()">Daily</button></div><div class="vtog" title="Curve = smooth line through the recorded points · Steps = value carried forward between records"><button class="${S.scShape !== 'step' ? 'on' : ''}" onclick="S.scShape='curve';planRender()">Curve</button><button class="${S.scShape === 'step' ? 'on' : ''}" onclick="S.scShape='step';planRender()">Steps</button></div>${typeof schBar === 'function' ? schBar(p) : ''}</div>` + legend([{ n: 'Planned % (baseline)', c: 'var(--c1)', line: 1 }, { n: 'Actual % (applied updates)', c: 'var(--brand-2)', line: 1 }]) + combo({ labels: sc.labels, lines: [{ n: 'Planned %', c: 'var(--c1)', v: sc.planned, dash: 1, smooth: smooth }, { n: 'Actual %', c: 'var(--brand-2)', v: sc.actual, smooth: smooth, pts: sc.anchors }], fmtL: v => Math.round(v) + '%', h: 250, todayIdx: sc.ti }), { src: 'planned = Σ weight × elapsed share of each baseline milestone · actual = a smooth curve through the recorded points (○ markers; Steps shows the carried-forward value used by the tables) · never a blank row' })}</div>
@@ -8885,7 +8885,7 @@ function pdKpis(p, R) {
   const s = mhStats(p.id), nMh = DB.mhr.filter(r => r.pid === p.id).length;
   const row1 = `<div class="kpis r5">
     ${kpi('Progress', pct(m.actual), 'Σ weight × milestone %', m.actual != null && m.planned != null ? (m.actual + .5 >= m.planned ? 'good' : slip < -10 ? 'bad' : 'warn') : '')}
-    ${kpi('Planned now', pct(m.planned), 'milestone windows at ' + fmtD(T))}
+    ${kpi('Planned now', pct(m.planned), (typeof planBasis === 'function' && !planBasis(p).none ? 'schedule at ' : 'milestone windows at ') + fmtD(T))}
     ${kpi('Variance', slip == null ? '—' : (slip > 0 ? '+' : '') + pct(slip, 1), slip == null ? '' : slip >= 0 ? 'ahead of plan' : 'behind plan', slip == null ? '' : slip >= 0 ? 'good' : slip < -10 ? 'bad' : 'warn')}
     ${kpi('Time elapsed', pct(el, 0), fmtD(p.start) + ' → ' + fmtD(p.end))}
     ${kpi('Days remaining', p.end >= T ? days(T, p.end) : '—', p.end >= T ? 'to contractual end' : days(p.end, T) + ' d past end', p.end < T ? 'bad' : '')}</div>`;
@@ -15129,6 +15129,7 @@ ROUTES.mdrl = (id) => {
   return planHead(p, 'Project Delivery → Project Services → Client', 'MDRL', `Establish the register in the <b>LENOG MDRL template</b> — key it in here or build it in Excel and <b>import</b>. Columns follow the template; use <b>Columns</b> to show or hide them and ▾ / ▸ to collapse a group. Each document is tied to a baseline milestone. After client approval the 1st-issue SCH and finish dates become the <b>document baseline</b>, and the register moves to <a href="#/docs/${p.id}">Document Control</a> for execution tracking.`, 'mdrl') +
     `<div class="grid g-32">${card('MDRL approval', (o.skip ? '' : wfBox('mdrl', p)) + mdrlWaiveUI(p, o) + (o.status === 'Client Approved' ? `<div class="info-box" style="margin-top:8px">Baseline approved — track submissions, kick-backs and acceptance in <a href="#/docs/${p.id}">MDRL Tracking →</a></div>` : ''), { note: 'PE → PSC → client' })}${card('Checks', `<div id="mdChk">${chkList(mdrlChecks(p))}</div>`)}</div>
     <div class="card mt"><div class="hd"><h3>Register</h3><span class="small muted">${D.length} documents · ${cats.length} categories</span><span class="sp"></span>
+      <button class="btn sm" onclick="mdXlsx(${p.id},true)" title="Blank MDRL in the client template layout, with this project's header and categories">⇩ Download template</button><button class="btn sm" onclick="mdXlsx(${p.id},false)" title="The full register in the client template layout — re-importable">⇩ Export MDRL (.xlsx)</button>
       ${ed ? `<button class="btn sm pri" onclick="mdImportOpen(${p.id},'plan')">Import MDRL template (.xlsx)</button>` : ''}</div>
       ${ed ? '' : `<div class="bd" style="padding-bottom:0"><div class="lockbar">🔒 ${canEdit(['Project Engineer']) ? 'MDRL is ' + o.status.toLowerCase() + '. Use Document Control for execution updates, or "Revise MDRL" to change the baseline.' : 'Only the Project Engineer edits the MDRL.'}</div></div>`}
       ${bar}
@@ -15209,6 +15210,61 @@ mdImportApply = function () {
   if (S.mdc[p.id]) S.mdc[p.id].col = null;
   renumber(p.id); persist(); closeModal(); MDI = null; planRender();
 };
+/* ---------- EXCEL OUT — same layout as the client MDRL (CP-…-PMG-MDR-0001): header block rows 1–5, 3-row header 6–8,
+   category rows (number in A, heading in C), then documents. Issues: as many as the project has (4 columns each).
+   Export = the full register; Template = header + this project's categories, one empty row under each.
+   Re-importable: Import reads it back by its header names. ---------- */
+const xlCol = i => { let s = ''; i++; while (i) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); } return s; };
+const xlSerial = iso => { const [y, m, d] = String(iso).split('-').map(Number); return (Date.UTC(y, m - 1, d) - Date.UTC(1899, 11, 30)) / 864e5; };
+function mdXlsx(pid, tpl) {
+  if (typeof XLSX === 'undefined') return toast('Excel library did not load — check the connection and reload');
+  const p = pById(pid); if (!p) return; renumber(pid); const D = mdrlOf(pid); D.forEach(d => { if (!d.iss || d.iss.length < mdN(pid)) syncDoc(d); });
+  const N = Math.max(mdN(pid), ...D.map(d => d.iss.length)), REM = 7 + 4 * N, W = REM + 1, up = s => String(s || '').toUpperCase();
+  const self = D.find(d => /MASTER DELIVERABLES/i.test(d.title || '') || /-MD[RL]-\d/i.test(d.no || '')), docNo = self ? self.no : '';
+  const rev = self && self.rev != null && String(self.rev) !== '' ? self.rev : '0';
+  const blank = () => Array(W).fill(null), rows = [], dates = [], dc = REM > 17 ? 17 : Math.max(5, REM - 3);
+  let r = blank(); r[1] = up(p.client); r[2] = 'LENOG SDN BHD'; r[4] = 'MASTER DELIVERABLES REPORT LIST - MDRL'; r[dc] = `Document No: ${docNo}\n\nRevision: ${rev}`; rows.push(r);
+  const ttl = p.title || p.name || ''; r = blank(); r[0] = up(ttl); rows.push(r);
+  [['PROJECT TITLE', up(ttl)], ['CLIENT', up(p.client)], ['CONTRACT NO', p.contractNo || p.poLoa || ' ']].forEach(([k, v]) => { const x = blank(); x[0] = k; x[1] = ': ' + v; rows.push(x); });
+  r = blank(); ['Serial No.', 'P-EDMS DWG./ DOC. NO.', 'Description', 'Acknowledgement Status', 'Latest Revision', 'Status', 'Classification Code'].forEach((h, i) => r[i] = h); r[7] = 'SCHEDULE (SCH) / ISSUE (ISS) / RETURN (RTN) DATES'; r[REM] = 'Remarks'; rows.push(r);
+  r = blank(); for (let i = 0; i < N; i++) r[7 + 4 * i] = ordL(i) + ' Issue'; rows.push(r);
+  r = blank(); for (let i = 0; i < N; i++) ['SCH', 'Actual', 'Returned Date', 'Approved Code'].forEach((h, j) => r[7 + 4 * i + j] = h); rows.push(r);
+  const num = v => /^\d+$/.test(String(v)) ? +v : v;
+  const cats = D.length ? mdCats(pid) : MDRL_CAT.map((c, i) => /^\d/.test(c) ? c : `${i + 1}.0 ${c}`);
+  cats.forEach((ct, ci) => {
+    const n = D.length ? catNo(pid, ct) : String(ci + 1), c = blank(); c[0] = n === '' ? null : num(n); c[2] = ct; rows.push(c);
+    if (tpl) { const x = blank(); x[0] = n ? `${n}.1` : null; rows.push(x); return; }
+    D.filter(d => d.cat === ct).forEach(d => { const x = blank(); x[0] = d.sn; x[1] = d.no; x[2] = d.title; x[3] = d.ack || null; x[4] = d.rev === '' || d.rev == null ? null : (/^\d+$/.test(String(d.rev)) ? +d.rev : d.rev); x[5] = d.st || null; x[6] = d.cls || null;
+      d.iss.forEach((c2, i) => { if (i >= N) return; ['sch', 'act', 'ret'].forEach((k, j) => { if (c2[k]) { x[7 + 4 * i + j] = c2[k]; dates.push([rows.length, 7 + 4 * i + j]); } }); x[7 + 4 * i + 3] = c2.code || null; });
+      x[REM] = d.remarks || null; rows.push(x); });
+  });
+  const ws = XLSX.utils.aoa_to_sheet(rows);
+  dates.forEach(([ri, ci]) => { const a = xlCol(ci) + (ri + 1), c = ws[a]; if (c) { ws[a] = { t: 'n', v: xlSerial(c.v), z: 'd-mmm-yy' }; } });
+  const L = xlCol(REM), M = (s, e) => XLSX.utils.decode_range(`${s}:${e}`);
+  ws['!merges'] = [M('C1', 'D1'), M('E1', xlCol(dc - 1) + '1'), M(xlCol(dc) + '1', L + '1'), M('A2', L + '2'), M('H6', xlCol(REM - 1) + '6'), M(L + '6', L + '8')]
+    .concat([0, 1, 2, 3, 4, 5, 6].map(i => M(xlCol(i) + '6', xlCol(i) + '8')))
+    .concat([...Array(N).keys()].map(i => M(xlCol(7 + 4 * i) + '7', xlCol(10 + 4 * i) + '7')));
+  ws['!cols'] = [12, 36, 70, 18, 10, 9, 11].map(w => ({ wch: w })).concat([...Array(4 * N)].map((_, i) => ({ wch: i % 4 === 3 ? 13 : 12 }))).concat([{ wch: 32 }]);
+  ws['!rows'] = [{ hpt: 48 }, { hpt: 30 }];
+  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'MDRL');
+  if (!tpl) {
+    const hl = [['P-EDMS DWG./ DOC. NO.', 'Description', 'Milestone WBS', 'Milestone', 'Finish date', 'File type']], hd = [], ms = blMs(pid);
+    D.forEach(d => { const m = ms.find(x => x.id === d.ms); hl.push([d.no, d.title, m ? m.wbs : '', m ? m.name : '', d.finish || '', d.ftype || '']); if (d.finish) hd.push(hl.length - 1); });
+    const w2 = XLSX.utils.aoa_to_sheet(hl); hd.forEach(ri => { const a = 'E' + (ri + 1); w2[a] = { t: 'n', v: xlSerial(w2[a].v), z: 'd-mmm-yy' }; });
+    w2['!cols'] = [36, 60, 12, 40, 12, 14].map(w => ({ wch: w })); XLSX.utils.book_append_sheet(wb, w2, 'Hub links');
+  }
+  const lists = [['Acknowledgement Status', 'Status', 'Classification Code', 'Approved Code']], n2 = Math.max(MD_ACK.length, MD_ST.length, MD_CLS.length, MD_CODE.length);
+  for (let i = 0; i < n2; i++) lists.push([MD_ACK[i] || '', MD_ST[i] || '', MD_CLS[i] || '', MD_CODE[i] || '']);
+  lists.push([], ['How to fill'], ['• Keep rows 1–8 as they are. A heading row has no doc no. — its number goes in column A and its title in column C (e.g. 5.1 PROCESS SAFETY INFORMATION).'],
+    ['• One row per document. P-EDMS doc no. must be unique. Dates as real Excel dates (or DD/MM/YYYY).'], ['• Status, Acknowledgement, Classification and Approved Code must come from the lists above. Free text in a date cell is moved to Remarks on import.'],
+    [`• Add more issues by inserting 4 more columns after the ${ordL(N - 1)} Issue: "${ordL(N)} Issue" in row 7 and SCH / Actual / Returned Date / Approved Code in row 8.`],
+    ['• Import: Plan → Project Services → MDRL → Import MDRL template (.xlsx). Milestone and finish date are set in the Hub (sheet "Hub links" in an export lists them).']);
+  const w3 = XLSX.utils.aoa_to_sheet(lists); w3['!cols'] = [{ wch: 26 }, { wch: 12 }, { wch: 20 }, { wch: 18 }]; XLSX.utils.book_append_sheet(wb, w3, 'Lists');
+  const dt = new Date(CFG.TODAY + 'T00:00:00Z'), stamp = `${String(dt.getUTCDate()).padStart(2, '0')}_${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sept', 'Oct', 'Nov', 'Dec'][dt.getUTCMonth()]}_${String(dt.getUTCFullYear()).slice(2)}`;
+  const base = String(docNo || (p.code + '_MDRL')).replace(/[^\w.-]+/g, '_');
+  XLSX.writeFile(wb, tpl ? `${String(p.code || 'Project').replace(/[^\w.-]+/g, '_')}_MDRL_Template.xlsx` : `${base}_Rev_${String(rev).replace(/[^\w.-]+/g, '_')}_${stamp}.xlsx`);
+  hist(pid, tpl ? 'MDRL: template downloaded' : `MDRL: exported to Excel (${D.length} documents, ${N} issue cycles)`); persist();
+}
 /* Document Control keeps its numbering in step too */
 const __docsRoute = ROUTES.docs;
 ROUTES.docs = (id) => { const c = planCtx('docs', id); if (c.p) { renumber(c.p.id); mdrlOf(c.p.id).forEach(d => { if (!d.iss || d.iss.length < mdN(c.p.id)) syncDoc(d); }); } return __docsRoute(id); };
@@ -15219,6 +15275,50 @@ ROUTES.docs = (id) => { const c = planCtx('docs', id); if (c.p) { renumber(c.p.i
 
 
 
+
+
+
+<script>
+/* ================================================================
+   PLANNED % FOLLOWS THE PLAN → SCHEDULE                 build 2026-11-06a
+   ----------------------------------------------------------------
+   Before: each milestone's planned fraction = straight line across its baseline window (plannedFrac).
+   Now:    when a milestone has dated L4–L6 activities in the master schedule, its planned fraction is
+             Σ leaf Proj Wt × loading-curve share of elapsed working days  ÷  Σ leaf Proj Wt
+           using the schedule BASELINE dates (Re-baseline), or current dates for rows added after it /
+           before any baseline. This is the same maths as plannedFn() on the Plan Dashboard.
+           Milestones with no dated activities keep the straight line, so partial schedules still add up.
+   Because every planned figure goes through plannedFrac — computeMetrics (headline Planned % and SPI),
+   plannedAt (S-curves, weekly update "Planned at cut-off", history snapshots), milestone tables —
+   they all now follow the schedule.  Weighting between milestones is unchanged (milestone Wt %).
+   ================================================================ */
+const __pfLinear = plannedFrac;
+let __pfCache = null;
+function schMsPlan(pid) {
+  if (!__pfCache) { __pfCache = new Map(); setTimeout(() => { __pfCache = null; }, 0); }
+  if (__pfCache.has(pid)) return __pfCache.get(pid);
+  const p = pById(pid); let out = null;
+  if (p && DB.act && DB.act.some(a => a.pid === pid)) {
+    const M = schModel(p), cal = M.cal, A = M.A, g = {};
+    A.filter(a => !(M.kids[a.id] || []).length && a.s && a.e && (M.pw[a.id] || 0) > 0).forEach(a => {
+      const ms = actMs(a, A); if (ms == null) return; const b = blDates(a, p) || [a.s, a.e];
+      (g[ms] = g[ms] || []).push({ w: M.pw[a.id], s: b[0], e: b[1], tot: wdIncl(b[0], b[1], cal), pts: curvePtsOf(a) }); });
+    out = {}; Object.keys(g).forEach(k => { const L = g[k], W = sum(L, x => x.w); if (W > 0) out[k] = { L, W, cal }; });
+  }
+  __pfCache.set(pid, out); return out;
+}
+plannedFrac = function (m, date) {
+  const g = m && m.pid != null && m.id != null ? schMsPlan(m.pid) : null, x = g && g[m.id];
+  if (!x) return __pfLinear(m, date);
+  let t = 0; x.L.forEach(y => { if (date < y.s) return; t += y.w * (date >= y.e || !y.tot ? 1 : curveCum(y.pts, wdIncl(y.s, date, x.cal) / y.tot)); });
+  return clamp(t / x.W);
+};
+/* which basis a project's Planned % uses — for labels */
+function planBasis(p) { const ms = blMs(p.id), g = schMsPlan(p.id) || {}, n = ms.filter(m => g[m.id]).length; return { n, of: ms.length, all: n > 0 && n === ms.length, none: !n }; }
+const planBasisTxt = p => { const b = planBasis(p); return b.none ? 'milestone windows (no dated schedule activities)' : b.all ? 'Plan → Schedule' + (schBl(p) ? ' baseline' : ' (current dates — no baseline yet)') : `Plan → Schedule for ${b.n} of ${b.of} milestones · straight line for the rest`; };
+/* any data change drops the cache at once (edits that re-render in the same tick) */
+(function () { const __p = persist; persist = function () { __pfCache = null; return __p.apply(this, arguments); }; })();
+</script>
 
 <script>
 /* BM dictionary: English phrase (numbers as #) -> Bahasa Malaysia. Machine-written; edit values freely. */
@@ -20985,6 +21085,21 @@ const BM = {"\"#\" added — it is now in every discipline dropdown":"\"#\" dita
 "The file has no Finish date column — existing finish dates are kept; set the rest on the MDRL page":"Fail tiada lajur Tarikh siap — tarikh siap sedia ada dikekalkan; tetapkan selebihnya di halaman MDRL",
 "Blocked: the Project Engineer or Project Services maintains the MDRL":"Disekat: Project Engineer atau Project Services menyelenggara MDRL",
 "Blocked: the issue date cannot be after the returned date":"Disekat: tarikh isu tidak boleh selepas tarikh dikembalikan",
+"schedule at # Nov #":"jadual pada # Nov #",
+"Planned % (used for SPI) — Plan → Schedule":"% Dirancang (digunakan untuk SPI) — Pelan → Jadual",
+"Scheduled scope only":"Skop berjadual sahaja",
+"Scheduled scope only (loading curves, working days)":"Skop berjadual sahaja (lengkung pemuatan, hari bekerja)",
+"⇧ Bulk add crew":"⇧ Tambah krew secara pukal",
+"Check list":"Semak senarai",
+"No change":"Tiada perubahan",
+"added to this project":"ditambah ke projek ini",
+"already named — filled cells applied":"sudah dinamakan — sel yang diisi digunakan",
+"not imported":"tidak diimport",
+"Create teams named in the list that don't exist yet":"Cipta pasukan yang dinamakan dalam senarai yang belum wujud",
+"Team for names without one":"Pasukan untuk nama tanpa pasukan",
+"Choose an Excel or CSV file":"Pilih fail Excel atau CSV",
+"⇩ Download template":"⇩ Muat turun templat",
+"⇩ Export MDRL (.xlsx)":"⇩ Eksport MDRL (.xlsx)",
 "Viewing as Project Manager":"Melihat sebagai Project Manager",
 "Viewing as Project Engineer":"Melihat sebagai Project Engineer",
 "Viewing as Project Supervisor":"Melihat sebagai Project Supervisor",
@@ -21631,14 +21746,14 @@ ROUTES.manpower = (id) => {
     <div class="grid g-32 mt">${card('Headcount vs loading', `<div class="tw"><table class="t"><thead><tr><th>Role</th><th>First needed</th><th class="n">Peak need</th><th class="n">Confirmed</th><th class="n">Ready</th><th>Gap</th></tr></thead><tbody>${roleGap.map(g => `<tr><td>${esc(g.role)}</td><td>${g.first ? ymLabel(g.first) : '—'}</td><td class="n">${g.pk}</td><td class="n">${g.cf}</td><td class="n">${g.rd}</td><td>${g.rd >= g.pk ? '<span class="b good">covered</span>' : `<span class="b ${g.first && days(CFG.TODAY, g.first + '-01') <= CFG.needSoonDays ? 'bad' : 'warn'}">short ${g.pk - g.rd}</span>`}</td></tr>`).join('') || '<tr><td colspan="6" class="empty">No loading yet — waiting for Project Control.</td></tr>'}</tbody></table></div>`, { np: true, src: 'Schedule &amp; Loading (Project Control) → this table updates when loading changes' })}
       ${card('Required documents for this project', `<div class="chips">${DOCS.map(d => `<button type="button" class="chip ${req.includes(d) ? 'on' : ''}" ${ed ? `onclick="crOp('req','${d}')"` : 'disabled'}>${d}</button>`).join('')}</div><div class="small muted" style="margin-top:8px">Set once per project (e.g. T-BOSIET for offshore work). Every person is checked against this list, using the documents recorded in the Manpower Pool.</div>`)}</div>
     ${bl ? `<div class="warnline mt">${bl} ${bl === 1 ? 'person named here is' : 'people named here are'} blacklisted in the Manpower Pool — set them to Pullout or remove them.</div>` : ''}
-    <div class="card mt"><div class="hd"><h3>Personnel</h3><span class="small muted">${C.length} named</span></div>${ed ? '' : `<div class="bd" style="padding-bottom:0"><div class="lockbar">🔒 Only the Project Services Coordinator, Project Control, Project Engineer and HSE Officer edit personnel. IC numbers are masked.</div></div>`}
+    <div class="card mt"><div class="hd"><h3>Personnel</h3><span class="small muted">${C.length} named</span><span class="sp"></span><button class="btn sm" onclick="mrExport(${p.id})" title="Personnel list with document status from the Pool">⇩ Export Excel</button>${ed ? `<button class="btn sm" onclick="mrImportOpen(${p.id})" title="Add or update people from an Excel / CSV file — everyone must be in the Manpower Pool">⇧ Import Excel</button>` : ''}</div>${ed ? '' : `<div class="bd" style="padding-bottom:0"><div class="lockbar">🔒 Only the Project Services Coordinator, Project Control, Project Engineer and HSE Officer edit personnel. IC numbers are masked.</div></div>`}
     <div class="tw"><table class="t docs"><thead><tr><th style="min-width:180px">Name</th><th>Company</th><th style="min-width:130px">Role</th><th>IC</th><th style="width:130px">Mob</th><th style="width:130px">Demob</th><th>Status</th>${req.map(d => `<th style="min-width:118px">${d}</th>`).join('')}<th>Offer letter</th><th>Ready</th><th></th></tr></thead><tbody>
     ${C.map(c => { const f = (k, t, extra = '') => inTd(`cr_${c.id}_${k}`, c[k], t, `crSet(${c.id},'${k}',this.value)`, '', extra); const rd = crewReady(c, req);
       return `<tr>${nameCell(c)}${ed ? f('co', 'text', 'list="dlCo"') + selTd(`cr_${c.id}_role`, PRJ_ROLES, c.role, `crSet(${c.id},'role',this.value)`) : `<td class="small">${esc(c.co)}</td><td>${esc(c.role)}</td>`}<td class="mono small">${c.ic ? '••••' + esc(String(c.ic).slice(-4)) : '—'}</td>${ed ? f('mob', 'date') + f('demob', 'date') + selTd(`cr_${c.id}_conf`, ['Pending', 'Confirmed', 'Pullout'], c.conf, `crSet(${c.id},'conf',this.value)`) : `<td>${fmtD(c.mob)}</td><td>${fmtD(c.demob)}</td><td><span class="b ${c.conf === 'Confirmed' ? 'good' : c.conf === 'Pullout' ? 'mute' : 'warn'}">${c.conf}</span></td>`}
         ${req.map(d => docCell(c, d)).join('')}
         ${ed ? selTd(`cr_${c.id}_offer`, ['Not sent', 'Sent to HR', 'Accepted', 'Vendor — N/A'], c.offer, `crSet(${c.id},'offer',this.value)`) : `<td class="small">${c.offer}</td>`}<td><span class="b ${rd ? 'good' : 'bad'}">${rd ? 'Ready' : 'Not ready'}</span></td><td>${ed ? `<button class="xbtn" title="Remove from this project (the person stays in the Pool)" onclick="crOp('del',${c.id})">×</button>` : ''}</td></tr>`; }).join('') || '<tr><td colspan="12" class="empty">No personnel yet — pick them from the Manpower Pool below.</td></tr>'}
     </tbody></table></div><datalist id="dlCo">${[...new Set(DB.crew.map(c => c.co).filter(Boolean))].map(x => `<option value="${esc(x)}">`).join('')}</datalist>${ed ? mpDl('mpDlR') : ''}
-    ${ed ? `<div class="bd"><div class="mpAddRow"><input class="ti" id="mpAdd" list="mpDlR" placeholder="Type a name, I/C or MP no. — pick from the Manpower Pool" onkeydown="if(event.key==='Enter'){event.preventDefault();mpAddCrew(${p.id})}"><button class="btn pri" onclick="mpAddCrew(${p.id})">+ Add from Pool</button><button class="btn" onclick="toast('Production: Excel import keeps header-row detection and column aliases; blanks import as missing')">Import / export Excel</button><button class="btn" onclick="toast('Production: generates the LENOG offer letter PDF and opens the HR e-mail draft (existing feature kept)')">Send offer letters</button></div>
+    ${ed ? `<div class="bd"><div class="mpAddRow"><input class="ti" id="mpAdd" list="mpDlR" placeholder="Type a name, I/C or MP no. — pick from the Manpower Pool" onkeydown="if(event.key==='Enter'){event.preventDefault();mpAddCrew(${p.id})}"><button class="btn pri" onclick="mpAddCrew(${p.id})">+ Add from Pool</button><button class="btn" onclick="toast('Production: generates the LENOG offer letter PDF and opens the HR e-mail draft (existing feature kept)')">Send offer letters</button></div>
       <div class="small muted" style="margin-top:6px">Not in the list? Register the person in the ${view ? '<a href="#/mpool">Manpower Pool</a>' : 'Manpower Pool'} first. Blacklisted people cannot be picked. Documents are updated in the Pool, not here.</div></div>` : ''}
     <div class="src"><b>Legend</b><span><span class="dv ok">valid</span> covers mob → demob · <span class="dv ok">valid · no date</span> Valid in the Pool, expiry date not recorded · <span class="dv exp">expires on job</span> expires before demob · <span class="dv bad">expired</span> before mob · <span class="dv none">missing</span></span></div></div>`;
 };
@@ -21673,6 +21788,141 @@ alMemAdd = function (ti) {
   if (P && P.blacklist === 'Blacklist') return toast('Blocked: ' + P.name + ' is blacklisted in the Manpower Pool');
   return __alMemAddMp(ti);
 };
+
+/* ================================================================
+   EXCEL FOR CREW  (build 2026-11-06c)
+   · Manpower Readiness: separate "⇩ Export Excel" (everyone who can see the page) and "⇧ Import Excel" (PSC / PC / PE / HSE).
+     Import matches every row to the Manpower Pool (MP no. → I/C → name); people not in the Pool or blacklisted are rejected,
+     never created. New people are added, people already named are updated (only the cells that are filled).
+     Documents stay in the Pool — the export shows them, the import never writes them.
+   · Manpower Allocation: "⇧ Bulk add crew" on a draft board — paste names (one per line, or Name / Team / Position straight
+     from Excel) or choose a file. Each name is matched to this project's crew list first, then the Manpower Pool (ad hoc);
+     missing teams can be created; the first person in an empty team becomes its work leader.
+   ================================================================ */
+const MR_ED = ['Project Services Coordinator', 'Project Engineer', 'HSE Officer'];
+function xlReadRows(file, cb) {
+  if (!file) return; if (typeof XLSX === 'undefined') return toast('Excel library did not load — check the connection and reload');
+  const rd = new FileReader(); rd.onload = e => { let wb; try { wb = XLSX.read(new Uint8Array(e.target.result), { type: 'array', cellDates: true }); } catch (x) { return toast('Could not read the file — save it as .xlsx or .csv and try again'); }
+    const ws = wb.Sheets[wb.SheetNames[0]]; cb(XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: null }), file.name); }; rd.readAsArrayBuffer(file);
+}
+const xlS = v => String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
+function xlHead(rows, re) { for (let i = 0; i < Math.min(rows.length, 15); i++) if ((rows[i] || []).some(x => re.test(xlS(x)))) return i; return -1; }
+const xlColOf = (H, re) => H.findIndex(x => re.test(xlS(x)));
+function xlModal(title, body, go, goLbl) {
+  $('#modalRoot').innerHTML = `<div class="mask" onclick="if(event.target===this)closeModal()"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="xlmT" style="max-width:min(980px,96vw)"><div class="mh"><h3 id="xlmT">${title}</h3><button class="x" onclick="closeModal()" aria-label="Close">×</button></div>
+    <div class="mb">${body}</div><div class="mf"><span class="sp"></span><button class="btn" onclick="closeModal()">Cancel</button><button class="btn pri" id="xlmGo" disabled onclick="${go}">${goLbl}</button></div></div></div>`;
+}
+
+/* ---------- Manpower Readiness · export ---------- */
+function mrExport(pid) {
+  if (typeof XLSX === 'undefined') return toast('Excel library did not load — check the connection and reload');
+  const p = pById(pid), req = p.reqDocs || [], C = crewOf(pid), dates = [];
+  const H = ['Name', 'MP no.', 'Company', 'Role', 'Mob', 'Demob', 'Status'].concat(req.map(d => d + ' (Pool)')).concat(['Offer letter', 'Ready']);
+  const rows = [[`${p.code} — ${p.name || p.title || ''}`], [`Manpower Readiness · exported ${fmtD(CFG.TODAY)} · document columns come from the Manpower Pool and are not imported`], H];
+  C.forEach(c => { const r = [c.name, c.mp || '', c.co || '', c.role || '', c.mob || '', c.demob || '', c.conf || ''];
+    if (c.mob) dates.push([rows.length, 4]); if (c.demob) dates.push([rows.length, 5]);
+    req.forEach(d => { const e = (c.docs || {})[d]; r.push(!e ? 'missing' : e === MP_NODATE ? 'valid · no date' : e === MP_EXPIRED ? 'expired' : e); if (e && /^\d{4}-\d\d-\d\d$/.test(e)) dates.push([rows.length, r.length - 1]); });
+    r.push(c.offer || '', crewReady(c, req) ? 'Ready' : 'Not ready'); rows.push(r); });
+  const ws = XLSX.utils.aoa_to_sheet(rows); dates.forEach(([ri, ci]) => { const a = xlCol(ci) + (ri + 1); ws[a] = { t: 'n', v: xlSerial(ws[a].v), z: 'd-mmm-yy' }; });
+  ws['!cols'] = H.map((h, i) => ({ wch: i === 0 ? 32 : i === 3 ? 24 : 14 }));
+  const n = Math.max(PRJ_ROLES.length, 4), L = [['Role', 'Status', 'Offer letter']];
+  for (let i = 0; i < n; i++) L.push([PRJ_ROLES[i] || '', ['Pending', 'Confirmed', 'Pullout'][i] || '', ['Not sent', 'Sent to HR', 'Accepted', 'Vendor — N/A'][i] || '']);
+  L.push([], ['How to import'], ['• One row per person. Name, MP no. or I/C is enough to find them — everyone must already be in the Manpower Pool.'], ['• Company, Role, Mob, Demob, Status and Offer letter are optional; a blank cell leaves the current value.'], ['• Role, Status and Offer letter must come from the lists above. Dates as real Excel dates or DD/MM/YYYY.'], ['• Document columns are for reading only — update documents in the Manpower Pool.']);
+  const wl = XLSX.utils.aoa_to_sheet(L); wl['!cols'] = [{ wch: 28 }, { wch: 12 }, { wch: 16 }];
+  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Personnel'); XLSX.utils.book_append_sheet(wb, wl, 'Lists');
+  XLSX.writeFile(wb, `${String(p.code).replace(/[^\w.-]+/g, '_')}_Manpower_Readiness_${CFG.TODAY}.xlsx`);
+  hist(pid, `Manpower Readiness: exported to Excel (${C.length} people)`); persist();
+}
+
+/* ---------- Manpower Readiness · import ---------- */
+let MRI = null;
+function mrImportOpen(pid) {
+  if (!canEdit(MR_ED)) return toast('Blocked: only the Project Services Coordinator, Project Control, Project Engineer and HSE Officer edit personnel');
+  MRI = { pid, plan: null };
+  xlModal(`Import personnel · ${pById(pid).code}`, `<div class="imp"><div style="font-weight:650;margin-bottom:6px">Choose an Excel or CSV file</div><div class="small muted" style="margin-bottom:10px">Columns are found by their header: <b>Name</b>, <b>MP no.</b> or <b>I/C</b> (any one) · Company · Role · Mob · Demob · Status · Offer letter. Everyone must already be in the Manpower Pool. Tip: <b>⇩ Export Excel</b> gives a ready-made file.</div><input type="file" accept=".xlsx,.xls,.csv" onchange="xlReadRows(this.files[0],mrImportParse)"></div><div id="mriPrev"></div>`, 'mrImportApply()', 'Import');
+}
+function mrImportParse(rows, fname) {
+  const p = pById(MRI.pid), h = xlHead(rows, /^(name|mp\s*no\.?|i\s*\/?\s*c(\s*no\.?)?|nric)$/i), out = [];
+  if (h < 0) { $('#mriPrev').innerHTML = '<div class="warnline">No header row with "Name", "MP no." or "I/C" found in the first 15 rows.</div>'; return; }
+  const H = rows[h], ix = { name: xlColOf(H, /^name/i), mp: xlColOf(H, /^mp\s*no/i), ic: xlColOf(H, /^(i\s*\/?\s*c|nric)/i), co: xlColOf(H, /compan|employer/i), role: xlColOf(H, /^(role|position|trade)/i), mob: xlColOf(H, /^mob/i), demob: xlColOf(H, /^demob/i), st: xlColOf(H, /^(status|confirm)/i), offer: xlColOf(H, /offer/i) };
+  const seen = {};
+  for (let i = h + 1; i < rows.length; i++) { const r = rows[i] || [], g = k => ix[k] >= 0 ? r[ix[k]] : null, name = xlS(g('name')), mp = xlS(g('mp')), ic = xlS(g('ic'));
+    if (!name && !mp && !ic) continue;
+    const row = { row: i + 1, name: name || mp || ic, set: {}, warn: [] };
+    const P = (mp && mpById(mp.toUpperCase())) || (ic && mpResolve(ic)) || mpResolve(name);
+    if (!P) { row.err = 'not in the Manpower Pool — register them there first'; out.push(row); continue; }
+    row.name = P.name; row.P = P;
+    if (P.blacklist === 'Blacklist') { row.err = 'blacklisted in the Manpower Pool'; out.push(row); continue; }
+    if (seen[P.id]) { row.err = `same person as row ${seen[P.id]}`; out.push(row); continue; } seen[P.id] = row.row;
+    if (P.blacklist === 'Watchlist') row.warn.push('WATCHLIST');
+    const co = xlS(g('co')); if (co) row.set.co = co;
+    const rl = xlS(g('role')); if (rl) { const v = normIn(rl, PRJ_ROLES); if (String(v).startsWith('?')) row.warn.push(`role "${rl}" not in the list — ignored`); else row.set.role = v; }
+    ['mob', 'demob'].forEach(k => { const v = g(k); if (v == null || xlS(v) === '') return; const d = xDate(v); if (String(d).startsWith('?')) row.warn.push(`${k} "${xlS(v)}" is not a date — ignored`); else row.set[k] = d; });
+    if (row.set.mob && row.set.demob && row.set.demob < row.set.mob) { row.warn.push('demob before mob — dates ignored'); delete row.set.mob; delete row.set.demob; }
+    const st = xlS(g('st')); if (st) { const v = normIn(st, ['Pending', 'Confirmed', 'Pullout']); if (String(v).startsWith('?')) row.warn.push(`status "${st}" ignored`); else row.set.conf = v; }
+    const of = xlS(g('offer')); if (of) { const v = normIn(of, ['Not sent', 'Sent to HR', 'Accepted', 'Vendor — N/A']); if (String(v).startsWith('?')) row.warn.push(`offer letter "${of}" ignored`); else row.set.offer = v; }
+    const c = crewOf(p.id).find(x => x.mp === P.id && x.conf !== 'Pullout') || crewOf(p.id).find(x => x.mp === P.id);
+    if (c) { row.c = c; const ch = Object.keys(row.set).filter(k => String(c[k] || '') !== String(row.set[k])); row.act = ch.length ? 'update' : 'same'; row.ch = ch; } else row.act = 'add';
+    out.push(row); }
+  MRI.plan = out; MRI.file = fname;
+  const n = a => out.filter(r => r.act === a).length, bad = out.filter(r => r.err), lbl = { co: 'company', role: 'role', mob: 'mob', demob: 'demob', conf: 'status', offer: 'offer letter' };
+  $('#mriPrev').innerHTML = `<div class="kpis" style="margin-top:12px">${kpi('New', n('add'), 'added to this project', n('add') ? 'good' : '')}${kpi('Updated', n('update'), 'already named — filled cells applied')}${kpi('No change', n('same'), '')}${kpi('Rejected', bad.length, 'not imported', bad.length ? 'bad' : 'good')}</div>
+    <div class="tw" style="max-height:340px;margin-top:10px"><table class="t"><thead><tr><th>Row</th><th>Person</th><th>Result</th><th>Details</th></tr></thead><tbody>${out.map(r => `<tr><td class="n">${r.row}</td><td>${esc(r.name)}${r.P ? `<div class="small muted mono">${r.P.id}</div>` : ''}</td><td>${r.err ? '<span class="b bad">Rejected</span>' : r.act === 'add' ? '<span class="b good">Add</span>' : r.act === 'update' ? '<span class="b warn">Update</span>' : '<span class="b mute">No change</span>'}</td><td class="small">${esc(r.err || [r.act === 'update' ? 'changes ' + r.ch.map(k => lbl[k]).join(', ') : ''].concat(r.warn).filter(Boolean).join(' · '))}</td></tr>`).join('') || '<tr><td colspan="4" class="empty">No rows found under the header.</td></tr>'}</tbody></table></div>`;
+  $('#xlmGo').disabled = !(n('add') + n('update')); $('#xlmGo').textContent = `Import ${n('add') + n('update')} ${n('add') + n('update') === 1 ? 'person' : 'people'}`;
+}
+function mrImportApply() {
+  if (!MRI || !MRI.plan) return; const p = pById(MRI.pid); let a = 0, u = 0;
+  MRI.plan.forEach(r => { if (r.err) return;
+    if (r.act === 'add') { const P = r.P, c = Object.assign({ id: Math.max(0, ...DB.crew.map(x => x.id)) + 1, pid: p.id, name: P.name, co: P.category === 'Vendor' ? '' : 'LENOG', role: mpRoleFor(P.position), ic: '', mob: p.start, demob: p.end, conf: 'Pending', docs: {}, offer: 'Not sent', mp: P.id }, r.set); mpSyncOne(c, P); DB.crew.push(c); a++; }
+    else if (r.act === 'update') { Object.assign(r.c, r.set); u++; } });
+  hist(p.id, `Manpower Readiness: imported ${MRI.file} — ${a} added, ${u} updated`); persist(); closeModal(); MRI = null; planRender(); toast(`${a} added · ${u} updated`);
+}
+
+/* ---------- Manpower Allocation · bulk add crew ---------- */
+let ALB = null;
+function alBulkOpen(pid) {
+  const p = pById(pid), b = allocDraft(p); if (!b || !canEdit(PE_EDIT)) return toast('Blocked: start a draft board first (Project Engineer)');
+  ALB = { pid, plan: null };
+  xlModal(`Bulk add crew · ${p.code}`, `<div class="form" style="grid-template-columns:1fr 1fr;gap:10px">
+      <label style="grid-column:1/-1">Paste names — one per line. Optional: Team and Position after a comma or tab (copy the columns straight from Excel)
+        <textarea id="albTxt" rows="7" class="ti" style="width:100%;font-family:inherit" placeholder="Ahmad bin Ali&#10;Lee Chong Wei, Hot Work Team 3, Welder&#10;MP-0123, Scaffolding Team"></textarea></label>
+      <label>…or choose a file (.xlsx / .csv with Name, Team, Position columns)<input type="file" accept=".xlsx,.xls,.csv" onchange="xlReadRows(this.files[0],(rows)=>{ALB.rows=rows;alBulkParse()})"></label>
+      <label>Team for names without one<select id="albTeam" class="ti">${b.teams.map(t => `<option>${esc(t.name)}</option>`).join('')}<option value="__new">New team: Imported crew</option></select></label>
+      <label style="grid-column:1/-1;display:flex;gap:8px;align-items:center"><input type="checkbox" id="albMk" checked> Create teams named in the list that don't exist yet</label></div>
+    <div class="btnrow"><button class="btn" onclick="ALB.rows=null;alBulkParse()">Check list</button></div><div id="albPrev"></div>`, 'alBulkApply()', 'Add');
+}
+function alBulkParse() {
+  const p = pById(ALB.pid), b = allocDraft(p); if (!b) return;
+  let rows = ALB.rows; if (!rows) rows = ($('#albTxt').value || '').split(/\r?\n/).map(l => l.includes('\t') ? l.split('\t') : l.split(/[,;]/)).filter(r => r.some(x => xlS(x)));
+  let ix = { name: 0, team: 1, pos: 2, src: 3, mp: -1 }, start = 0; const h = xlHead(rows, /^(name|mp\s*no\.?)$/i);
+  if (h >= 0) { const H = rows[h]; ix = { name: xlColOf(H, /^name/i), team: xlColOf(H, /^team/i), pos: xlColOf(H, /^(position|role|trade)/i), src: xlColOf(H, /released|source/i), mp: xlColOf(H, /^mp\s*no/i) }; start = h + 1; }
+  const defT = $('#albTeam').value, mk = $('#albMk').checked, crew = crewOf(p.id).filter(c => c.conf !== 'Pullout'), inTeam = b.teams.flatMap(t => t.mem), out = [], seen = new Set();
+  const teamOf = t => { if (!t) return defT === '__new' ? 'Imported crew' : defT; const e = b.teams.find(x => x.name.toLowerCase() === t.toLowerCase()); return e ? e.name : mk ? t : (defT === '__new' ? 'Imported crew' : defT); };
+  for (let i = start; i < rows.length; i++) { const r = rows[i] || [], g = k => ix[k] >= 0 ? xlS(r[ix[k]]) : '', raw = g('name') || g('mp'); if (!raw) continue;
+    const row = { row: i + 1, raw, team: teamOf(g('team')), pos: g('pos'), src: g('src') };
+    const key = g('mp') || raw, mpM = /(MP-\d+)/i.exec(key), mpId = mpM ? mpM[1].toUpperCase() : null;
+    const c = crew.find(x => (mpId && x.mp === mpId) || mpNameKey(x.name) === mpNameKey(raw));
+    if (c) { const P = c.mp && mpById(c.mp); if (P && P.blacklist === 'Blacklist') row.err = 'blacklisted in the Manpower Pool'; Object.assign(row, { name: c.name, cid: c.id, pos: row.pos || c.role, how: c.conf === 'Confirmed' ? 'Crew list' : 'Crew list (' + c.conf.toLowerCase() + ')' }); }
+    else { const P = mpResolve(key); if (!P) row.err = "not on this project's crew list and not in the Manpower Pool"; else if (P.blacklist === 'Blacklist') row.err = 'blacklisted in the Manpower Pool'; else Object.assign(row, { name: P.name, mp: P.id, pos: row.pos || P.position || '', how: 'Pool — ad hoc' }); if (!row.err && !row.pos) row.err = 'no position — add one after the team'; }
+    const nm = (row.name || raw).toLowerCase();
+    if (!row.err && (inTeam.some(m => (row.cid && m.cid === row.cid) || m.name.toLowerCase() === nm))) row.err = 'already in a team';
+    if (!row.err && seen.has(nm)) row.err = 'listed twice'; seen.add(nm);
+    out.push(row); }
+  ALB.plan = out; const ok = out.filter(r => !r.err), newT = [...new Set(ok.map(r => r.team))].filter(t => !b.teams.some(x => x.name === t));
+  $('#albPrev').innerHTML = `<div class="small" style="margin:10px 0 6px"><b>${ok.length}</b> to add${newT.length ? ` · new team(s): ${esc(newT.join(', '))}` : ''} · <b>${out.length - ok.length}</b> skipped</div>
+    <div class="tw" style="max-height:300px"><table class="t"><thead><tr><th>Name</th><th>Team</th><th>Position</th><th>From</th><th>Result</th></tr></thead><tbody>${out.map(r => `<tr><td>${esc(r.name || r.raw)}</td><td>${esc(r.team)}</td><td>${esc(r.pos || '—')}</td><td class="small">${esc(r.how || '—')}</td><td>${r.err ? `<span class="b bad">Skip</span> <span class="small">${esc(r.err)}</span>` : '<span class="b good">Add</span>'}</td></tr>`).join('') || '<tr><td colspan="5" class="empty">No names found.</td></tr>'}</tbody></table></div>`;
+  $('#xlmGo').disabled = !ok.length; $('#xlmGo').textContent = `Add ${ok.length} ${ok.length === 1 ? 'person' : 'people'}`;
+}
+function alBulkApply() {
+  if (!ALB || !ALB.plan) return; const ok = ALB.plan.filter(r => !r.err); let n = 0;
+  alEd(b => { ok.forEach(r => { let t = b.teams.find(x => x.name === r.team); if (!t) { t = { name: r.team, disc: '', mem: [] }; b.teams.push(t); }
+    const m = r.cid ? { cid: r.cid, name: r.name, pos: r.pos, lead: !t.mem.length } : { cid: null, name: r.name, pos: r.pos, src: r.src || 'Ad hoc', lead: !t.mem.length, mp: r.mp };
+    t.mem.push(m); n++; }); hist(b.pid, `Manpower allocation ${b.id}: ${n} people bulk-added`); });
+  closeModal(); ALB = null; toast(`${n} added to the board`);
+}
+(function () { const __al = ROUTES.alloc; ROUTES.alloc = (id, dt) => { let h = __al(id, dt); if (!h.includes('onclick="alIssue()"')) return h;
+  const p = pById(+S.alPid); return h.replace('<h4>Your team — find your name, report to your work leader</h4>', `<h4 style="display:flex;align-items:center;gap:8px">Your team — find your name, report to your work leader<span class="sp" style="flex:1"></span><button class="btn sm" onclick="alBulkOpen(${p.id})">⇧ Bulk add crew</button></h4>`); }; })();
+
 </script>
 
 <script>
