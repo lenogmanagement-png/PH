@@ -486,7 +486,7 @@ const CFG = {
      overdue alerts, update cadence, the S-curve as-of point, document ageing,
      the LAP week and every watch list — so it must be the real date, in Labuan
      time, not the machine's UTC date and not a frozen prototype constant. */
-  BUILD: '2026-11-06c',      /* shown in Setup and on the as-of badge — check this after a republish */
+  BUILD: '2026-11-10a',      /* shown in Setup and on the as-of badge — check this after a republish */
   TODAY: (() => {
     try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur' }).format(new Date()); }
     catch (e) { return new Date(Date.now() + 288e5).toISOString().slice(0, 10); }   /* UTC+8, no DST in Malaysia */
@@ -3668,19 +3668,13 @@ ROUTES.progress = (id) => {
       <div class="small muted" style="margin-top:8px">Why ${cd.cad.toLowerCase()}: ${esc(cd.why)}.</div>
       <div class="btnrow">${canEdit(PC_EDIT) ? `<button class="btn pri" onclick="updStart(${p.id})">Start ${cd.cad.toLowerCase()} update (cut-off ${fmtD(T)})</button>` : `<span class="small muted">Waiting for <b>Project Control</b> to start the update. Switch <b>View as</b> to act.</span>`}</div>`, { note: 'Project Control updates directly · no review stage' });
   else {
-    const k = updCalc(p, u), chk = updChecks(p, u), rows = updRows(p), mine = edU;
-    const tbl = `<div class="tw"><table class="t upT"><thead><tr><th>Code</th><th style="min-width:200px">Milestone / activity</th><th class="n">Wt %</th><th class="n">Planned at cut-off</th><th class="n">Last applied</th><th class="n" title="Reported by Project Engineer in the Update Log">PE reported</th><th class="n">This update %</th><th class="n">Δ</th><th>Forecast finish</th><th class="n">Slip</th><th style="min-width:170px">Remarks</th></tr></thead><tbody>
-      ${ms.map(mm => { const its = u.items.filter(i => i.ms === mm.id), hasL4 = its.some(i => i.k[0] === 'a'), fc = u.fc[mm.id] || mm.e, sl = days(mm.e, fc), mp = k.msProg(mm);
-        const msRow = `<tr class="${hasL4 ? 'msrow' : ''}"><td class="mono">${mm.wbs}</td><td>${esc(mm.name)}${mm.site ? ' <span class="tag">site</span>' : ''}</td><td class="n">${mm.w}</td><td class="n">${pct(plannedFrac(mm, u.date) * 100, 0)}</td><td class="n">${pct(mm.prog, 0)}</td><td class="n">${!hasL4 && its[0].pe != null ? `<span class="${+its[0].pe !== +its[0].now ? 'b warn' : ''}">${pct(+its[0].pe, 0)}</span>` : ''}</td>${hasL4 ? `<td class="n"><b>${pct(mp, 1)}</b></td><td class="n">${mp !== mm.prog ? (mp > mm.prog ? '+' : '') + (mp - mm.prog).toFixed(1) : ''}</td>` : (() => { const it = its[0]; return (edU ? inTd(`pu_${it.k}`, it.now, 'number', `updSet('${u.id}','${it.k}','now',this.value)`, 'num', 'min="0" max="100" step="0.5"') : `<td class="n"><b>${pct(+it.now, 1)}</b></td>`) + `<td class="n">${+it.now !== +it.prev ? (+it.now > +it.prev ? '+' : '') + (+it.now - +it.prev).toFixed(1) : ''}</td>`; })()}
-          ${edU ? inTd(`pu_fc_${mm.id}`, fc, 'date', `updSet('${u.id}',${mm.id},'fc',this.value)`) : `<td>${fmtD(fc)}</td>`}<td class="n">${mp >= 100 ? '' : sl > 0 ? `<span class="b bad">+${sl} d</span>` : sl < 0 ? `<span class="b good">${sl} d</span>` : '0'}</td>
-          ${edU ? `<td class="ed"><input class="ti rm" id="pu_rmf_${mm.id}" value="${esc(u.rm['f' + mm.id] || (hasL4 ? '' : u.rm['m' + mm.id] || ''))}" placeholder="${sl > 0 ? 'Reason for slip (required)' : 'Remarks'}" onchange="updSet('${u.id}','f${mm.id}','rm',this.value)"></td>` : `<td class="small">${esc(u.rm['f' + mm.id] || u.rm['m' + mm.id] || '')}</td>`}</tr>`;
-        const aRows = its.filter(i => i.k[0] === 'a').map(it => { const L = rowLabel(it.k), dlt = +it.now - +it.prev; return `<tr class="lvl5 ${dlt < 0 ? 'reg' : dlt > 0 ? 'chg' : ''}"><td class="mono">${L.code}</td><td>${esc(L.name)}</td><td class="n">${L.w}</td><td class="n">${pct(clamp(days(L.s, u.date) / Math.max(1, days(L.s, L.e))) * 100, 0)}</td><td class="n">${pct(+it.prev, 0)}</td><td class="n">${it.pe != null ? `<span class="${+it.pe !== +it.now ? 'b warn' : ''}">${pct(+it.pe, 0)}</span>` : ''}</td>${edU ? inTd(`pu_${it.k}`, it.now, 'number', `updSet('${u.id}','${it.k}','now',this.value)`, 'num', 'min="0" max="100" step="0.5"') : `<td class="n">${pct(+it.now, 1)}</td>`}<td class="n">${dlt ? (dlt > 0 ? '+' : '') + dlt.toFixed(1) : ''}</td><td class="small muted">${fmtD(L.e)}</td><td></td>${edU ? `<td class="ed"><input class="ti rm" id="pu_rm_${it.k}" value="${esc(u.rm[it.k] || '')}" placeholder="${dlt < 0 ? 'Reason for reduction (required)' : 'Remarks'}" onchange="updSet('${u.id}','${it.k}','rm',this.value)"></td>` : `<td class="small">${esc(u.rm[it.k] || '')}</td>`}</tr>`; }).join('');
-        return msRow + aRows; }).join('')}</tbody><tfoot><tr><td></td><td>Project</td><td class="n">100</td><td class="n">${pct(k.planned)}</td><td class="n">${pct(m.actual)}</td><td class="n small">${u.ulog ? `<a href="#/dailylog/${p.id}">${u.ulog}</a>` : '—'}</td><td class="n"><b>${pct(k.actual)}</b></td><td class="n">${(k.actual - m.actual >= 0 ? '+' : '') + (k.actual - m.actual).toFixed(1)}</td><td colspan="3">SPI at cut-off <b class="${spiCls(k.spi)}">${x2(k.spi)}</b></td></tr></tfoot></table></div>`;
+    updSync(p, u); const k = updCalc(p, u), chk = updChecks(p, u), rows = updRows(p), mine = edU;
+    const tbl = updTable(p, u, k, m, edU);
     const ctl = edU ? `<div class="btnrow"><button class="btn pri" onclick="updAct('${u.id}','apply')">Apply update — moves milestones &amp; S-curve now</button>${u.st === 'Draft' ? `<button class="btn" onclick="updAct('${u.id}','discard')">Discard draft</button>` : ''}</div>` : `<div class="small muted">${u.st} · only Project Control applies the update. Switch <b>View as</b> to act.</div>`;
     upCard = `<div class="card"><div class="hd"><h3>${u.id} · ${u.cad} update</h3><span class="small muted">cut-off ${edU ? `<input type="date" class="ti" style="width:140px" value="${u.date}" max="${T}" onchange="updSet('${u.id}',0,'date',this.value)">` : fmtD(u.date)}</span><span class="sp"></span><span class="b ${u.st === 'Submitted' ? 'warn' : u.st === 'Returned' ? 'bad' : 'info'}">${u.st}</span></div><div class="bd">
       ${stepper(['Draft', 'Applied'], 'Draft')}${u.st === 'Returned' ? `<div class="note-box" style="margin-top:8px"><b>Returned:</b> ${esc(u.retNote || '')}</div>` : ''}
       <div class="grid g-32" style="margin-top:10px;align-items:start"><div>${chkList(chk)}</div><div class="actbox">${edU ? `<textarea placeholder="General note (required if no progress this period)" onchange="updSet('${u.id}',0,'note',this.value)">${esc(u.note || '')}</textarea>` : u.note ? `<div class="small"><b>Note:</b> ${esc(u.note)}</div>` : ''}${ctl}</div></div></div>
-      ${tbl}<div class="src"><b>Rule</b><span>${rows.some(x => x.k[0] === 'a') ? 'L4 activity % rolls up to the milestone by L4 weight; ' : ''}project % = Σ milestone weight × milestone %. Values change the official S-curve the moment Project Control applies the update (no review stage).</span></div></div>`;
+      ${tbl}<div class="src"><b>Rule</b><span>${rows.some(x => x.k[0] === 'a') ? '% is entered on the lowest level of each branch (L4, L5 or L6); every parent rolls up by its children\'s Wt % from the Schedule, L4 up to the milestone; ' : ''}project % = Σ milestone weight × milestone %. Values change the official S-curve the moment Project Control applies the update (no review stage).</span></div></div>`;
   }
   const hist_ = typeof schHistRows === 'function' ? schHistRows(p, H.filter(x => x.st !== 'Draft' && !isHist(x))) : H.filter(x => x.st !== 'Draft' && !isHist(x));
   return exHead(p, 'Project Control Section', 'Progress Update', `Project Control updates progress <b>weekly</b>, and <b>daily</b> while a milestone flagged as site execution is active. There is <b>no review stage</b>: when Project Control applies the update it moves milestone progress, the S-curve and SPI immediately. A delay triggers a <a href="#/recovery/${p.id}">recovery plan</a>.`, 'progress') +
@@ -15320,6 +15314,97 @@ const planBasisTxt = p => { const b = planBasis(p); return b.none ? 'milestone w
 (function () { const __p = persist; persist = function () { __pfCache = null; return __p.apply(this, arguments); }; })();
 </script>
 
+<style>
+.upT tr.upPar td{background:var(--surface-2);font-weight:600}
+.upT td.upNm{white-space:normal}
+.upT .lvTag{font-size:10px;font-weight:700;color:var(--ink-3);margin-left:6px;letter-spacing:.3px}
+</style>
+<script>
+/* ================================================================
+   PROGRESS UPDATE — EVERY WBS LEVEL OF THE SCHEDULE          build 2026-11-10a
+   ----------------------------------------------------------------
+   Before: the update listed L4 activities only (L5/L6 in the Schedule were invisible) and rolled L4 up by a.w.
+   Now:    the table shows the whole Plan → Schedule tree under each milestone (L4 → L5 → L6, same order as the Schedule).
+           · % is entered on the LOWEST level of each branch (a leaf can be L4, L5 or L6).
+           · Each parent = Σ child % × child Wt % (the Schedule's weights, schModel().W) — rolls up level by level to L4,
+             then to the milestone, then to the project by milestone weight (unchanged).
+           · Planned at cut-off per activity uses the activity's loading curve and baseline dates (same as Planned %).
+           · Apply writes the leaf % and stores the rolled-up % on every parent, so the Schedule / Gantt show it too.
+           · An open draft made before this build is brought up to date when opened: new leaves are added (an old L4
+             value is carried down to its new children), rows that are no longer leaves are dropped.
+           · Milestones with no activities keep one milestone-level row, as before.
+   ================================================================ */
+const updOrd = (a, b) => String(a.code).localeCompare(String(b.code), undefined, { numeric: true });
+function updTree(p) {
+  const M = schModel(p), out = {};
+  blMs(p.id).forEach(m => { const rows = [], walk = (a, d) => { const k = (M.kids[a.id] || []).slice().sort(updOrd); rows.push({ a, d, leaf: !k.length }); k.forEach(c => walk(c, d + 1)); };
+    (M.L4[m.id] || []).slice().sort(updOrd).forEach(a => walk(a, 0)); out[m.id] = rows; });
+  return { M, out };
+}
+updRows = function (p) { const { out } = updTree(p); return blMs(p.id).flatMap(m => { const L = out[m.id].filter(r => r.leaf); return L.length ? L.map(r => ({ k: 'a' + r.a.id, ms: m.id })) : [{ k: 'm' + m.id, ms: m.id }]; }); };
+/* applied value of a row; a leaf that has never been updated inherits its nearest updated parent (progress recorded before the
+   activity was split), or the milestone's own % when nothing under that milestone has been updated yet */
+curVal = function (k) {
+  if (k[0] !== 'a') return +(DB.ms.find(m => m.id == k.slice(1)) || {}).prog || 0;
+  const a = DB.act.find(x => x.id == k.slice(1)); if (!a) return 0; const set = x => x && x.prog != null && x.prog !== '';
+  for (let q = a; q; q = q.lvl > 4 ? DB.act.find(y => y.id === q.parent) : null) if (set(q)) return +q.prog || 0;
+  const A = DB.act.filter(x => x.pid === a.pid), msId = actMs(a, A); if (A.some(x => set(x) && actMs(x, A) === msId)) return 0;
+  return +(DB.ms.find(m => m.id === msId) || {}).prog || 0;
+};
+rowLabel = function (k) {
+  if (k[0] === 'a') { const a = DB.act.find(x => x.id == k.slice(1)); if (!a) return { code: k, name: '', w: 0, lvl: '', s: '', e: '' }; const M = schModel(pById(a.pid)); return { code: a.code, name: a.name, w: (M.W[a.id] || { w: 0 }).w, lvl: 'L' + a.lvl, s: a.s, e: a.e }; }
+  const m = DB.ms.find(x => x.id == k.slice(1)); return { code: m.wbs, name: m.name, w: m.w, lvl: 'L3', s: m.s, e: m.e };
+};
+updCalc = function (p, u) {
+  const ms = blMs(p.id), it = Object.fromEntries((u ? u.items : []).map(i => [i.k, +i.now])), val = k => k in it ? it[k] : curVal(k), M = schModel(p), memo = {};
+  const wOf = a => (M.W[a.id] || { w: 0 }).w;
+  const roll = list => { const W = list.reduce((s, c) => s + wOf(c), 0); return W > 0 ? list.reduce((s, c) => s + wOf(c) * actProg(c), 0) / W : list.reduce((s, c) => s + actProg(c), 0) / list.length; };
+  const actProg = a => { if (a.id in memo) return memo[a.id]; const k = M.kids[a.id] || []; return memo[a.id] = k.length ? roll(k) : val('a' + a.id); };
+  const msProg = m => { const L = M.L4[m.id] || []; return L.length ? roll(L) : val('m' + m.id); };
+  const tw = sum(ms, m => m.w) || 1, actual = sum(ms, m => m.w * msProg(m)) / tw, planned = plannedAt(p, u ? u.date : CFG.TODAY);
+  return { actual, planned, spi: planned > 0 ? actual / planned : null, msProg, actProg };
+};
+applyUpd = function (p, u) {
+  u.items.forEach(i => { if (i.k[0] === 'a') { const a = DB.act.find(x => x.id == i.k.slice(1)); if (a) a.prog = +i.now; } else { const m = DB.ms.find(x => x.id == i.k.slice(1)); if (m) m.prog = +i.now; } });
+  const c = updCalc(p, u), M = schModel(p);
+  M.A.filter(a => (M.kids[a.id] || []).length).forEach(a => a.prog = Math.round(c.actProg(a) * 10) / 10);
+  blMs(p.id).forEach(m => { m.prog = Math.round(c.msProg(m) * 10) / 10; m.fc = u.fc[m.id] || m.e; });
+};
+/* bring an open draft in line with today's schedule tree */
+function updSync(p, u) {
+  if (!u || !['Draft', 'Returned', 'Submitted'].includes(u.st)) return;
+  const rows = updRows(p), want = new Set(rows.map(r => r.k)), have = Object.fromEntries(u.items.map(i => [i.k, i]));
+  const gone = u.items.filter(i => !want.has(i.k)), add = rows.filter(r => !have[r.k]); if (!gone.length && !add.length) return;
+  const goneBy = Object.fromEntries(gone.map(i => [i.k, i]));
+  add.forEach(r => { const v = curVal(r.k); let now = v; if (r.k[0] === 'a') { for (let q = DB.act.find(x => x.id == r.k.slice(1)); q; q = q.lvl > 4 ? DB.act.find(y => y.id === q.parent) : null) { const g = goneBy['a' + q.id]; if (g && +g.now !== +g.prev) { now = +g.now; break; } } }
+    u.items.push({ k: r.k, ms: r.ms, prev: v, now }); });
+  u.items = u.items.filter(i => want.has(i.k)); const order = Object.fromEntries(rows.map((r, i) => [r.k, i])); u.items.sort((a, b) => order[a.k] - order[b.k]);
+  persist();
+}
+/* planned fraction of one activity at a date — loading curve over baseline dates (parents: by project weight of their leaves) */
+function actPlanFrac(p, M, a, d) {
+  const k = M.kids[a.id] || [];
+  if (k.length) { const L = []; const q = k.slice(); while (q.length) { const x = q.shift(); const kk = M.kids[x.id] || []; if (kk.length) q.push(...kk); else L.push(x); }
+    const W = L.reduce((s, x) => s + (M.pw[x.id] || 0), 0); return W > 0 ? L.reduce((s, x) => s + (M.pw[x.id] || 0) * actPlanFrac(p, M, x, d), 0) / W : L.reduce((s, x) => s + actPlanFrac(p, M, x, d), 0) / (L.length || 1); }
+  const b = blDates(a, p) || [a.s, a.e]; if (!b[0] || !b[1]) return 0; if (d < b[0]) return 0; if (d >= b[1]) return 1;
+  const tot = wdIncl(b[0], b[1], M.cal); return tot ? curveCum(curvePtsOf(a), wdIncl(b[0], d, M.cal) / tot) : 1;
+}
+function updTable(p, u, k, m, edU) {
+  const ms = blMs(p.id), { M, out } = updTree(p), k0 = updCalc(p, null), byK = Object.fromEntries(u.items.map(i => [i.k, i]));
+  const wTxt = w => { const r = Math.round(w * 100) / 100; return String(r); }, dl = v => v ? (v > 0 ? '+' : '') + v.toFixed(1) : '';
+  return `<div class="tw"><table class="t upT"><thead><tr><th>Code</th><th style="min-width:240px">Milestone / activity</th><th class="n">Wt %</th><th class="n">Planned at cut-off</th><th class="n">Last applied</th><th class="n" title="Reported by Project Engineer in the Update Log">PE reported</th><th class="n">This update %</th><th class="n">Δ</th><th>Forecast finish</th><th class="n">Slip</th><th style="min-width:170px">Remarks</th></tr></thead><tbody>
+    ${ms.map(mm => { const tree = out[mm.id], hasA = tree.length > 0, its = u.items.filter(i => i.ms === mm.id), fc = u.fc[mm.id] || mm.e, sl = days(mm.e, fc), mp = k.msProg(mm);
+      const msRow = `<tr class="${hasA ? 'msrow' : ''}"><td class="mono">${mm.wbs}</td><td>${esc(mm.name)}${mm.site ? ' <span class="tag">site</span>' : ''}</td><td class="n">${mm.w}</td><td class="n">${pct(plannedFrac(mm, u.date) * 100, 0)}</td><td class="n">${pct(mm.prog, 0)}</td><td class="n">${!hasA && its[0] && its[0].pe != null ? `<span class="${+its[0].pe !== +its[0].now ? 'b warn' : ''}">${pct(+its[0].pe, 0)}</span>` : ''}</td>${hasA || !its[0] ? `<td class="n"><b>${pct(mp, 1)}</b></td><td class="n">${dl(mp - (+mm.prog || 0))}</td>` : (() => { const it = its[0]; return (edU ? inTd(`pu_${it.k}`, it.now, 'number', `updSet('${u.id}','${it.k}','now',this.value)`, 'num', 'min="0" max="100" step="0.5"') : `<td class="n"><b>${pct(+it.now, 1)}</b></td>`) + `<td class="n">${dl(+it.now - +it.prev)}</td>`; })()}
+        ${edU ? inTd(`pu_fc_${mm.id}`, fc, 'date', `updSet('${u.id}',${mm.id},'fc',this.value)`) : `<td>${fmtD(fc)}</td>`}<td class="n">${mp >= 100 ? '' : sl > 0 ? `<span class="b bad">+${sl} d</span>` : sl < 0 ? `<span class="b good">${sl} d</span>` : '0'}</td>
+        ${edU ? `<td class="ed"><input class="ti rm" id="pu_rmf_${mm.id}" value="${esc(u.rm['f' + mm.id] || (hasA ? '' : u.rm['m' + mm.id] || ''))}" placeholder="${sl > 0 ? 'Reason for slip (required)' : 'Remarks'}" onchange="updSet('${u.id}','f${mm.id}','rm',this.value)"></td>` : `<td class="small">${esc(u.rm['f' + mm.id] || u.rm['m' + mm.id] || '')}</td>`}</tr>`;
+      const aRows = tree.map(r => { const a = r.a, pad = `style="padding-left:${14 + r.d * 18}px"`, w = wTxt((M.W[a.id] || { w: 0 }).w), pl = pct(actPlanFrac(p, M, a, u.date) * 100, 0), tag = `<span class="lvTag">L${a.lvl}</span>`;
+        if (!r.leaf) { const now = k.actProg(a), prev = k0.actProg(a); return `<tr class="upPar"><td class="mono">${esc(a.code)}</td><td class="upNm" ${pad}>${esc(a.name)}${tag}</td><td class="n">${w}</td><td class="n">${pl}</td><td class="n">${pct(prev, 0)}</td><td></td><td class="n"><b>${pct(now, 1)}</b></td><td class="n">${dl(now - prev)}</td><td class="small muted">${fmtD(a.e)}</td><td></td><td class="small muted">rolls up from ${(M.kids[a.id] || []).length} below</td></tr>`; }
+        const it = byK['a' + a.id] || { k: 'a' + a.id, now: curVal('a' + a.id), prev: curVal('a' + a.id) }, d = +it.now - +it.prev;
+        return `<tr class="lvl5 ${d < 0 ? 'reg' : d > 0 ? 'chg' : ''}"><td class="mono">${esc(a.code)}</td><td class="upNm" ${pad}>${esc(a.name)}${tag}</td><td class="n">${w}</td><td class="n">${pl}</td><td class="n">${pct(+it.prev, 0)}</td><td class="n">${it.pe != null ? `<span class="${+it.pe !== +it.now ? 'b warn' : ''}">${pct(+it.pe, 0)}</span>` : ''}</td>${edU && byK[it.k] ? inTd(`pu_${it.k}`, it.now, 'number', `updSet('${u.id}','${it.k}','now',this.value)`, 'num', 'min="0" max="100" step="0.5"') : `<td class="n">${pct(+it.now, 1)}</td>`}<td class="n">${dl(d)}</td><td class="small muted">${fmtD(a.e)}</td><td></td>${edU ? `<td class="ed"><input class="ti rm" id="pu_rm_${it.k}" value="${esc(u.rm[it.k] || '')}" placeholder="${d < 0 ? 'Reason for reduction (required)' : 'Remarks'}" onchange="updSet('${u.id}','${it.k}','rm',this.value)"></td>` : `<td class="small">${esc(u.rm[it.k] || '')}</td>`}</tr>`; }).join('');
+      return msRow + aRows; }).join('')}</tbody><tfoot><tr><td></td><td>Project</td><td class="n">100</td><td class="n">${pct(k.planned)}</td><td class="n">${pct(m.actual)}</td><td class="n small">${u.ulog ? `<a href="#/dailylog/${p.id}">${u.ulog}</a>` : '—'}</td><td class="n"><b>${pct(k.actual)}</b></td><td class="n">${(k.actual - m.actual >= 0 ? '+' : '') + (k.actual - m.actual).toFixed(1)}</td><td colspan="3">SPI at cut-off <b class="${spiCls(k.spi)}">${x2(k.spi)}</b></td></tr></tfoot></table></div>`;
+}
+</script>
+
 <script>
 /* BM dictionary: English phrase (numbers as #) -> Bahasa Malaysia. Machine-written; edit values freely. */
 const BM = {"\"#\" added — it is now in every discipline dropdown":"\"#\" ditambah — kini ada dalam setiap senarai juntai bawah disiplin",
@@ -21100,6 +21185,7 @@ const BM = {"\"#\" added — it is now in every discipline dropdown":"\"#\" dita
 "Choose an Excel or CSV file":"Pilih fail Excel atau CSV",
 "⇩ Download template":"⇩ Muat turun templat",
 "⇩ Export MDRL (.xlsx)":"⇩ Eksport MDRL (.xlsx)",
+"rolls up from # below":"dikira daripada # di bawah",
 "Viewing as Project Manager":"Melihat sebagai Project Manager",
 "Viewing as Project Engineer":"Melihat sebagai Project Engineer",
 "Viewing as Project Supervisor":"Melihat sebagai Project Supervisor",
