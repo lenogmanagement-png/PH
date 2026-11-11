@@ -486,7 +486,7 @@ const CFG = {
      overdue alerts, update cadence, the S-curve as-of point, document ageing,
      the LAP week and every watch list — so it must be the real date, in Labuan
      time, not the machine's UTC date and not a frozen prototype constant. */
-  BUILD: '2026-11-10a',      /* shown in Setup and on the as-of badge — check this after a republish */
+  BUILD: '2026-11-11b',      /* shown in Setup and on the as-of badge — check this after a republish */
   TODAY: (() => {
     try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur' }).format(new Date()); }
     catch (e) { return new Date(Date.now() + 288e5).toISOString().slice(0, 10); }   /* UTC+8, no DST in Malaysia */
@@ -4347,7 +4347,11 @@ const leadOf = o => { const P = partiesOf(o); return P.find(x => x.lead) || P[0]
 const leadRole = o => partyRole(leadOf(o)) || 'Project Manager';   /* external (typed) Lead → tracked by the PM */
 const leadLabel = o => partyLabel(leadOf(o));
 const partyRoles = o => { const P = partiesOf(o), r = P.filter(x => x.k === 'role').map(x => x.v); if (leadOf(o).k === 'name' && !P.some(x => !x.lead && (x.k === 'user' || x.k === 'role'))) r.push('Project Manager'); return [...new Set(r)]; };   /* unregistered Lead → the registered Support parties follow it up; the PM only if there are none */   /* roles that see it in My Actions */
-const partyUsers = o => [...new Set(partiesOf(o).filter(x => x.k === 'user').map(x => x.v))];
+/* 11b: a tag reaches EVERY active account with the same name (typed name for a registered person, or a person with two accounts) */
+const nmKey = s => String(s || '').toLocaleUpperCase('en').replace(/[^A-Z0-9]+/g, ' ').trim();
+const userTwins = nm => { const k = nmKey(nm); return k ? (DB.users || []).filter(u => u.st === 'Active' && nmKey(u.name) === k).map(u => u.id) : []; };
+const userLbl = u => u.name + ((DB.users || []).filter(x => x.st === 'Active' && nmKey(x.name) === nmKey(u.name)).length > 1 ? ' · ' + (u.email || u.id) : '');
+const partyUsers = o => { const s = new Set(); partiesOf(o).forEach(x => { if (x.k === 'user') { s.add(x.v); const u = (DB.users || []).find(y => y.id === x.v); if (u) userTwins(u.name).forEach(i => s.add(i)); } else if (x.k === 'name') userTwins(x.v).forEach(i => s.add(i)); }); return [...s]; };
 const meUid = () => { try { return typeof meId === 'function' ? meId() : ''; } catch (e) { return ''; } };
 const isParty = o => partyRoles(o).includes(role()) || (meUid() && partyUsers(o).includes(meUid()));
 const isLeadNow = o => { const l = leadOf(o); return l.k === 'role' ? isRoleOf(role(), l.v) : l.k === 'user' ? l.v === meUid() || isRoleOf(role(), partyRole(l)) : false; };  /* 13a: isRoleOf lets the combined role lead an action assigned to either part */
@@ -13505,7 +13509,7 @@ function iaDupSel() {
    ================================================================ */
 const PT_RAISE = ['an', 'ian', 'iss'];
 const ptUsersFor = pos => (DB.users || []).filter(u => u.st === 'Active' && (!pos || u.role === pos || (typeof isRoleOf === 'function' && isRoleOf(u.role, pos)))).sort((a, b) => a.name.localeCompare(b.name));
-const ptUserOpts = (us, pos) => `<option value="">${pos ? (us.length ? `+ Pick the ${esc(pos)}…` : `No registered ${esc(pos)}`) : '+ Registered person…'}</option>${us.map(u => `<option value="${esc(u.id)}">${esc(u.name)} · ${esc(u.title && u.title !== u.role ? u.title : u.role)}</option>`).join('')}`;
+const ptUserOpts = (us, pos) => `<option value="">${pos ? (us.length ? `+ Pick the ${esc(pos)}…` : `No registered ${esc(pos)}`) : '+ Registered person…'}</option>${us.map(u => `<option value="${esc(u.id)}">${esc(userLbl(u))} · ${esc(u.title && u.title !== u.role ? u.title : u.role)}</option>`).join('')}`;
 /* positions = the standard list plus any position a registered user actually holds (e.g. Project Control + Engineer) */
 const ptPositions = () => [...new Set(ROLES.concat((DB.users || []).filter(u => u.st === 'Active').map(u => u.role)).filter(Boolean))];
 const ptRolesLeft = P => (P || []).filter(x => x.k === 'role');
@@ -13572,7 +13576,7 @@ function ptPos(ctx, pos) {
   const __mom = momView, MNO = /<label class="s2" style="grid-column:span 1">Action party \(Lead\)<select id="mnO">[\s\S]*?<\/select><\/label>/;
   momView = function (p) {
     const html = __mom.apply(this, arguments);
-    return html.replace(MNO, `<label class="s2" style="grid-column:span 1">Action party (Lead)<select id="mnO"><option value="">— registered person —</option>${ptPositions().map(r => { const us = ptUsersFor('').filter(u => u.role === r); return us.length ? `<optgroup label="${esc(r)}">${us.map(u => `<option value="${esc(u.id)}">${esc(u.name)}</option>`).join('')}</optgroup>` : ''; }).join('')}</select><input id="mnNm" placeholder="or name (not registered)" style="margin-top:4px"></label>`);
+    return html.replace(MNO, `<label class="s2" style="grid-column:span 1">Action party (Lead)<select id="mnO"><option value="">— registered person —</option>${ptPositions().map(r => { const us = ptUsersFor('').filter(u => u.role === r); return us.length ? `<optgroup label="${esc(r)}">${us.map(u => `<option value="${esc(u.id)}">${esc(userLbl(u))}</option>`).join('')}</optgroup>` : ''; }).join('')}</select><input id="mnNm" placeholder="or name (not registered)" style="margin-top:4px"></label>`);
   };
 
   /* Raise action (internal) */
@@ -15403,6 +15407,59 @@ function updTable(p, u, k, m, edU) {
         return `<tr class="lvl5 ${d < 0 ? 'reg' : d > 0 ? 'chg' : ''}"><td class="mono">${esc(a.code)}</td><td class="upNm" ${pad}>${esc(a.name)}${tag}</td><td class="n">${w}</td><td class="n">${pl}</td><td class="n">${pct(+it.prev, 0)}</td><td class="n">${it.pe != null ? `<span class="${+it.pe !== +it.now ? 'b warn' : ''}">${pct(+it.pe, 0)}</span>` : ''}</td>${edU && byK[it.k] ? inTd(`pu_${it.k}`, it.now, 'number', `updSet('${u.id}','${it.k}','now',this.value)`, 'num', 'min="0" max="100" step="0.5"') : `<td class="n">${pct(+it.now, 1)}</td>`}<td class="n">${dl(d)}</td><td class="small muted">${fmtD(a.e)}</td><td></td>${edU ? `<td class="ed"><input class="ti rm" id="pu_rm_${it.k}" value="${esc(u.rm[it.k] || '')}" placeholder="${d < 0 ? 'Reason for reduction (required)' : 'Remarks'}" onchange="updSet('${u.id}','${it.k}','rm',this.value)"></td>` : `<td class="small">${esc(u.rm[it.k] || '')}</td>`}</tr>`; }).join('');
       return msRow + aRows; }).join('')}</tbody><tfoot><tr><td></td><td>Project</td><td class="n">100</td><td class="n">${pct(k.planned)}</td><td class="n">${pct(m.actual)}</td><td class="n small">${u.ulog ? `<a href="#/dailylog/${p.id}">${u.ulog}</a>` : '—'}</td><td class="n"><b>${pct(k.actual)}</b></td><td class="n">${(k.actual - m.actual >= 0 ? '+' : '') + (k.actual - m.actual).toFixed(1)}</td><td colspan="3">SPI at cut-off <b class="${spiCls(k.spi)}">${x2(k.spi)}</b></td></tr></tfoot></table></div>`;
 }
+</script>
+
+<script>
+/* ================================================================
+   TOOLBOX CHECK-IN WITHOUT AN ACCOUNT                         build 2026-11-11a
+   The QR / link now points to  /checkin/<meeting id>  — a public page served by checkin.js on the server
+   (installed once with install_checkin.py). Workers, clients and vendors check in with name, IC / passport
+   and position; no sign-in or registration page. Every toolbox meeting in every project uses it.
+   If the server part is not installed yet, the dialog says so and keeps the old in-Hub link.
+   ================================================================ */
+tbQR = async function (id) {
+  const web = /^https?:/.test(location.protocol), pub = web ? location.origin + '/checkin/' + encodeURIComponent(id) : '', old = location.href.split('#')[0] + '#/attend/' + id;
+  let ok = false; if (web) { try { const r = await fetch('/checkin-ping', { cache: 'no-store' }); ok = r.ok && (await r.text()).trim() === 'ok'; } catch (e) { } }
+  const url = ok ? pub : old, m = DB.tbm.find(x => x.id === id);
+  const note = ok ? `<p>Workers, clients and vendors scan this code, enter <b>name, IC / passport and position</b>, and are recorded instantly — <b>no account or sign-in needed</b>. Check-in closes when you press <b>Mark done</b>.</p>`
+    : `<p>Workers scan this code on their phone, enter <b>name, IC / passport and position</b>, and are recorded instantly.</p><div class="warnline" style="margin:6px 0">${web ? 'Public check-in is not installed on the server yet, so this link still asks people to sign in. Run <b>install_checkin.py</b> once in Replit, then Republish.' : 'Demo / offline copy — the public no-sign-in link works on the published Hub.'}</div>`;
+  $('#modalRoot').innerHTML = `<div class="mask" onclick="if(event.target===this)closeModal()"><div class="modal" style="width:min(540px,100%)"><div class="mh"><h3>Attendance check-in · ${esc(id)}</h3><button class="x" onclick="closeModal()" aria-label="Close">×</button></div><div class="mb"><div class="qrbox"><div id="qr"></div><div class="small">${note}<p class="muted" style="word-break:break-all">${esc(url)}</p><button class="btn sm" onclick="try{navigator.clipboard.writeText(${esc(JSON.stringify(url))}).then(()=>toast('Link copied'),()=>toast('Copy blocked — select the link above'))}catch(e){toast('Copy blocked — select the link above')}">Copy link</button> ${ok ? `<a class="btn sm pri" href="${esc(url)}" target="_blank" rel="noopener">Open check-in page</a>` : `<button class="btn sm pri" onclick="closeModal();go('#/attend/${esc(id)}')">Open check-in page</button>`}</div></div>${m ? `<div class="small muted" style="margin-top:10px">${m.att.length} checked in so far — the list on the meeting updates by itself while this page is open.</div>` : ''}</div></div></div>`;
+  try { if (window.QRCode) new QRCode($('#qr'), { text: url, width: 160, height: 160 }); else $('#qr').innerHTML = '<div class="small muted" style="padding:20px;text-align:center">QR renders when online</div>'; } catch (e) { }
+};
+</script>
+
+<script>
+/* ================================================================
+   MY ACTIONS — TAGGED PEOPLE ALWAYS FIND THEIR ACTIONS        build 2026-11-11b
+   My Actions shows an action to the signed-in person when THEIR ACCOUNT is tagged. Two everyday slips broke that:
+     1 · the name was typed in "or name (not registered)" although the person IS registered → a plain-name tag;
+     2 · the person has two accounts with the same name (e.g. password + Microsoft sign-in) and the other one was picked.
+   Now:
+     · partyUsers() (source edit) also counts every active account with the SAME NAME as a tagged user or a typed name
+       (case, dots and extra spaces ignored) — so both cases reach My Actions, project and Internal actions alike;
+     · typing a registered person's name links the account instead (Weekly-meeting quick add and the party picker);
+     · existing actions tagged with a typed name that matches exactly one registered account are converted once;
+     · people who share a name show their e-mail in the pickers so the right account can be chosen.
+   ================================================================ */
+(function () {
+  /* typed name → registered account, on the Weekly-meeting quick add */
+  const __an = anSave;
+  anSave = function (pid, meetId) {
+    if (meetId) { const sel = $('#mnO'), nm = $('#mnNm'); if (sel && nm && !sel.value && nm.value.trim()) { const t = userTwins(nm.value); if (t.length === 1) { sel.value = t[0]; nm.value = ''; toast(`${uById(t[0]).name} is registered — tagged to their account`); } } }
+    return __an.apply(this, arguments);
+  };
+  /* and in the party picker everywhere else */
+  const __pa = ptAdd;
+  ptAdd = function (ctx, k, v, co) { if (k === 'name') { const t = userTwins(v); if (t.length === 1) { toast(`${uById(t[0]).name} is registered — tagged to their account`); return __pa.call(this, ctx, 'user', t[0]); } } return __pa.apply(this, arguments); };
+  /* one-off repair of existing records */
+  window.actFixTyped = fixTyped;
+  function fixTyped() {
+    let n = 0; const fix = L => (L || []).forEach(a => { if (!Array.isArray(a.parties)) return; a.parties.forEach((x, i) => { if (x.k !== 'name') return; const t = userTwins(x.v); if (t.length === 1) { a.parties[i] = Object.assign({ k: 'user', v: t[0] }, x.lead ? { lead: true } : {}); n++; } }); });
+    fix(DB.actions); fix(DB.iact);
+    if (n) { DB.hist.push({ pid: 0, d: CFG.TODAY, by: 'System', a: `Action parties: ${n} typed name(s) linked to the matching registered account so they reach My Actions` }); try { persist(); } catch (e) { } }
+  }
+  setTimeout(() => { try { fixTyped(); } catch (e) { } }, 1200);
+})();
 </script>
 
 <script>

@@ -30,6 +30,9 @@ app.set('trust proxy', 1);              /* Replit terminates TLS in front of us 
 let loginHtml = null;
 const loginPage = () => (loginHtml = loginHtml || fs.readFileSync(LOGIN, 'utf8'));
 
+/* public toolbox check-in: /checkin/<id> works without an account (install_checkin.py) */
+require('./checkin').mount(app, db);
+
 const gate = auth.attach(app, db.pool, { loginPage });
 
 /* ---------- the page, with today's data already in it ---------- */
