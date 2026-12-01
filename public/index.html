@@ -4215,6 +4215,30 @@ function mpSet(id, f, el) {
   persist(); mpRefresh(c);
   clearTimeout(S.mpT); S.mpT = setTimeout(() => { const a = document.activeElement; if (!(a && a.closest && a.closest('.mpEd'))) planRender(); }, 900);
 }
+/* ---------- the four cost panels — ONE builder shared by Cost Control (overview tab) and the
+   Dashboard Only internal view (ticket #71), so layout, colours and the computeMetrics() figures
+   can never drift apart between the two pages. fin = mark the cards internal (hidden in the
+   external / client view and print). ---------- */
+function costPanels(p, m, fin = false) {
+  const util = m.approved ? m.spent / m.approved * 100 : null;
+  /* ERP: group by the category actually on each line. The old builder only counted the fixed ERP_CAT list, so
+     free-text ERP categories (e.g. "Transporation Services") silently dropped out of the chart and it no longer
+     added up to ERP spent. Blank category = Others; a long tail is rolled into one bar so the card stays readable. */
+  const eg = {}; costOf(p.id, 'ERP').filter(COST_OK).forEach(x => { const k = String(x.cat || '').trim() || 'Others'; eg[k] = (eg[k] || 0) + (+x.amt || 0); });
+  const eAll = Object.keys(eg).filter(k => eg[k]).sort((a, b) => eg[b] - eg[a]).map(k => ({ n: k, v: eg[k] }));
+  const erpBy = eAll.length > 9 ? eAll.slice(0, 8).concat([{ n: `Other (${eAll.length - 8} categories)`, v: sum(eAll.slice(8), i => i.v), c: 'var(--c6)' }]) : eAll;
+  /* Manpower: rows with no position are shown as "Unspecified" instead of a blank label */
+  const pg = {}; costOf(p.id, 'Manpower').filter(COST_OK).forEach(x => { const k = String(x.pos || '').trim() || 'Unspecified'; pg[k] = (pg[k] || 0) + (+x.amt || 0); });
+  const pos = Object.keys(pg).sort((a, b) => pg[b] - pg[a]).map(k => ({ n: k, v: pg[k], c: 'var(--c4)' }));
+  const tot = m.spent || 1, parts = [['ERP', m.erp, 'var(--c1)'], ['Manpower', m.mp, 'var(--c4)'], ['MISC', m.misc, 'var(--c5)']];
+  const F = o => fin ? Object.assign(o, { fin: 1 }) : o;
+  return {
+    util: card('Budget utilisation', gauge(util || 0, m.approved ? Math.min(100, (m.spent + m.committed) / m.approved * 100) : null, { label: 'of approved budget · marker = incl. committed', cls: util >= CFG.costWarnPct ? 'bad' : util >= 75 ? 'warn' : '' }) + `<div class="small muted" style="text-align:center">${RMc(m.spent)} spent · ${RMc(m.committed)} committed · ${m.approved ? RMc(m.approved) + ' approved' : 'no approved budget'}</div>`, F({ src: 'spent ÷ approved budget (locked baseline + contingency) — not award value' })),
+    dist: card('Overall cost distribution', `<div class="dist">${parts.map(([n, v, col]) => `<i style="width:${v / tot * 100}%;background:${col}" data-tip="<b>${n}</b>${RM(v)}"></i>`).join('')}</div><table class="t" style="margin-top:10px"><tbody>${parts.map(([n, v, col]) => `<tr><td><i style="display:inline-block;width:10px;height:10px;border-radius:3px;background:${col};margin-right:6px"></i>${n}</td><td class="n">${RM(v)}</td><td class="n">${pct(v / tot * 100, 1)}</td></tr>`).join('')}<tr><td><b>Total spent</b></td><td class="n"><b>${RM(m.spent)}</b></td><td></td></tr></tbody></table>`, F({ src: 'ERP approved + HR payroll + MISC approved' })),
+    erp: card('ERP spend by category', hbars(erpBy, v => v < 1000 ? RM(v) : RMc(v)), F({ src: 'ERP extract · status Approved' })),
+    mp: card('Manpower spend by position', hbars(pos, RMc, 'var(--c4)'), F({ src: 'HR manpower list · grand total' })),
+  };
+}
 ROUTES.cost = (id, tab) => {
   const c = execCtx('cost', id); if (!c.p) return `<div class="ph"><div><div class="crumb">Execute · Project Control Section</div><h1>Cost Control</h1><div class="sub">Project Control uploads the ERP cost extract and the HR manpower list; MISC is keyed in and approved by the PM. Utilisation is measured against the approved budget, not the award value.</div></div></div>` + c.list;
   const p = c.p, m = computeMetrics(p), T = CFG.TODAY; if (tab && tab !== S.cuTab) { S.cuTab = tab; S.cuF.cat = ''; S.cuF.st = ''; S.mpEdit = false; S.mpClr = null; S.mpUndo = null; } const tb = S.cuTab, pc = canEdit(CU_ENTRY);
@@ -4224,17 +4248,15 @@ ROUTES.cost = (id, tab) => {
   const kp = `<div class="kpis">${kpi('Approved budget', m.approved ? RMc(m.approved) : '—', m.approved ? `baseline ${RMc(m.budget)} + contingency ${RMc(p.budget.locked.contingency)}` : 'baseline not locked (Gate 2)', m.approved ? '' : 'warn')}${kpi('Spent (utilised)', RMc(m.spent), 'ERP approved + manpower + MISC approved')}${kpi('Balance', bal == null ? '—' : RMc(bal), util == null ? '' : pct(util, 1) + ' utilised', util >= CFG.costWarnPct ? 'bad' : util >= 75 ? 'warn' : 'good')}${kpi('Committed', RMc(m.committed), 'ERP pending — not yet spent')}${kpi('CPI', m.baselineOK ? x2(m.cpi) : 'withheld', 'EV ÷ spent', cpiCls(m.cpi))}${kpi('EAC', m.eac ? RMc(m.eac) : '—', m.eac && m.approved ? (m.eac > m.approved ? 'over approved budget by ' + RMc(m.eac - m.approved) : 'within approved budget') : 'baseline ÷ CPI', m.eac && m.approved && m.eac > m.approved ? 'bad' : '')}</div>`;
   let body = '';
   if (tb === 'ov') {
-    const erpBy = ERP_CAT.map(k => ({ n: k, v: sum(costOf(p.id, 'ERP').filter(x => x.cat === k && COST_OK(x)), x => x.amt) })).filter(x => x.v).sort((a, b) => b.v - a.v);
-    const pos = [...new Set(costOf(p.id, 'Manpower').map(x => x.pos))].map(k => ({ n: k, v: sum(costOf(p.id, 'Manpower').filter(x => x.pos === k && COST_OK(x)), x => x.amt), c: 'var(--c4)' })).sort((a, b) => b.v - a.v);
-    const tot = m.spent || 1, parts = [['ERP', m.erp, 'var(--c1)'], ['Manpower', m.mp, 'var(--c4)'], ['MISC', m.misc, 'var(--c5)']];
+    const CP = costPanels(p, m);
     const ks = months(p.start, p.end), ti = ks.indexOf(ym(T)), plan = monthlyPlan(p), pM = ks.map(k => plan[k] || 0), aM = ks.map(k => k > ym(T) ? null : sum(costOf(p.id).filter(x => COST_OK(x) && ym(x.date) === k), x => x.amt));
     let cp = 0, ca = 0; const cP = pM.map(v => cp += v), cA = aM.map(v => v == null ? null : ca += v);
     const fmtM = (v, full) => full ? RM(v) : v >= 1e6 ? (v / 1e6).toFixed(1) + 'M' : (v / 1e3).toFixed(0) + 'k';
     body = `${m.approved ? '' : '<div class="note-box" style="margin-bottom:12px">Approved budget is not available until the Project Baseline is locked (Gate 2) — utilisation, balance and CPI are withheld. Costs are still recorded.</div>'}
-      <div class="grid g3">${card('Budget utilisation', gauge(util || 0, m.approved ? Math.min(100, (m.spent + m.committed) / m.approved * 100) : null, { label: 'of approved budget · marker = incl. committed', cls: util >= CFG.costWarnPct ? 'bad' : util >= 75 ? 'warn' : '' }) + `<div class="small muted" style="text-align:center">${RMc(m.spent)} spent · ${RMc(m.committed)} committed · ${m.approved ? RMc(m.approved) + ' approved' : 'no approved budget'}</div>`, { src: 'spent ÷ approved budget (locked baseline + contingency) — not award value' })}
-        ${card('Overall cost distribution', `<div class="dist">${parts.map(([n, v, col]) => `<i style="width:${v / tot * 100}%;background:${col}" data-tip="<b>${n}</b>${RM(v)}"></i>`).join('')}</div><table class="t" style="margin-top:10px"><tbody>${parts.map(([n, v, col]) => `<tr><td><i style="display:inline-block;width:10px;height:10px;border-radius:3px;background:${col};margin-right:6px"></i>${n}</td><td class="n">${RM(v)}</td><td class="n">${pct(v / tot * 100, 1)}</td></tr>`).join('')}<tr><td><b>Total spent</b></td><td class="n"><b>${RM(m.spent)}</b></td><td></td></tr></tbody></table>`, { src: 'ERP approved + HR payroll + MISC approved' })}
-        ${card('ERP spend by category', hbars(erpBy, v => v < 1000 ? RM(v) : RMc(v)), { src: 'ERP extract · status Approved' })}</div>
-      <div class="grid g2 mt">${card('Manpower spend by position', hbars(pos, RMc, 'var(--c4)'), { src: 'HR manpower list · grand total' })}
+      <div class="grid g3">${CP.util}
+        ${CP.dist}
+        ${CP.erp}</div>
+      <div class="grid g2 mt">${CP.mp}
         ${card('Planned vs actual spend per milestone', legend([{ n: 'Planned (milestone budget)', c: 'var(--c1)' }, { n: 'Actual (tagged, counted)', c: 'var(--brand-2)' }]) + combo({ labels: ms.map(x => x.wbs), bars: [{ n: 'Planned', c: 'var(--c1)', v: ms.map(x => msPlanned(x, p)) }, { n: 'Actual', c: 'var(--brand-2)', v: ms.map(msActual) }], fmtL: fmtM, h: 210, W: 480 }) + (m.unlinked ? `<div class="warnline">${m.unlinked} cost line(s) not tagged to a milestone — <a href="#/cost/${p.id}/erp" onclick="S.cuF.untag=true">tag them</a></div>` : ''), { src: 'baseline milestone budget · cost lines tagged to milestone' })}</div>
       <div class="mt">${card('Cumulative spend curve — baseline vs actual', legend([{ n: 'Planned (baseline phasing)', c: 'var(--c1)' }, { n: 'Actual', c: 'var(--brand-2)' }, { n: 'Cumulative planned', c: 'var(--c1)', line: 1 }, { n: 'Cumulative actual', c: 'var(--c2)', line: 1 }]) + combo({ labels: ks.map(ymLabel), bars: [{ n: 'Planned', c: 'var(--c1)', v: pM }, { n: 'Actual', c: 'var(--brand-2)', v: aM }], lines: [{ n: 'Cum. planned', c: 'var(--c1)', v: cP, dash: 1 }, { n: 'Cum. actual', c: 'var(--c2)', v: cA }], rightLines: true, fmtL: fmtM, h: 240, todayIdx: ti < 0 ? null : ti }), { src: 'baseline monthly phasing (Gate 2) · counted cost by month' })}</div>
       <div class="mt">${card('Milestone cost table', `<div class="tw"><table class="t"><thead><tr><th>WBS</th><th>Milestone</th><th class="n">Planned</th><th class="n">Actual</th><th class="n">Variance</th><th class="n">Progress</th><th class="n">Earned</th><th class="n">CPI</th></tr></thead><tbody>${ms.map(x => { const pl = msPlanned(x, p), ac = msActual(x), ev = pl * x.prog / 100; return `<tr><td class="mono">${x.wbs}</td><td>${esc(x.name)}</td><td class="n">${RM(pl)}</td><td class="n">${RM(ac)}</td><td class="n ${pl - ac < 0 ? 'bad' : ''}">${RM(pl - ac)}</td><td class="n">${pct(x.prog, 0)}</td><td class="n">${RM(ev)}</td><td class="n ${cpiCls(ac ? ev / ac : null)}">${ac ? x2(ev / ac) : '—'}</td></tr>`; }).join('')}</tbody><tfoot><tr><td></td><td>Total</td><td class="n">${RM(sum(ms, x => msPlanned(x, p)))}</td><td class="n">${RM(sum(ms, msActual))}</td><td class="n">${RM(sum(ms, x => msPlanned(x, p)) - sum(ms, msActual))}</td><td></td><td class="n">${RM(sum(ms, x => msPlanned(x, p) * x.prog / 100))}</td><td></td></tr></tfoot></table></div>`, { np: true, note: m.unlinked ? `${RMc(sum(costOf(p.id).filter(x => !x.msId && COST_OK(x)), x => x.amt))} untagged not shown` : '' })}</div>`;
@@ -8998,10 +9020,15 @@ function pdCost(p, R) {
     ${m.unlinked ? `<div class="note-box mt">${m.unlinked} cost line(s) are not tagged to a milestone — they count in Spent but not against any milestone.</div>` : ''}`,
     { fin: 1, src: '<code>computeMetrics()</code> — the single cost path: ERP Approved + Manpower + MISC' });
 }
-/* ---------- spend by month vs plan, and by category — INTERNAL view only (cost never leaves in the external view) ---------- */
+/* ---------- the four Cost Control panels on the internal dashboard (ticket #71) — INTERNAL view only ---------- */
+function pdCostPanels(p, R) {
+  const C = costPanels(p, R.m, true);
+  return `<div class="pdG g2 mt">${C.util}${C.dist}</div><div class="pdG g2 mt">${C.erp}${C.mp}</div>`;
+}
+/* ---------- spend by month vs plan — INTERNAL view only (cost never leaves in the external view) ---------- */
 function pdSpend(p, R) {
   const rows = spendRows(p), plan = typeof monthlyPlan === 'function' ? monthlyPlan(p) : {}, pk = Object.keys(plan).filter(k => SP_MK.test(k)).sort(), hasPlan = pk.length > 0;
-  if (!rows.length && !hasPlan) return `<div class="pdG g2">${card('Spend by month vs plan', '<div class="empty">No approved cost booked yet.</div>', { fin: 1 })}${card('Spending by category', '<div class="empty">No approved cost booked yet.</div>', { fin: 1, np: true })}</div>`;
+  if (!rows.length && !hasPlan) return card('Spend by month vs plan', '<div class="empty">No approved cost booked yet.</div>', { fin: 1 });
   const sr = spendSeries(rows, pk, 36), ks = sr.ks, T = sr.T, ti = sr.ti;
   const act = sr.tot, pl = ks.map(k => plan[k] || 0), planPrior = sum(pk.filter(k => k < ks[0]), k => plan[k]);
   let a = sr.prior, b = planPrior; const cumA = act.map((v, i) => { a += v; return ks[i] <= T ? a : null; }), cumP = pl.map(v => b += v);
@@ -9014,12 +9041,9 @@ function pdSpend(p, R) {
     + spChart('pd' + p.id, W => combo({ labels: ks.map(ymLabel), bars: [...(hasPlan ? [{ n: 'Plan', c: 'var(--c6)', v: pl }] : []), { n: 'Actual', c: 'var(--brand-2)', v: act }],
       lines: [{ n: 'Cumulative actual', c: 'var(--bad)', v: cumA }, ...(hasPlan ? [{ n: 'Cumulative plan', c: 'var(--c1)', dash: 1, v: cumP }] : [])], rightLines: true, fmtL: spFmt, h: 250, W, todayIdx: ti >= 0 ? ti : null }), 640) + spNote(sr),
     { fin: 1, src: 'actual = ERP Approved + Manpower + MISC Approved by booking month · plan = locked baseline phasing (<code>monthlyPlan()</code>)' });
-  const cats = {}; rows.forEach(r => { cats[r.cat] = (cats[r.cat] || 0) + r.amt; });
-  const all = Object.keys(cats).filter(k => cats[k] > 0).sort((x, y) => cats[y] - cats[x]).map(k => ({ n: k, v: cats[k], c: k === 'Manpower' ? 'var(--c3)' : k === 'MISC' ? 'var(--c4)' : 'var(--c1)' }));
-  /* a long ERP category list (free-text categories from the ERP export) is capped: top 8 shown, the tail rolled into one bar so the card stays readable and still adds up */
-  const items = all.length > 9 ? all.slice(0, 8).concat([{ n: `Other (${all.length - 8} categories)`, v: sum(all.slice(8), i => i.v), c: 'var(--c6)' }]) : all;
-  const catCard = card('Spending by category', `<div class="small muted" style="margin-bottom:8px">Total approved <b>${RM(spent)}</b> · ERP categories in blue, manpower green, MISC amber</div>` + hbars(items, RMc), { fin: 1, src: 'ERP line category · Manpower · MISC — approved cost only; ERP lines with no category fall under Others' });
-  return `<div class="pdG g2">${chart}${catCard}</div>`;
+  /* the mixed ERP / Manpower / MISC "Spending by category" chart was removed (ticket #71): the
+     cost distribution and ERP-by-category panels above now carry that split */
+  return chart;
 }
 function pdComm(p, R) {
   const V = DB.vo.filter(v => v.pid === p.id), C = DB.claims.filter(c => c.pid === p.id);
@@ -9084,7 +9108,7 @@ ROUTES.pdash = (id) => {
     + sec(1, 'Gate position and readiness', 1) + pdGates(p, R)
     + sec(2, 'Progress') + `<div class="pdG g2">${pdCurve(p)}${pdLook(p, R)}</div>`
     + sec(3, 'Milestones') + pdMs(p, R)
-    + sec(4, 'Cost position', 1) + pdCost(p, R) + `<div class="mt">${pdSpend(p, R)}</div>`
+    + sec(4, 'Cost position', 1) + pdCost(p, R) + pdCostPanels(p, R) + `<div class="mt">${pdSpend(p, R)}</div>`
     + sec(5, 'Commercial position', 1) + pdComm(p, R)
     + sec(6, 'Safety') + pdHse(p)
     + sec(7, 'Quality and documents') + pdQual(p, R)
